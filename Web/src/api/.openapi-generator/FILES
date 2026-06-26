@@ -1,0 +1,16 @@
+.gitignore
+.npmignore
+.openapi-generator-ignore
+api.ts
+base.ts
+common.ts
+configuration.ts
+docs/ApiAuthLoginPostRequest.md
+docs/ApiAuthRequestCodePostRequest.md
+docs/AuthenticationApi.md
+docs/ContentManagementApi.md
+docs/PlaylistsApi.md
+docs/ProfileApi.md
+docs/UsersApi.md
+git_push.sh
+index.ts

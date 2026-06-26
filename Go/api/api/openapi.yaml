@@ -1,0 +1,197 @@
+openapi: 3.1.0
+info:
+  description: API specification for the MyMusicWebsite project.
+  title: MyMusicWebsite API
+  version: 1.0.0
+servers:
+- url: /
+tags:
+- description: User authentication and session management
+  name: Authentication
+- description: Admin operations for user management
+  name: Users
+- description: Operations related to the user's own profile
+  name: Profile
+- description: Uploading and managing media files
+  name: Content Management
+- description: Creating and managing playlists
+  name: Playlists
+paths:
+  /api/auth/request-code:
+    post:
+      description: Request an email verification code for login or sensitive operations.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/_api_auth_request_code_post_request"
+        required: true
+      responses:
+        "202":
+          description: Code sent successfully.
+      summary: Request Email Code
+      tags:
+      - Authentication
+  /api/auth/login:
+    post:
+      description: "Login using email_code, password, or totp."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/_api_auth_login_post_request"
+        required: true
+      responses:
+        "200":
+          description: "Login successful, returns JWT or session cookie."
+      summary: User Login
+      tags:
+      - Authentication
+  /api/auth/logout:
+    post:
+      description: Invalidate user session.
+      responses:
+        "204":
+          description: Logout successful.
+      summary: User Logout
+      tags:
+      - Authentication
+  /api/users:
+    get:
+      description: Get a list of all users.
+      responses:
+        "200":
+          description: A list of users.
+      security:
+      - bearerAuth: []
+      summary: List Users (Admin)
+      tags:
+      - Users
+    post:
+      description: Create a new user account.
+      responses:
+        "201":
+          description: User created.
+      security:
+      - bearerAuth: []
+      summary: Create User (Admin)
+      tags:
+      - Users
+  /api/users/{userId}:
+    delete:
+      description: Delete a specific user account.
+      parameters:
+      - explode: false
+        in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+        style: simple
+      responses:
+        "204":
+          description: User deleted.
+      security:
+      - bearerAuth: []
+      summary: Delete User (Admin)
+      tags:
+      - Users
+  /api/me:
+    get:
+      description: Get the profile of the currently logged-in user.
+      responses:
+        "200":
+          description: User profile data.
+      security:
+      - bearerAuth: []
+      summary: Get My Profile
+      tags:
+      - Profile
+  /api/me/profile:
+    patch:
+      description: "Update user's own profile, e.g., changing the user ID."
+      responses:
+        "200":
+          description: Profile updated.
+      security:
+      - bearerAuth: []
+      summary: Update My Profile
+      tags:
+      - Profile
+  /api/media/upload:
+    post:
+      description: Uploads a raw audio/video file.
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/_api_media_upload_post_request"
+      responses:
+        "201":
+          description: "File uploaded, returns a file handle/ID."
+      security:
+      - bearerAuth: []
+      summary: Upload Media File (User)
+      tags:
+      - Content Management
+  /api/media/entries:
+    post:
+      description: Creates a media entry (song/video) from an uploaded file.
+      responses:
+        "201":
+          description: Media entry created.
+      security:
+      - bearerAuth: []
+      summary: Create Media Entry (User)
+      tags:
+      - Content Management
+  /api/playlists:
+    get:
+      description: Get all playlists visible to the current user.
+      responses:
+        "200":
+          description: A list of playlists.
+      security:
+      - bearerAuth: []
+      summary: Get Playlists
+      tags:
+      - Playlists
+    post:
+      description: Create a new personal playlist.
+      responses:
+        "201":
+          description: Playlist created.
+      security:
+      - bearerAuth: []
+      summary: Create Playlist (User)
+      tags:
+      - Playlists
+components:
+  schemas:
+    _api_auth_request_code_post_request:
+      properties:
+        email:
+          format: email
+          type: string
+    _api_media_upload_post_request:
+      properties:
+        file:
+          format: binary
+          type: string
+    _api_auth_login_post_request:
+      properties:
+        type:
+          enum:
+          - email_code
+          - password
+          - totp
+          type: string
+        identity:
+          type: string
+        credential:
+          type: string
+  securitySchemes:
+    bearerAuth:
+      bearerFormat: JWT
+      scheme: bearer
+      type: http
