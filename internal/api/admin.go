@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/lyy1119/MyMusicWebsite/internal/media"
+
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
@@ -224,6 +226,34 @@ func (s *Server) handleTriggerGC(w http.ResponseWriter, r *http.Request) {
 	actor := userFrom(r)
 	s.store.InsertAudit(r.Context(), actor.ID, "maintenance.gc", "file", "",
 		map[string]any{"queued": queued, "retention_hours": retention}, clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued})
+}
+
+// handleTranscodeMissing 给历史 MV 补转 web 版本（后台执行，立即返回排队数量）。
+func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.store.EntriesNeedingWebVideo(r.Context())
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	if !media.FFmpegAvailable() {
+		writeProblem(w, http.StatusServiceUnavailable, "缺少 ffmpeg", "当前环境没有 ffmpeg，无法转码")
+		return
+	}
+	queued := 0
+	for _, e := range entries {
+		for i := range e.Relations {
+			if e.Relations[i].Role == "video" {
+				video := e.Relations[i].File
+				go s.transcodeVideoAsync(e.ID, video)
+				queued++
+				break
+			}
+		}
+	}
+	actor := userFrom(r)
+	s.store.InsertAudit(r.Context(), actor.ID, "maintenance.transcode", "media_entry", "",
+		map[string]any{"queued": queued}, clientIP(r), r.UserAgent())
 	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued})
 }
 

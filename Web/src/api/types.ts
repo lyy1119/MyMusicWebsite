@@ -6,7 +6,14 @@ export type Quality = 'fluent' | 'hq' | 'lossless' | 'hires';
 export type EntryKind = 'song' | 'mv';
 export type Visibility = 'private' | 'shared' | 'global';
 export type EntryStatus = 'processing' | 'ready' | 'failed' | 'deleted';
-export type RelationRole = 'audio' | 'video' | 'lyrics' | 'cover_large' | 'cover_small';
+export type RelationRole =
+  | 'audio'
+  | 'video'
+  /** 后端转码出的浏览器通用版本（H.264/AAC MP4） */
+  | 'video_web'
+  | 'lyrics'
+  | 'cover_large'
+  | 'cover_small';
 export type RelationSource = 'upload' | 'transcoded' | 'extracted' | 'replaced';
 export type FileKind = 'audio' | 'video' | 'lyrics' | 'image' | 'other';
 export type HistorySource = 'playlist' | 'share' | 'global' | 'direct';
@@ -97,6 +104,8 @@ export interface MediaEntrySummary {
   play_count: number;
   qualities: Quality[];
   has_mv: boolean;
+  /** 是否已经生成浏览器通用视频（video_web 关联）；false 时 MV 仍可能无法在浏览器里播放 */
+  has_web_video: boolean;
   cover_url: string | null;
   created_at: string | number;
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -236,6 +238,11 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "创建失败", err.Error())
 		return
 	}
+	// 视频：源编码/容器浏览器可能不支持（如 HEVC、mkv），后台转出 H.264/AAC MP4
+	if kind == "mv" && media.FFmpegAvailable() {
+		go s.transcodeVideoAsync(created.ID, file)
+	}
+
 	s.store.InsertAudit(r.Context(), user.ID, "media.create", "media_entry", created.ID,
 		map[string]any{"title": created.Title, "kind": created.Kind, "source": detected.Source},
 		clientIP(r), r.UserAgent())
@@ -556,6 +563,17 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	wantKind := firstNonEmpty(r.URL.Query().Get("kind"), "audio")
 	wantQuality := r.URL.Query().Get("quality")
 
+	// 视频优先用浏览器通用版本（video_web），没有才回退到原始文件
+	roleWanted := "video"
+	if wantKind == "video" {
+		for i := range e.Relations {
+			if e.Relations[i].Role == "video_web" {
+				roleWanted = "video_web"
+				break
+			}
+		}
+	}
+
 	var chosen *store.Relation
 	var fallback *store.Relation
 	for i := range e.Relations {
@@ -563,7 +581,10 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		if wantKind == "audio" && rel.Role != "audio" {
 			continue
 		}
-		if wantKind == "video" && rel.Role != "video" {
+		if wantKind == "video" && rel.Role != "video" && rel.Role != "video_web" {
+			continue
+		}
+		if wantKind == "video" && rel.Role != roleWanted {
 			continue
 		}
 		if rel.Quality != nil && wantQuality != "" && *rel.Quality == wantQuality {
@@ -616,8 +637,11 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 	qualities := make([]string, 0, 4)
 	hasMV := false
 	var coverPath string
+	hasWebVideo := false
 	for _, rel := range e.Relations {
 		switch rel.Role {
+		case "video_web":
+			hasWebVideo = true
 		case "audio":
 			if rel.Quality != nil {
 				qualities = append(qualities, *rel.Quality)
@@ -639,7 +663,8 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"description": e.Description, "admin_note": e.AdminNote,
 		"owner_id": e.OwnerID, "visibility": e.Visibility, "status": e.Status,
 		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV,
-		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
+		"has_web_video": hasWebVideo,
+		"cover_url":     coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
 	}
 }
@@ -724,4 +749,85 @@ func pickInt(explicit *int64, detected *int64) *int64 {
 		return explicit
 	}
 	return detected
+}
+
+// transcodeVideoAsync 在后台把源视频转成浏览器通用版本并补一条 video_web 关联。
+// 失败只记日志：原视频仍可下载，只是部分浏览器可能无法直接播放。
+func (s *Server) transcodeVideoAsync(entryID string, video store.File) {
+	if media.WebPlayableVideo(derefStr(video.Codec), video.MimeType) {
+		return
+	}
+	ctx := context.Background()
+	start := time.Now()
+
+	src, err := s.absMediaPath(video.StoragePath)
+	if err != nil {
+		s.log.Warn("转码：源路径异常", "entry", entryID, "err", err)
+		return
+	}
+	tmp, err := os.CreateTemp(s.uploadTmp, "webvideo-*.mp4")
+	if err != nil {
+		s.log.Warn("转码：创建临时文件失败", "err", err)
+		return
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+
+	if err := media.TranscodeVideo(ctx, src, tmpPath); err != nil {
+		s.log.Warn("转码：失败，保留原始视频", "entry", entryID, "err", err)
+		return
+	}
+	webFile, err := s.registerGeneratedPathCtx(ctx, s.generatedOwner(entryID), "video.mp4", tmpPath, "video/mp4", "video")
+	if err != nil {
+		s.log.Warn("转码：入库失败", "entry", entryID, "err", err)
+		return
+	}
+	if err := s.store.AddRelation(ctx, entryID, store.NewRelation{
+		FileID: webFile.ID, Role: "video_web", Source: "transcoded",
+	}); err != nil && !errors.Is(err, store.ErrConflict) {
+		s.log.Warn("转码：写入关联失败", "entry", entryID, "err", err)
+		return
+	}
+	s.log.Info("转码完成", "entry", entryID, "size", webFile.SizeBytes, "dur_ms", time.Since(start).Milliseconds())
+}
+
+// generatedOwner 取条目所有者，用于生成文件归属。
+func (s *Server) generatedOwner(entryID string) string {
+	if e, err := s.store.GetEntry(context.Background(), entryID); err == nil {
+		return e.OwnerID
+	}
+	return ""
+}
+
+// registerGeneratedPathCtx 是 registerGeneratedPath 的 context 版本，供后台任务使用。
+func (s *Server) registerGeneratedPathCtx(ctx context.Context, ownerID, name, srcPath, mimeType, kind string) (store.File, error) {
+	sha, size, err := media.HashFile(srcPath)
+	if err != nil {
+		return store.File{}, err
+	}
+	if existing, err := s.store.GetFileBySHA(ctx, sha); err == nil {
+		return existing, nil
+	}
+	rel := media.ContentPath(sha, strings.ToLower(filepath.Ext(name)))
+	dest := filepath.Join(s.cfg.MediaRoot, rel)
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return store.File{}, err
+	}
+	if err := os.Rename(srcPath, dest); err != nil {
+		if err := copyFile(srcPath, dest); err != nil {
+			return store.File{}, err
+		}
+	}
+	owner := ownerID
+	f := store.File{
+		ID: uuid.NewString(), SHA256: sha, SizeBytes: size, MimeType: mimeType,
+		Kind: kind, StoragePath: rel, OriginalName: &name, UploadedBy: &owner,
+	}
+	if probe, err := media.ProbeFile(ctx, filepath.Join(s.cfg.MediaRoot, rel)); err == nil {
+		f.DurationMS, f.BitrateKbps, f.Codec = probe.DurationMS, probe.BitrateKbps, probe.Codec
+		f.SampleRate, f.BitsPerSample, f.Channels = probe.SampleRate, probe.BitsPerSample, probe.Channels
+		f.Width, f.Height = probe.Width, probe.Height
+	}
+	return s.store.CreateFile(ctx, f)
 }

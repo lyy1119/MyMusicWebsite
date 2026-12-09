@@ -101,6 +101,7 @@ func ExtractAudio(ctx context.Context, srcPath, dstPath string) error {
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", srcPath,
 		"-vn", "-c:a", "aac", "-b:a", "192k",
+		"-movflags", "+faststart",
 		dstPath)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -121,4 +122,47 @@ func DecodeJPEGOrPNG(data []byte) (string, error) {
 		return "image/png", nil
 	}
 	return "", fmt.Errorf("media: 不是 jpeg/png")
+}
+
+// WebPlayableVideo 判断源视频能否被主流浏览器直接播放。
+// 容器只认 mp4/webm，编码只认 h264/vp8/vp9/av1。
+func WebPlayableVideo(codec, mimeType string) bool {
+	codec = strings.ToLower(codec)
+	mimeType = strings.ToLower(mimeType)
+	switch codec {
+	case "h264", "avc1", "vp8", "vp9", "av1":
+	default:
+		return false
+	}
+	return strings.Contains(mimeType, "mp4") || strings.Contains(mimeType, "webm")
+}
+
+// TranscodeVideo 把任意源视频转成浏览器通用的 H.264 + AAC MP4（faststart）。
+// 需要环境里有 ffmpeg，否则返回 ErrFFmpegUnavailable。
+func TranscodeVideo(ctx context.Context, srcPath, dstPath string) error {
+	bin := ffmpegPath()
+	if bin == "" {
+		return ErrFFmpegUnavailable
+	}
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, bin,
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-i", srcPath,
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+		"-pix_fmt", "yuv420p",
+		// 宽高取偶数，避免部分浏览器对奇数尺寸解码失败
+		"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+		"-c:a", "aac", "-b:a", "192k",
+		"-movflags", "+faststart",
+		dstPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg 转码失败: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }

@@ -10,134 +10,148 @@ import axios from 'axios';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { getEntry } from '../api/entries';
-import { fetchResumePositions, recordHistory, recordHistoryKeepalive } from '../api/history';
-import type {
-  MediaEntry,
-  PlayLocationState,
-  PlayQueueItem,
-  RecordHistoryPayload,
-} from '../api/types';
+import { fetchResumePositions } from '../api/history';
+import type { HistorySource, MediaEntry, PlayLocationState } from '../api/types';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import {
-  findActiveLine,
-  parseLrc,
-  type LrcLine,
-} from '../utils/lrc';
-import { coverUrl, streamUrl } from '../utils/media';
-import {
-  formatSeconds,
-  pickQuality,
-  qualityLabel,
-  kindLabel,
-} from '../utils/format';
+  clampSeekTarget,
+  getSnapshot as getPlayerSnapshot,
+  goToIndex,
+  isVideoMode,
+  playTrack,
+  playerTrackFromEntry,
+  resume as resumeAudio,
+  seek as seekAudio,
+  setContext as setPlayerContext,
+  setQueue as setPlayerQueue,
+  setVideoMode,
+  subscribeTrackChange,
+  toggle as toggleAudio,
+  usePlayer,
+} from '../player';
+import { findActiveLine, parseLrc, type LrcLine } from '../utils/lrc';
+import { coverUrl, hasVideoRelation, streamUrl } from '../utils/media';
+import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 
 type MediaKind = 'audio' | 'video';
 
-/** 播放页：播放/暂停、进度拖动、上下首、歌词同步、15 秒进度上报。 */
+/** <video> 的 MEDIA_ERR_SRC_NOT_SUPPORTED（lib.dom 把常量放在实例上，这里直接比对数值）。 */
+const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+
+/**
+ * 播放页：曲目信息、歌词、进度拖动、上下首。
+ * 音频由全局播放器（src/player）负责，本组件只操作它，不持有 <audio>；
+ * MV 的视频模式仍然用页面内的 <video>，进入视频模式时让全局音频让位。
+ */
 export function PlayPage() {
   const { id = '' } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const player = usePlayer();
 
-  // 进入时的上下文只取一次：之后换歌靠内部状态，location.state 不再覆盖
-  const initial = useRef<PlayLocationState | null>(
-    (location.state as PlayLocationState | null) ?? null,
-  ).current;
-  const source = initial?.source ?? 'direct';
-  const playlistId = initial?.playlist_id;
-  const mountIdRef = useRef(id);
+  // 进入播放页时的上下文只取一次：之后换歌靠队列与全局播放器
   const tParamRef = useRef<string | null>(new URLSearchParams(location.search).get('t'));
+  const mountIdRef = useRef(id);
+  const idRef = useRef(id);
+  const contextRef = useRef<{ source: HistorySource; playlistId?: string }>({ source: 'direct' });
+  const autoAdvanceRef = useRef(false);
 
   const [entry, setEntry] = useState<MediaEntry | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
-
-  const [queue, setQueue] = useState<PlayQueueItem[]>(() => initial?.queue ?? []);
-  const [index, setIndex] = useState<number>(() => initial?.index ?? 0);
-
   const [mediaKind, setMediaKind] = useState<MediaKind>('audio');
-  const [playing, setPlaying] = useState(false);
-  const [currentSec, setCurrentSec] = useState(0);
-  const [durationSec, setDurationSec] = useState(0);
+
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoSec, setVideoSec] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoSeekRef = useRef<number | null>(null);
+
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
 
   const [lyrics, setLyrics] = useState<LrcLine[]>([]);
   const [lyricsStatus, setLyricsStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
-
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const mediaKindRef = useRef<MediaKind>('audio');
-  const entryRef = useRef<MediaEntry | null>(null);
-  const queueRef = useRef<PlayQueueItem[]>(initial?.queue ?? []);
-  const indexRef = useRef(index);
-  const liveRef = useRef({ entryId: '', posMs: 0, durMs: 0 });
-  const lastSentRef = useRef({ posMs: -1, at: 0 });
-  const pendingSeekRef = useRef<number | null>(null);
-  const appliedInitialSeekRef = useRef(false);
-  const resumeMapRef = useRef<Map<string, number>>(new Map());
-  const resumeReadyRef = useRef(false);
   const lyricsBoxRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
-
-  const getMedia = useCallback(
-    (): HTMLAudioElement | HTMLVideoElement | null =>
-      mediaKind === 'video' ? videoRef.current : audioRef.current,
-    [mediaKind],
-  );
-
-  useEffect(() => {
-    indexRef.current = index;
-  }, [index]);
 
   /* ---------------------- 载入条目 / 队列 ---------------------- */
 
   useEffect(() => {
     let cancelled = false;
+    idRef.current = id;
+
     setLoading(true);
     setError(null);
     setMediaError(null);
+    setVideoPlaying(false);
+    setVideoSec(0);
+    setVideoDuration(0);
     setSeekDraft(null);
-    setCurrentSec(0);
-    setDurationSec(0);
-    appliedInitialSeekRef.current = false;
-    pendingSeekRef.current = null;
+    videoSeekRef.current = null;
 
-    getEntry(id)
-      .then((data) => {
+    const locState = (location.state as PlayLocationState | null) ?? null;
+
+    Promise.all([getEntry(id), fetchResumePositions()])
+      .then(([data, resumeMap]) => {
         if (cancelled) return;
-        entryRef.current = data;
         setEntry(data);
-        setMediaKind(data.kind === 'mv' ? 'video' : 'audio');
 
-        const previous = queueRef.current;
-        const found = previous.findIndex((item) => item.id === data.id);
-        let nextQueue: PlayQueueItem[];
-        let nextIndex: number;
-        if (previous.length === 0 || found < 0) {
-          nextQueue = toPlayQueue([data]);
-          nextIndex = 0;
-        } else {
-          nextQueue = previous.map((item, itemIndex) =>
-            itemIndex === found
-              ? {
-                  ...item,
-                  title: data.title,
-                  artist: data.artist,
-                  cover_url: data.cover_url,
-                  duration_ms: data.duration_ms,
-                }
-              : item,
-          );
-          nextIndex = found;
+        if (locState?.source) {
+          contextRef.current = { source: locState.source, playlistId: locState.playlist_id };
+          setPlayerContext(contextRef.current);
         }
-        queueRef.current = nextQueue;
-        setQueue(nextQueue);
-        setIndex(nextIndex);
+
+        // 队列：优先用导航带来的，其次是全局播放器里已有的
+        const queueFromState = locState?.queue ?? [];
+        if (queueFromState.length > 0) {
+          const found = queueFromState.findIndex((item) => item.id === data.id);
+          setPlayerQueue(queueFromState, locState?.index ?? (found >= 0 ? found : 0));
+        } else {
+          const knownQueue = getPlayerSnapshot().queue;
+          const found = knownQueue.findIndex((item) => item.id === data.id);
+          if (found >= 0) setPlayerQueue(knownQueue, found);
+          else setPlayerQueue(toPlayQueue([data]), 0);
+        }
+
+        // ?t=（仅对进入时的曲目生效）优先，其次历史续播位置；真正 seek 前播放器会 clamp
+        const queryTarget = data.id === mountIdRef.current ? Number(tParamRef.current) : Number.NaN;
+        const explicitSeek = Number.isFinite(queryTarget) && queryTarget > 0 ? queryTarget : null;
+        const resumeMs = resumeMap.get(data.id) ?? 0;
+
+        // 播放器已经在放这一首（续播/自动切歌）时保持音频模式，避免把正在放的音乐抢去视频
+        const alreadyCurrent = getPlayerSnapshot().current?.id === data.id;
+        const wantVideo =
+          data.kind === 'mv' &&
+          hasVideoRelation(data.relations) &&
+          (!alreadyCurrent || autoAdvanceRef.current);
+        setMediaKind(wantVideo ? 'video' : 'audio');
+        setVideoMode(wantVideo);
+
+        if (!alreadyCurrent) {
+          playTrack(playerTrackFromEntry(data), {
+            seekTo: explicitSeek ?? (resumeMs > 0 ? resumeMs / 1000 : null),
+          });
+        } else {
+          // 同一首已在播放器里：显式 ?t=（例如历史页「继续播放」）仍然生效
+          if (explicitSeek != null) {
+            if (wantVideo) {
+              videoSeekRef.current = explicitSeek;
+            } else {
+              seekAudio(clampSeekTarget(explicitSeek, getPlayerSnapshot().duration));
+              resumeAudio();
+            }
+          } else if (autoAdvanceRef.current && !wantVideo) {
+            // 队列切歌后落到音频条目：接着放（视频模式下切歌时全局音频是暂停的）
+            resumeAudio();
+          }
+        }
+        autoAdvanceRef.current = false;
+
         document.title = `${data.title} · 个人音乐站`;
       })
       .catch((err: unknown) => {
@@ -152,7 +166,30 @@ export function PlayPage() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, location.state]);
+
+  // 离开播放页不暂停音频（播放器是全局的）；只把视频模式标记复位
+  useEffect(() => () => setVideoMode(false), []);
+
+  /* ---------------------- 路由跟随全局播放器的换曲 ---------------------- */
+
+  useEffect(
+    () =>
+      subscribeTrackChange((track) => {
+        if (track.id === idRef.current) return;
+        const snap = getPlayerSnapshot();
+        navigate(`/play/${track.id}`, {
+          replace: true,
+          state: {
+            queue: snap.queue,
+            index: snap.index,
+            source: contextRef.current.source,
+            playlist_id: contextRef.current.playlistId,
+          } satisfies PlayLocationState,
+        });
+      }),
+    [navigate],
+  );
 
   /* ---------------------- 歌词 ---------------------- */
 
@@ -197,229 +234,154 @@ export function PlayPage() {
     };
   }, [id]);
 
-  /* ---------------------- 上报进度 ---------------------- */
+  /* ---------------------- 视频（MV 模式） ---------------------- */
 
-  const report = useCallback(
-    (opts?: { keepalive?: boolean; force?: boolean }) => {
-      const current = entryRef.current;
-      const live = liveRef.current;
-      if (!current || live.entryId !== current.id) return;
-      const posMs = Math.max(0, Math.round(live.posMs));
-      const durMs = Math.max(0, Math.round(live.durMs || current.duration_ms || 0));
-      if (posMs <= 0) return;
-
-      // 同一位置 5 秒内不重复写库（暂停/切歌/离开页面可能连续触发）
-      if (!opts?.force && lastSentRef.current.posMs === posMs && Date.now() - lastSentRef.current.at < 5000) {
-        return;
-      }
-      lastSentRef.current = { posMs, at: Date.now() };
-
-      const payload: RecordHistoryPayload = {
-        entry_id: current.id,
-        position_ms: posMs,
-        duration_ms: durMs,
-        source,
-        ...(playlistId ? { playlist_id: playlistId } : {}),
-      };
-
-      if (opts?.keepalive) recordHistoryKeepalive(payload);
-      else void recordHistory(payload).catch(() => undefined);
-    },
-    [source, playlistId],
-  );
-
-  useEffect(() => {
-    if (!entry) return;
-    const timer = window.setInterval(() => report(), 15000);
-    return () => window.clearInterval(timer);
-  }, [entry, report]);
-
-  // 离开页面 / 切后台时补报一次
-  const flush = useCallback(() => report({ keepalive: true }), [report]);
-  useEffect(() => {
-    const onPageHide = () => flush();
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') flush();
-    };
-    window.addEventListener('pagehide', onPageHide);
-    window.addEventListener('beforeunload', onPageHide);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      window.removeEventListener('pagehide', onPageHide);
-      window.removeEventListener('beforeunload', onPageHide);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      flush();
-    };
-  }, [flush]);
-
-  /* ---------------------- 播放控制 ---------------------- */
-
-  useEffect(() => {
-    mediaKindRef.current = mediaKind;
-  }, [mediaKind]);
-
-  const applyInitialSeek = useCallback(() => {
-    if (appliedInitialSeekRef.current) return;
-    const el = mediaKindRef.current === 'video' ? videoRef.current : audioRef.current;
+  function handleVideoLoadedMetadata() {
+    const el = videoRef.current;
     if (!el) return;
     const duration = Number.isFinite(el.duration) ? el.duration : 0;
-    if (duration <= 0) return;
-
-    let target = 0;
-    const queryTarget =
-      id === mountIdRef.current && tParamRef.current != null ? Number(tParamRef.current) : NaN;
-    if (Number.isFinite(queryTarget) && queryTarget > 0) {
-      target = queryTarget;
-    } else if (resumeReadyRef.current) {
-      target = (resumeMapRef.current.get(id) ?? 0) / 1000;
-    } else {
-      return; // 等续播数据回来再决定
-    }
-
-    appliedInitialSeekRef.current = true;
-    if (target > 1 && target < duration - 1.5) {
-      el.currentTime = target;
-      setCurrentSec(el.currentTime);
-      liveRef.current = {
-        entryId: id,
-        posMs: Math.round(el.currentTime * 1000),
-        durMs: Math.round(duration * 1000),
-      };
-    }
-  }, [id]);
-
-  /* ---------------------- 续播位置 ---------------------- */
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchResumePositions().then((map) => {
-      if (cancelled) return;
-      resumeMapRef.current = map;
-      resumeReadyRef.current = true;
-      if (!appliedInitialSeekRef.current) applyInitialSeek();
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [applyInitialSeek]);
-
-  function handleLoadedMetadata() {
-    const el = getMedia();
-    if (!el) return;
-    const duration = Number.isFinite(el.duration) ? el.duration : 0;
-    setDurationSec(duration);
-    liveRef.current = {
-      entryId: id,
-      posMs: Math.round(el.currentTime * 1000),
-      durMs: Math.round(duration * 1000),
-    };
-
-    if (pendingSeekRef.current != null) {
-      const target = pendingSeekRef.current;
-      pendingSeekRef.current = null;
-      if (duration > 0) {
-        el.currentTime = Math.min(Math.max(0, target), Math.max(0, duration - 0.5));
-        setCurrentSec(el.currentTime);
+    setVideoDuration(duration);
+    const target = videoSeekRef.current;
+    videoSeekRef.current = null;
+    // 拿不到时长（NaN/0）时清 clampSeekTarget 会返回 0，绝不 seek 到“末尾”
+    const applied = clampSeekTarget(target, duration);
+    if (applied > 0) {
+      try {
+        el.currentTime = applied;
+      } catch {
+        // 忽略：从 0 播
       }
-    } else {
-      applyInitialSeek();
     }
+    setVideoSec(applied);
+    if (isVideoMode()) void el.play().catch(() => undefined);
+  }
 
+  function handleVideoDurationChange() {
+    const el = videoRef.current;
+    if (!el) return;
+    setVideoDuration(Number.isFinite(el.duration) ? el.duration : 0);
+  }
+
+  function handleVideoError() {
+    const el = videoRef.current;
+    const code = el?.error?.code;
+    setVideoPlaying(false);
+    if (entry && entry.has_web_video === false) {
+      setMediaError(
+        '该 MV 还在转码为浏览器通用格式，稍后刷新即可正常播放；当前原始格式可能无法被浏览器解码。',
+      );
+      return;
+    }
+    if (code === MEDIA_ERR_SRC_NOT_SUPPORTED) {
+      setMediaError('视频编码不受浏览器支持，可点击「听音频」继续收听。');
+      return;
+    }
+    setMediaError('视频加载失败，可点击「听音频」继续收听。');
+  }
+
+  function handleVideoEnded() {
+    const snap = getPlayerSnapshot();
+    if (snap.queue.length > 1 && snap.index >= 0 && snap.index < snap.queue.length) {
+      advanceTo((snap.index + 1) % snap.queue.length);
+      return;
+    }
+    const el = videoRef.current;
+    if (!el) return;
+    el.currentTime = 0;
+    setVideoSec(0);
     void el.play().catch(() => undefined);
   }
 
-  function handleTimeUpdate() {
-    const el = getMedia();
-    if (!el) return;
-    const position = el.currentTime;
-    setCurrentSec(position);
-    liveRef.current = {
-      entryId: id,
-      posMs: Math.round(position * 1000),
-      durMs: Math.round((Number.isFinite(el.duration) ? el.duration : 0) * 1000),
-    };
-  }
+  /* ---------------------- 播放控制 ---------------------- */
 
   function togglePlay() {
-    const el = getMedia();
-    if (!el) return;
-    if (el.paused) void el.play().catch(() => undefined);
-    else el.pause();
+    if (mediaKind === 'video') {
+      const el = videoRef.current;
+      if (!el) return;
+      if (el.paused) void el.play().catch(() => undefined);
+      else el.pause();
+      return;
+    }
+    toggleAudio();
   }
 
   function commitSeek(value: number) {
-    const el = getMedia();
-    if (!el) return;
-    const limit = Number.isFinite(el.duration) ? el.duration : durationSec;
-    el.currentTime = Math.max(0, Math.min(value, Math.max(0, limit - 0.2)));
-    setCurrentSec(el.currentTime);
+    if (mediaKind === 'video') {
+      const el = videoRef.current;
+      if (!el) return;
+      const limit = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : videoDuration;
+      try {
+        el.currentTime = Math.max(0, Math.min(value, Math.max(0, limit - 0.2)));
+        setVideoSec(el.currentTime);
+      } catch {
+        // 元数据未就绪时忽略这次 seek
+      }
+    } else {
+      seekAudio(value);
+    }
     setSeekDraft(null);
   }
 
-  const goTo = useCallback(
-    (nextIndex: number) => {
-      const list = queueRef.current;
-      const next = list[nextIndex];
-      if (!next) return;
-      report({ force: true });
-      const el = getMedia();
-      if (el) el.pause();
-      pendingSeekRef.current = null;
-      appliedInitialSeekRef.current = false;
-      lastSentRef.current = { posMs: -1, at: 0 };
-      setSeekDraft(null);
-      setIndex(nextIndex);
-      setMediaKind(next.kind === 'mv' ? 'video' : 'audio');
-      navigate(`/play/${next.id}`, {
-        replace: true,
-        state: { queue: list, index: nextIndex, source, playlist_id: playlistId } satisfies PlayLocationState,
-      });
-    },
-    [getMedia, navigate, playlistId, report, source],
-  );
+  const advanceTo = useCallback((nextIndex: number) => {
+    autoAdvanceRef.current = true;
+    goToIndex(nextIndex);
+  }, []);
 
-  function handleEnded() {
-    report({ force: true });
-    const list = queueRef.current;
-    if (list.length <= 1) {
-      // 没有列表就单曲循环
-      const el = getMedia();
-      if (el) {
-        el.currentTime = 0;
-        setCurrentSec(0);
-        void el.play().catch(() => undefined);
-      }
+  function toggleKind() {
+    if (!entry) return;
+    setMediaError(null);
+    if (mediaKind === 'video') {
+      // 看视频 → 听音频：把视频当前进度交给全局播放器，播放器加载时会 clamp
+      const position = videoRef.current?.currentTime ?? videoSec;
+      videoRef.current?.pause();
+      setVideoPlaying(false);
+      setMediaKind('audio');
+      setVideoMode(false);
+      playTrack(playerTrackFromEntry(entry), { seekTo: position });
       return;
     }
-    goTo((indexRef.current + 1) % list.length);
-  }
-
-  function handleMediaError() {
-    setMediaError(
-      mediaKind === 'video' ? '视频加载失败，可能后端未转码该档位' : '音频加载失败，可能该音质档位不可用',
-    );
-    setPlaying(false);
+    // 听音频 → 看视频：全局音频让位，视频从同一位置继续（加载时 clamp）
+    const snap = getPlayerSnapshot();
+    const position = snap.current?.id === entry.id ? snap.currentSec : 0;
+    setVideoMode(true);
+    videoSeekRef.current = position > 0.5 ? position : null;
+    setVideoSec(position);
+    setMediaKind('video');
   }
 
   /* ---------------------- 派生值 ---------------------- */
 
-  const quality = entry ? pickQuality(entry.qualities) : undefined;
-  const src = entry
-    ? mediaKind === 'video'
-      ? streamUrl(entry.id, 'video')
-      : streamUrl(entry.id, 'audio', quality)
-    : '';
+  const qualities = entry?.qualities ?? [];
+  const quality = pickQuality(qualities);
+  const audioMode = mediaKind === 'audio';
+  const storeActive = player.current?.id === entry?.id;
+
+  const durationSec = audioMode
+    ? storeActive
+      ? player.duration
+      : 0
+    : videoDuration;
+  const playing = audioMode ? (storeActive ? player.playing : false) : videoPlaying;
   const displayDuration = durationSec > 0 ? durationSec : (entry?.duration_ms ?? 0) / 1000;
-  const shownPosition = seekDraft ?? currentSec;
-  const progressPercent = displayDuration > 0 ? Math.min(100, (shownPosition / displayDuration) * 100) : 0;
+  const liveSec = audioMode ? (storeActive ? player.currentSec : 0) : videoSec;
+  const shownPosition = seekDraft ?? liveSec;
+  const progressPercent =
+    displayDuration > 0 ? Math.min(100, Math.max(0, (shownPosition / displayDuration) * 100)) : 0;
   const activeIndex = useMemo(
     () => (lyrics.length > 0 ? findActiveLine(lyrics, shownPosition) : -1),
     [lyrics, shownPosition],
   );
 
   const hasAudioRelation = entry?.relations?.some((relation) => relation.role === 'audio') ?? false;
-  const hasVideoRelation = entry?.relations?.some((relation) => relation.role === 'video') ?? false;
-  const canSwitchKind = hasAudioRelation && hasVideoRelation;
+  const hasVideo = entry ? hasVideoRelation(entry.relations) : false;
+  const canSwitchKind = hasAudioRelation && hasVideo;
+  /** 有原始 video 但还没有通用版本：后端正在转码 */
+  const transcoding = entry?.kind === 'mv' && hasVideo && entry.has_web_video === false;
+
+  const queueLength = player.queue.length;
+  const queueIndex = player.index;
+  const canSkip = queueLength > 1;
+  const audioError = audioMode ? player.error : null;
 
   useEffect(() => {
     const box = lyricsBoxRef.current;
@@ -428,17 +390,6 @@ export function PlayPage() {
     const top = line.offsetTop - box.clientHeight / 2 + line.offsetHeight / 2;
     box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }, [activeIndex]);
-
-  function toggleKind() {
-    const el = getMedia();
-    const position = el?.currentTime ?? currentSec;
-    pendingSeekRef.current = position > 0.5 ? position * 1000 : null;
-    report({ force: true });
-    if (el) el.pause();
-    setMediaKind((kind) => (kind === 'video' ? 'audio' : 'video'));
-    setCurrentSec(position);
-    setMediaError(null);
-  }
 
   if (loading) {
     return (
@@ -471,7 +422,6 @@ export function PlayPage() {
   }
 
   const rangeStyle = { '--progress': `${progressPercent}%` } as CSSProperties;
-  const canSkip = queue.length > 1;
 
   return (
     <div className="page page--immersive play">
@@ -481,54 +431,37 @@ export function PlayPage() {
             <Icon name="chevron-left" size={20} />
           </Link>
           <span className="player__counter">
-            {queue.length > 1 ? `${index + 1} / ${queue.length}` : '正在播放'}
+            {canSkip ? `${queueIndex + 1} / ${queueLength}` : '正在播放'}
           </span>
           <span className="icon-btn icon-btn--ghost" aria-hidden="true">
             {kindLabel(entry.kind)}
           </span>
         </div>
 
-        {mediaKind === 'video' ? (
+        {audioMode ? (
+          <Cover entryId={entry.id} title={entry.title} className="player__cover" eager />
+        ) : (
           <video
             key={`video-${entry.id}`}
             ref={videoRef}
             className="player__video"
-            src={src}
+            src={streamUrl(entry.id, 'video')}
             poster={coverUrl(entry.id, 'large')}
             playsInline
             preload="metadata"
             onClick={togglePlay}
-            onLoadedMetadata={handleLoadedMetadata}
-            onTimeUpdate={handleTimeUpdate}
-            onPlay={() => setPlaying(true)}
-            onPause={() => {
-              setPlaying(false);
-              report();
-            }}
-            onEnded={handleEnded}
-            onError={handleMediaError}
+            onLoadedMetadata={handleVideoLoadedMetadata}
+            onDurationChange={handleVideoDurationChange}
+            onTimeUpdate={() => setVideoSec(videoRef.current?.currentTime ?? 0)}
+            onPlay={() => setVideoPlaying(true)}
+            onPause={() => setVideoPlaying(false)}
+            onEnded={handleVideoEnded}
+            onError={handleVideoError}
           />
-        ) : (
-          <Cover entryId={entry.id} title={entry.title} className="player__cover" eager />
         )}
 
-        {mediaKind === 'audio' && (
-          <audio
-            key={`audio-${entry.id}`}
-            ref={audioRef}
-            className="player__audio"
-            src={src}
-            preload="metadata"
-            onLoadedMetadata={handleLoadedMetadata}
-            onTimeUpdate={handleTimeUpdate}
-            onPlay={() => setPlaying(true)}
-            onPause={() => {
-              setPlaying(false);
-              report();
-            }}
-            onEnded={handleEnded}
-            onError={handleMediaError}
-          />
+        {transcoding && (
+          <p className="player__notice">正在转码为浏览器通用格式，稍后刷新可正常播放</p>
         )}
 
         <div className="player__info">
@@ -574,7 +507,7 @@ export function PlayPage() {
             className="player__btn"
             aria-label="上一首"
             disabled={!canSkip}
-            onClick={() => goTo((index - 1 + queue.length) % queue.length)}
+            onClick={() => advanceTo((queueIndex - 1 + queueLength) % queueLength)}
           >
             <Icon name="prev" size={24} />
           </button>
@@ -594,7 +527,7 @@ export function PlayPage() {
             className="player__btn"
             aria-label="下一首"
             disabled={!canSkip}
-            onClick={() => goTo((index + 1) % queue.length)}
+            onClick={() => advanceTo((queueIndex + 1) % queueLength)}
           >
             <Icon name="next" size={24} />
           </button>
@@ -606,7 +539,9 @@ export function PlayPage() {
           </button>
         )}
 
-        {mediaError && <p className="form__error">{mediaError}</p>}
+        {(mediaError || audioError) && (
+          <p className="form__error">{mediaError ?? audioError}</p>
+        )}
       </div>
 
       <section className="lyrics" aria-label="歌词">

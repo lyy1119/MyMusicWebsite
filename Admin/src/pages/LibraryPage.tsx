@@ -22,8 +22,9 @@ import {
   Typography,
   type TableProps,
 } from 'antd';
-import { CustomerServiceOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CustomerServiceOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 import { deleteEntry, getEntry, listEntries, updateEntry } from '../api/entries';
+import { triggerTranscode } from '../api/admin';
 import { listUsers } from '../api/users';
 import type {
   MediaEntry,
@@ -118,6 +119,7 @@ export function LibraryPage() {
   // 编辑
   const [editing, setEditing] = useState<MediaEntry | null>(null);
   // 管理员可把条目分配给指定用户；这里缓存一份用户列表供下拉选择
+  const [transcoding, setTranscoding] = useState(false);
   const [ownerOptions, setOwnerOptions] = useState<{ label: string; value: string }[]>([]);
   const [ownerLoading, setOwnerLoading] = useState(false);
   const [editSubmitting, setEditSubmitting] = useState(false);
@@ -223,6 +225,23 @@ export function LibraryPage() {
       setOwnerLoading(false);
     }
   }, [isAdmin, ownerOptions.length]);
+
+  // 已有 MV 若源编码浏览器不支持（如 HEVC/mkv），批量转出 H.264 版本
+  const handleTranscodeMissing = async () => {
+    setTranscoding(true);
+    try {
+      const res = await triggerTranscode();
+      if (res.queued > 0) {
+        message.success(`已排队 ${res.queued} 个 MV 转码，稍后刷新查看`);
+      } else {
+        message.info('没有需要补转码的 MV');
+      }
+    } catch (err) {
+      message.error(getErrorMessage(err, '触发转码失败'));
+    } finally {
+      setTranscoding(false);
+    }
+  };
 
   const openEdit = async (record: MediaEntrySummary) => {
     try {
@@ -527,6 +546,15 @@ export function LibraryPage() {
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void fetchEntries()}>
             刷新
           </Button>
+          {isAdmin && (
+            <Button
+              icon={<SyncOutlined />}
+              loading={transcoding}
+              onClick={() => void handleTranscodeMissing()}
+            >
+              补齐 MV 转码
+            </Button>
+          )}
         </Space>
 
         <Space>

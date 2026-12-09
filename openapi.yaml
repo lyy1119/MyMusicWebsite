@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.4.0
+  version: 2.5.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1464,6 +1464,26 @@ paths:
               schema: {$ref: '#/components/schemas/JobPage'}
         '403': {$ref: '#/components/responses/Forbidden'}
 
+  /api/admin/maintenance/transcode:
+    post:
+      tags: [Admin, Media]
+      summary: 为历史 MV 补转浏览器通用版本
+      description: |
+        扫描「有 video 关联但没有 video_web」的 MV 条目，后台逐个转码成 H.264/AAC MP4。
+        用于修复此前上传、在 Chrome 等浏览器里黑屏的文件；立即返回排队数量。
+      operationId: triggerTranscode
+      x-roles: [admin]
+      responses:
+        '202':
+          description: 已入队
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queued: {type: integer}
+        '503': {$ref: '#/components/responses/NotImplemented'}
+
   /api/admin/maintenance/gc:
     post:
       tags: [Admin]
@@ -1818,7 +1838,10 @@ components:
       required: [id, role, file]
       properties:
         id: {type: string, format: uuid}
-        role: {type: string, enum: [audio, video, lyrics, cover_large, cover_small]}
+        role:
+          type: string
+          enum: [audio, video, video_web, lyrics, cover_large, cover_small]
+          description: video_web 是转码后的浏览器通用版本（H.264/AAC MP4），播放时优先使用
         quality:
           type: [string, 'null']
           enum: [fluent, hq, lossless, hires, null]
@@ -1847,6 +1870,9 @@ components:
           items: {type: string, enum: [fluent, hq, lossless, hires]}
           description: 当前可用的音质档位
         has_mv: {type: boolean}
+        has_web_video:
+          type: boolean
+          description: 是否已有浏览器通用版本（video_web）；MV 刚上传时可能仍在后台转码
         cover_url: {type: [string, 'null'], description: 512 封面地址}
         created_at: {type: integer}
 
@@ -1921,7 +1947,10 @@ components:
       required: [file_id, role]
       properties:
         file_id: {type: string, format: uuid}
-        role: {type: string, enum: [audio, video, lyrics, cover_large, cover_small]}
+        role:
+          type: string
+          enum: [audio, video, video_web, lyrics, cover_large, cover_small]
+          description: video_web 是转码后的浏览器通用版本（H.264/AAC MP4），播放时优先使用
         quality:
           type: string
           enum: [fluent, hq, lossless, hires]

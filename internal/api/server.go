@@ -102,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/stats", s.adminOnly(s.handleStats))
 	mux.HandleFunc("GET /api/admin/jobs", s.adminOnly(s.handleListJobs))
 	mux.HandleFunc("POST /api/admin/maintenance/gc", s.adminOnly(s.handleTriggerGC))
+	mux.HandleFunc("POST /api/admin/maintenance/transcode", s.adminOnly(s.handleTranscodeMissing))
 
 	// 管理后台静态资源（Admin/dist），存在才挂载；生产由 Nginx 托管亦可。
 	s.mountStatic(mux)
@@ -357,6 +358,7 @@ func queryInt(r *http.Request, key string, def int) int {
 // mountStatic 托管两个前端：
 //   - 主站 PWA（Web/dist）挂在根路径，未命中的路由回落到 index.html
 //   - 管理后台（Admin/dist）挂在 /admin/，同样支持深链接回落
+//
 // 任一个不存在就跳过，方便只跑后端做接口调试。
 func (s *Server) mountStatic(mux *http.ServeMux) {
 	s.mountSPA(mux, "/admin", s.cfg.AdminDist)

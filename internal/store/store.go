@@ -67,6 +67,9 @@ func (s *Store) Migrate(ctx context.Context, schema string) error {
 	if err := s.ensureSchemaUpgrades(ctx); err != nil {
 		return err
 	}
+	if err := s.migrateRelationRoles(ctx); err != nil {
+		return err
+	}
 	return s.seedSettings(ctx)
 }
 

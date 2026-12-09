@@ -1,5 +1,5 @@
 import { mediaUrl } from '../api/client';
-import type { EntryKind, Quality } from '../api/types';
+import type { EntryKind, MediaRelation, Quality } from '../api/types';
 
 /** 封面：?size=large|small + access_token */
 export function coverUrl(entryId: string, size: 'large' | 'small' = 'large'): string {
@@ -18,4 +18,12 @@ export function lyricsUrl(entryId: string): string {
 
 export function kindToStreamKind(kind: EntryKind): 'audio' | 'video' {
   return kind === 'mv' ? 'video' : 'audio';
+}
+
+/**
+ * “有没有视频”：原始 video 与后端转码的 video_web 都算，
+ * 只看 role === 'video' 会漏掉只有通用版本的条目。
+ */
+export function hasVideoRelation(relations: MediaRelation[] | undefined): boolean {
+  return relations?.some((relation) => relation.role === 'video' || relation.role === 'video_web') ?? false;
 }

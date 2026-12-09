@@ -396,3 +396,37 @@ func boolToInt(b bool) int {
 	}
 	return 0
 }
+
+// AddRelation 给已存在的条目追加一条关联（例如转码完成后补 video_web）。
+func (s *Store) AddRelation(ctx context.Context, entryID string, rel NewRelation) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO media_relations
+		(id, entry_id, file_id, role, quality, is_primary, source)
+		VALUES (?,?,?,?,?,?,?)`,
+		newID(), entryID, rel.FileID, rel.Role, nullStr(rel.Quality), boolToInt(rel.IsPrimary), rel.Source)
+	if err != nil && isUniqueErr(err) {
+		return ErrConflict
+	}
+	return err
+}
+
+// EntriesNeedingWebVideo 找出「有 MV 但还没有浏览器通用版本」的条目，供转码补齐。
+func (s *Store) EntriesNeedingWebVideo(ctx context.Context) ([]Entry, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+entryColumns+` FROM media_entries e
+		WHERE e.deleted_at IS NULL AND e.kind = 'mv'
+		  AND EXISTS (SELECT 1 FROM media_relations r WHERE r.entry_id = e.id AND r.role = 'video')
+		  AND NOT EXISTS (SELECT 1 FROM media_relations r2 WHERE r2.entry_id = e.id AND r2.role = 'video_web')
+		ORDER BY e.created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Entry
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
