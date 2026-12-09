@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 
 interface ModalProps {
@@ -37,7 +38,9 @@ export function Modal({ title, onClose, children, footer, busy }: ModalProps) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [busy, onClose]);
 
-  return (
+  // 必须 portal 到 body：祖先若有 transform（例如卡片 :active 的 scale），
+  // position: fixed 会退化成相对该祖先定位，表现就是点一下弹层「闪一下」。
+  return createPortal(
     <div
       className="modal"
       role="presentation"
@@ -52,6 +55,7 @@ export function Modal({ title, onClose, children, footer, busy }: ModalProps) {
         aria-label={title}
         tabIndex={-1}
         ref={cardRef}
+        onClick={(event) => event.stopPropagation()}
       >
         <div className="modal__head">
           <h2 className="modal__title">{title}</h2>
@@ -68,7 +72,8 @@ export function Modal({ title, onClose, children, footer, busy }: ModalProps) {
         <div className="modal__body">{children}</div>
         {footer && <div className="modal__foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

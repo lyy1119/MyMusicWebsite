@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.6.0
+  version: 2.7.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -894,7 +894,8 @@ paths:
         `<audio>` / `<video>` 无法自定义请求头，因此除 Authorization 外也接受
         `?access_token=<访问令牌>` 查询参数；两者有一个有效即可。
         音频未指定 `quality` 时优先返回转码后的 AAC 兜底版本（Chrome 对 24bit/96k FLAC 支持不稳），
-        显式传 `quality` 才按档位返回原文件。
+        显式传 `quality` 才按档位返回原文件；视频 `quality=fluent` 返回低码率网页版本。
+        所有转码都在上传后由后台任务队列完成，播放端不需要等待。
       operationId: streamMedia
       parameters:
         - name: quality
@@ -1476,8 +1477,8 @@ paths:
       tags: [Admin, Media]
       summary: 为历史 MV 补转浏览器通用版本
       description: |
-        扫描「有 video 关联但没有 video_web」的 MV 条目，后台逐个转码成 H.264/AAC MP4。
-        用于修复此前上传、在 Chrome 等浏览器里黑屏的文件；立即返回排队数量。
+        给历史内容补齐转码产物并全部入队（立即返回排队数量，后台 worker 执行）：
+        MV 补 video_web 与 video_web_low，无损/Hi-Res 歌曲补 AAC 两档。
       operationId: triggerTranscode
       x-roles: [admin]
       responses:
@@ -1856,8 +1857,10 @@ components:
         id: {type: string, format: uuid}
         role:
           type: string
-          enum: [audio, video, video_web, lyrics, cover_large, cover_small]
-          description: video_web 是转码后的浏览器通用版本（H.264/AAC MP4），播放时优先使用
+          enum: [audio, video, video_web, video_web_low, lyrics, cover_large, cover_small]
+          description: |
+            video_web 是转码后的浏览器通用版本（H.264/AAC MP4），video_web_low 是它的低码率版本；
+            播放 kind=video 时默认取 video_web，传 quality=fluent 取 video_web_low
         quality:
           type: [string, 'null']
           enum: [fluent, hq, lossless, hires, null]
@@ -1889,6 +1892,9 @@ components:
         has_web_video:
           type: boolean
           description: 是否已有浏览器通用版本（video_web）；MV 刚上传时可能仍在后台转码
+        has_web_video_low:
+          type: boolean
+          description: 是否已有低码率网页视频版本（video_web_low），用于清晰度切换
         has_web_audio:
           type: boolean
           description: 无损/Hi-Res 音频是否已转出 AAC 兜底版本
@@ -1968,8 +1974,10 @@ components:
         file_id: {type: string, format: uuid}
         role:
           type: string
-          enum: [audio, video, video_web, lyrics, cover_large, cover_small]
-          description: video_web 是转码后的浏览器通用版本（H.264/AAC MP4），播放时优先使用
+          enum: [audio, video, video_web, video_web_low, lyrics, cover_large, cover_small]
+          description: |
+            video_web 是转码后的浏览器通用版本（H.264/AAC MP4），video_web_low 是它的低码率版本；
+            播放 kind=video 时默认取 video_web，传 quality=fluent 取 video_web_low
         quality:
           type: string
           enum: [fluent, hq, lossless, hires]

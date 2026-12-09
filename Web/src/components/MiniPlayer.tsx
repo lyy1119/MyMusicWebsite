@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import {
   closeMiniVideo,
   pause,
+  qualityOptions,
   resume,
+  setQuality,
   useMiniPlayerVisible,
   usePlayer,
   useVideoSlot,
@@ -21,7 +23,8 @@ import { Icon } from './Icon';
  */
 export function MiniPlayer() {
   const visible = useMiniPlayerVisible();
-  const { current, mode, playing, currentSec, duration, queue, index, miniVideoOpen } = usePlayer();
+  const { current, mode, playing, currentSec, duration, queue, index, miniVideoOpen, quality } =
+    usePlayer();
   const videoMode = mode === 'video';
   const showVideo = visible && videoMode && miniVideoOpen;
   const videoSlotRef = useVideoSlot(showVideo);
@@ -32,6 +35,17 @@ export function MiniPlayer() {
   const percent = total > 0 ? Math.min(100, Math.max(0, (currentSec / total) * 100)) : 0;
   const barStyle = { '--progress': `${percent}%` } as CSSProperties;
   const playState = playing ? 'pause' : 'play';
+
+  // 小播放器里的码率/清晰度切换：点击循环切到下一档
+  const videoQualityOptions = qualityOptions(current, mode);
+  const currentQualityIndex = videoQualityOptions.findIndex((option) => option.value === quality);
+  const currentQualityLabel =
+    currentQualityIndex >= 0 ? videoQualityOptions[currentQualityIndex].label : '高清';
+  const cycleQuality = () => {
+    if (videoQualityOptions.length === 0) return;
+    const nextIndex = (currentQualityIndex + 1) % videoQualityOptions.length;
+    setQuality(videoQualityOptions[nextIndex].value);
+  };
 
   if (showVideo) {
     return (
@@ -53,6 +67,16 @@ export function MiniPlayer() {
             {current.artist || '未知艺术家'} · {formatSeconds(currentSec)}
           </span>
         </div>
+        {videoQualityOptions.length > 1 && (
+          <button
+            type="button"
+            className="mini-player__quality"
+            aria-label="切换清晰度"
+            onClick={cycleQuality}
+          >
+            {currentQualityLabel}
+          </button>
+        )}
         <button
           type="button"
           className="mini-player__btn"
@@ -96,6 +120,16 @@ export function MiniPlayer() {
           </span>
         </span>
       </Link>
+      {videoQualityOptions.length > 1 && (
+        <button
+          type="button"
+          className="mini-player__quality"
+          aria-label="切换码率"
+          onClick={cycleQuality}
+        >
+          {currentQualityLabel}
+        </button>
+      )}
       <button
         type="button"
         className="mini-player__btn"

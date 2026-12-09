@@ -97,6 +97,8 @@ func main() {
 		os.Exit(1)
 	}
 	srv.SetGCTrigger(func(ctx context.Context) { gcWorker.Drain(ctx) })
+	srv.SetTranscodeKick(func(ctx context.Context) { srv.DrainTranscode(ctx) })
+	go srv.StartTranscodeWorker(gcCtx)
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           srv.Handler(),

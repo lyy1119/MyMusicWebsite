@@ -238,14 +238,18 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "创建失败", err.Error())
 		return
 	}
-	// 无损 / Hi-Res 音频：后台转一档 AAC，供 Chrome 等浏览器稳定播放
-	if kind == "song" && rels[0].Role == "audio" && (quality == "lossless" || quality == "hires") && media.FFmpegAvailable() {
-		go s.transcodeAudioAsync(created.ID, file)
+	// 上传即入队转码：无损/Hi-Res 生成 AAC 两档，视频生成两档清晰度。
+	// 全部在后台 worker 里跑，播放端不需要等待、也不做「正在转码」提示。
+	if kind == "song" && rels[0].Role == "audio" {
+		switch quality {
+		case "hires", "lossless":
+			s.enqueueTranscode(r.Context(), created.ID, file.ID, "audio_hq", "audio_fluent")
+		case "hq":
+			s.enqueueTranscode(r.Context(), created.ID, file.ID, "audio_fluent")
+		}
 	}
-
-	// 视频：源编码/容器浏览器可能不支持（如 HEVC、mkv），后台转出 H.264/AAC MP4
-	if kind == "mv" && media.FFmpegAvailable() {
-		go s.transcodeVideoAsync(created.ID, file)
+	if kind == "mv" {
+		s.enqueueTranscode(r.Context(), created.ID, file.ID, "video_web", "video_web_low")
 	}
 
 	// 把抽出的音频建成独立歌曲条目（封面/歌词复用同一批文件）
@@ -265,7 +269,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		songEntry.Kind = "song"
 		if createdSong, err := s.store.CreateEntry(r.Context(), songEntry, songRels); err == nil {
 			audioEntry = s.entryView(createdSong)
-			go s.transcodeAudioAsync(createdSong.ID, *splitAudioFile)
+			s.enqueueTranscode(r.Context(), createdSong.ID, splitAudioFile.ID, "audio_fluent")
 		} else {
 			s.log.Warn("拆分音频条目失败", "entry", created.ID, "err", err)
 		}
@@ -595,12 +599,23 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	wantKind := firstNonEmpty(r.URL.Query().Get("kind"), "audio")
 	wantQuality := r.URL.Query().Get("quality")
 
-	// 视频优先用浏览器通用版本（video_web），没有才回退到原始文件
+	// 视频选路：quality=fluent 取低码率网页版；其余优先网页通用版，最后回退原始文件
 	roleWanted := "video"
 	if wantKind == "video" {
-		for i := range e.Relations {
-			if e.Relations[i].Role == "video_web" {
-				roleWanted = "video_web"
+		prefer := []string{"video_web", "video"}
+		if wantQuality == "fluent" || wantQuality == "low" {
+			prefer = []string{"video_web_low", "video_web", "video"}
+		}
+		for _, role := range prefer {
+			found := false
+			for i := range e.Relations {
+				if e.Relations[i].Role == role {
+					roleWanted = role
+					found = true
+					break
+				}
+			}
+			if found {
 				break
 			}
 		}
@@ -628,9 +643,6 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	for i := range e.Relations {
 		rel := &e.Relations[i]
 		if wantKind == "audio" && rel.Role != "audio" {
-			continue
-		}
-		if wantKind == "video" && rel.Role != "video" && rel.Role != "video_web" {
 			continue
 		}
 		if wantKind == "video" && rel.Role != roleWanted {
@@ -692,11 +704,14 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 	hasMV := false
 	var coverPath string
 	hasWebVideo := false
+	hasWebVideoLow := false
 	hasWebAudio := false
 	for _, rel := range e.Relations {
 		switch rel.Role {
 		case "video_web":
 			hasWebVideo = true
+		case "video_web_low":
+			hasWebVideoLow = true
 		case "audio":
 			if rel.Source == "transcoded" {
 				hasWebAudio = true
@@ -721,8 +736,9 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"description": e.Description, "admin_note": e.AdminNote,
 		"owner_id": e.OwnerID, "visibility": e.Visibility, "status": e.Status,
 		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV,
-		"has_web_video": hasWebVideo, "has_web_audio": hasWebAudio,
-		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
+		"has_web_video": hasWebVideo, "has_web_video_low": hasWebVideoLow,
+		"has_web_audio": hasWebAudio,
+		"cover_url":     coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
 	}
 }
@@ -809,8 +825,6 @@ func pickInt(explicit *int64, detected *int64) *int64 {
 	return detected
 }
 
-// transcodeVideoAsync 在后台把源视频转成浏览器通用版本并补一条 video_web 关联。
-// 失败只记日志：原视频仍可下载，只是部分浏览器可能无法直接播放。
 func (s *Server) transcodeVideoAsync(entryID string, video store.File) {
 	if media.WebPlayableVideo(derefStr(video.Codec), video.MimeType) {
 		return
@@ -890,7 +904,6 @@ func (s *Server) registerGeneratedPathCtx(ctx context.Context, ownerID, name, sr
 	return s.store.CreateFile(ctx, f)
 }
 
-// transcodeAudioAsync 给无损/Hi-Res 音频补一档 AAC（hq 320k），供浏览器稳定播放。
 func (s *Server) transcodeAudioAsync(entryID string, audio store.File) {
 	if !media.FFmpegAvailable() {
 		return

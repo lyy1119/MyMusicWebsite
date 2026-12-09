@@ -1,6 +1,9 @@
 -- =============================================================================
---  MyMusicWebsite · 数据库结构 (SQLite · schema v5)
+--  MyMusicWebsite · 数据库结构 (SQLite · schema v6)
 -- =============================================================================
+--  v6 变更（2026-12）
+--    · media_relations.role 增加 video_web_low：视频的低码率网页版本，
+--      供播放页/小播放器切换清晰度（上传时后台转码生成）
 --  v5 变更（2026-12）
 --    · media_relations.role 增加 video_web：浏览器通用版本（H.264/AAC MP4），
 --      源视频编码不被浏览器支持时（如 HEVC/mkv）由后端转码生成，播放时优先使用
@@ -235,7 +238,7 @@ CREATE TABLE media_relations (
     id                      TEXT PRIMARY KEY,
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
-    role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'lyrics', 'cover_large', 'cover_small')),
+    role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_low', 'lyrics', 'cover_large', 'cover_small')),
     quality                 TEXT CHECK (quality IN ('fluent', 'hq', 'lossless', 'hires')),
     is_primary              INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     source                  TEXT NOT NULL DEFAULT 'upload'
@@ -251,7 +254,7 @@ CREATE TABLE media_relations (
 CREATE UNIQUE INDEX ux_relations_audio ON media_relations(entry_id, quality) WHERE role = 'audio';
 -- 视频/歌词/大封面/小封面各仅一条
 CREATE UNIQUE INDEX ux_relations_single ON media_relations(entry_id, role)
-    WHERE role IN ('video', 'video_web', 'lyrics', 'cover_large', 'cover_small');
+    WHERE role IN ('video', 'video_web', 'video_web_low', 'lyrics', 'cover_large', 'cover_small');
 -- 每个实体只有一个主音轨
 CREATE UNIQUE INDEX ux_relations_primary ON media_relations(entry_id) WHERE is_primary = 1;
 CREATE INDEX ix_relations_file ON media_relations(file_id);

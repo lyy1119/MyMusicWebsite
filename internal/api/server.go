@@ -32,12 +32,16 @@ type Server struct {
 	started   time.Time
 	tus       *handler.UnroutedHandler
 	uploadTmp string
-	// gcTrigger 由 main 注入，手动触发回收时用来立即驱动 worker
-	gcTrigger func(ctx context.Context)
+	// gcTrigger / transcodeKick 由 main 注入：用来在入队后立即驱动对应 worker
+	gcTrigger     func(ctx context.Context)
+	transcodeKick func(ctx context.Context)
 }
 
 // SetGCTrigger 注入回收协程的立即执行钩子。
 func (s *Server) SetGCTrigger(fn func(ctx context.Context)) { s.gcTrigger = fn }
+
+// SetTranscodeKick 注入转码队列的立即唤醒钩子。
+func (s *Server) SetTranscodeKick(fn func(ctx context.Context)) { s.transcodeKick = fn }
 
 func New(cfg config.Config, st *store.Store, kv cache.KV, a *auth.Service, m *mail.Sender, log *slog.Logger) (*Server, error) {
 	s := &Server{cfg: cfg, store: st, kv: kv, auth: a, mail: m, log: log, started: time.Now()}

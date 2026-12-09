@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -265,4 +266,74 @@ func (s *Store) DeleteFileIfOrphan(ctx context.Context, id string) (string, bool
 		return "", false, err
 	}
 	return storagePath, true, nil
+}
+
+// EnqueueJob 写入一条异步任务。
+func (s *Store) EnqueueJob(ctx context.Context, jobType, entryID, fileID string, payload any) error {
+	var raw any
+	if payload != nil {
+		if b, err := json.Marshal(payload); err == nil {
+			raw = string(b)
+		}
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO media_jobs(id, job_type, entry_id, file_id, payload_json, status)
+		VALUES (?,?,?,?,?,'queued')`, newID(), jobType, nullStr(entryID), nullStr(fileID), raw)
+	return err
+}
+
+// ClaimJob 按类型领取一条待执行任务并标记 running。
+func (s *Store) ClaimJob(ctx context.Context, jobTypes []string) (Job, error) {
+	if len(jobTypes) == 0 {
+		return Job{}, ErrNotFound
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(jobTypes)), ",")
+	args := make([]any, 0, len(jobTypes))
+	for _, t := range jobTypes {
+		args = append(args, t)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Job{}, err
+	}
+	defer tx.Rollback()
+
+	var j Job
+	var entryID, fileID, payload sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT id, job_type, status, entry_id, file_id, payload_json,
+			attempts, max_attempts, created_at
+		FROM media_jobs WHERE status = 'queued' AND job_type IN (`+placeholders+`)
+		ORDER BY created_at ASC LIMIT 1`, args...).Scan(
+		&j.ID, &j.JobType, &j.Status, &entryID, &fileID, &payload,
+		&j.Attempts, &j.MaxAttempts, &j.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	j.EntryID = strPtr(entryID)
+	j.FileID = strPtr(fileID)
+
+	if _, err := tx.ExecContext(ctx, `UPDATE media_jobs
+		SET status = 'running', started_at = unixepoch(), attempts = attempts + 1
+		WHERE id = ?`, j.ID); err != nil {
+		return Job{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Job{}, err
+	}
+	j.Status = "running"
+	j.Attempts++
+	return j, nil
+}
+
+// JobPayload 取任务 payload 原文。
+func (s *Store) JobPayload(ctx context.Context, id string) (string, error) {
+	var payload sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT payload_json FROM media_jobs WHERE id = ?`, id).Scan(&payload)
+	if err != nil {
+		return "", err
+	}
+	return payload.String, nil
 }

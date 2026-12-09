@@ -111,6 +111,15 @@ func ExtractAudio(ctx context.Context, srcPath, dstPath string) error {
 	return nil
 }
 
+// scaleFilter 生成「高度不超过 maxHeight 且宽高为偶数」的缩放表达式。
+func scaleFilter(maxHeight int) string {
+	if maxHeight <= 0 {
+		return "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+	}
+	// 只在源更高时缩小；逗号需要转义，否则会被当成滤镜分隔符
+	return fmt.Sprintf("scale=-2:min(ih\\,%d)", maxHeight)
+}
+
 // ErrFFmpegUnavailable 表示没有 ffmpeg，无法转码/抽音轨。
 var ErrFFmpegUnavailable = fmt.Errorf("media: ffmpeg 不可用")
 
@@ -139,8 +148,13 @@ func WebPlayableVideo(codec, mimeType string) bool {
 }
 
 // TranscodeVideo 把任意源视频转成浏览器通用的 H.264 + AAC MP4（faststart）。
-// 需要环境里有 ffmpeg，否则返回 ErrFFmpegUnavailable。
 func TranscodeVideo(ctx context.Context, srcPath, dstPath string) error {
+	return TranscodeVideoTo(ctx, srcPath, dstPath, 23, 1080)
+}
+
+// TranscodeVideoTo 按指定 CRF 与最大高度转码，用于生成多档清晰度。
+// maxHeight<=0 表示不限制高度。
+func TranscodeVideoTo(ctx context.Context, srcPath, dstPath string, crf, maxHeight int) error {
 	bin := ffmpegPath()
 	if bin == "" {
 		return ErrFFmpegUnavailable
@@ -158,10 +172,10 @@ func TranscodeVideo(ctx context.Context, srcPath, dstPath string) error {
 	cmd := exec.CommandContext(ctx, bin,
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", srcPath,
-		"-c:v", encoder, "-preset", "veryfast", "-crf", "23",
+		"-c:v", encoder, "-preset", "veryfast", "-crf", fmt.Sprint(crf),
 		"-pix_fmt", "yuv420p",
-		// 宽高取偶数，避免部分浏览器对奇数尺寸解码失败
-		"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+		// 限制高度并保证宽高为偶数（部分浏览器对奇数尺寸解码失败）
+		"-vf", scaleFilter(maxHeight),
 		"-c:a", "aac", "-b:a", "192k",
 		"-movflags", "+faststart",
 		dstPath)

@@ -229,7 +229,7 @@ docker compose up -d --build
 | 音质推断 | FLAC/ALAC/APE/WAV 且位深 >16 或采样率 >48k → `hires`；无损 16bit/44.1k → `lossless`；有损 ≥192kbps → `hq`；其余 → `fluent` |
 | 封面 | 内嵌封面或单独上传的图片，中心裁切后自动生成 512×512（`cover_large`）与 64×64（`cover_small`）两份 PNG，按内容哈希去重入库 |
 | 音视频分离 | 上传 MV 且环境有 ffmpeg 时，抽出 AAC 192k（faststart）音轨，**单独建成一个歌曲条目**，与 MV 互不关联：可以分别归属、分别加入歌单 |
-| 浏览器兼容 | 源视频若是 H.265/mkv 等浏览器不支持的编码或容器，后台自动转成 H.264 + AAC MP4（`role=video_web`），播放时优先取它；无损/Hi-Res 音频另转一档 AAC 320k 兜底（Chrome 对 24bit/96k FLAC 支持不稳），默认播放走兜底版本，显式指定音质才返回原始无损。已有内容可用 `POST /api/admin/maintenance/transcode` 批量补齐 |
+| 后台转码 | **上传完成即入队转码**，由后台 worker 执行，播放端不等待、也不提示「正在转码」：视频生成两档清晰度（`video_web` 高清 / `video_web_low` 标清），无损/Hi-Res 音频生成 AAC 320k（`hq`）与 128k（`fluent`）两档；所有产物都作为同一实体下的关联（`media_relations`），播放页与小播放器可直接切换码率/清晰度。历史内容用 `POST /api/admin/maintenance/transcode` 批量补齐 |
 | 回收站 | 删除条目后关联解除、文件引用计数归零，进入回收站；超过 `gc_retention_hours`（默认 24 小时）后由后台 GC 协程真正删除物理文件，期间被重新引用则自动取消回收 |
 | 歌词 | 建条目时可同时关联一个歌词文件 |
 
@@ -253,9 +253,10 @@ docker compose up -d --build
 
 两者都由 Go 服务托管（检测到 `Web/dist`、`Admin/dist` 即挂载），也可交给 Nginx。
 
-页面：`/login` 登录（验证码/密码）、`/` 资料库（搜索、类型、排序、封面卡片）、`/play/:id` 播放页
+页面：`/login` 登录（验证码/密码）、`/songs` 与 `/mv` 资料库（搜索、排序、封面卡片）、`/play/:id` 播放页
 （进度拖动、上下首、LRC 歌词高亮滚动、MV 音视频切换、每 15 秒上报历史）、`/history` 最近收听与续播、
-`/upload` 上传并自动建条目、`/me` 资料与主题（浅/深/跟随系统）。
+`/playlists` 歌单（可混放歌曲与 MV）、`/mine` 我的条目（编辑/删除）、`/upload` 上传并自动建条目、
+`/me` 资料与主题（浅/深/跟随系统）。播放页与小播放器都提供码率/清晰度切换。
 
 PWA 细节：`createSW` 预缓存应用外壳，封面/歌词走 NetworkFirst，**音频流与大文件不缓存**（NetworkOnly）；
 安装后离线可打开已缓存页面。

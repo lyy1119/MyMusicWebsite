@@ -2355,3 +2355,52 @@ img {
     height: 44px;
   }
 }
+
+/* 码率 / 清晰度切换 */
+.player__quality {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.quality-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.quality-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.quality-chip.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+}
+
+.mini-player__quality {
+  flex: 0 0 auto;
+  min-width: 40px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mini-player__quality:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}

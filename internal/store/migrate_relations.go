@@ -12,7 +12,7 @@ const relationTableDDL = `CREATE TABLE media_relations (
     id                      TEXT PRIMARY KEY,
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
-    role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'lyrics', 'cover_large', 'cover_small')),
+    role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_low', 'lyrics', 'cover_large', 'cover_small')),
     quality                 TEXT CHECK (quality IN ('fluent', 'hq', 'lossless', 'hires')),
     is_primary              INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     source                  TEXT NOT NULL DEFAULT 'upload'
@@ -26,7 +26,7 @@ const relationTableDDL = `CREATE TABLE media_relations (
 var relationIndexDDL = []string{
 	`CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality) WHERE role = 'audio'`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)
-		WHERE role IN ('video', 'video_web', 'lyrics', 'cover_large', 'cover_small')`,
+		WHERE role IN ('video', 'video_web', 'video_web_low', 'lyrics', 'cover_large', 'cover_small')`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_primary ON media_relations(entry_id) WHERE is_primary = 1`,
 	`CREATE INDEX IF NOT EXISTS ix_relations_file ON media_relations(file_id)`,
 }
@@ -69,7 +69,7 @@ func (s *Store) migrateRelationRoles(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if strings.Contains(ddl.String, "video_web") {
+	if strings.Contains(ddl.String, "video_web_low") {
 		return nil // 已经是新结构
 	}
 

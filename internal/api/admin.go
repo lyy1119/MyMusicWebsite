@@ -256,14 +256,16 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 		}
 		for i := range full.Relations {
 			if full.Relations[i].Role == "video" {
-				go s.transcodeVideoAsync(e.ID, full.Relations[i].File)
-				queued++
+				videoID := full.Relations[i].File.ID
+				// 两档清晰度都补；worker 会跳过已存在的
+				s.enqueueTranscode(r.Context(), e.ID, videoID, "video_web", "video_web_low")
+				queued += 2
 				break
 			}
 		}
 	}
 
-	// 无损/Hi-Res 歌曲补一档 AAC
+	// 无损/Hi-Res 歌曲补 AAC 两档
 	audioEntries, err := s.store.EntriesNeedingWebAudio(r.Context())
 	if err != nil {
 		s.log.Warn("查询待转码音频失败", "err", err)
@@ -275,12 +277,13 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 		}
 		for i := range full.Relations {
 			if full.Relations[i].Role == "audio" && full.Relations[i].Source != "transcoded" {
-				go s.transcodeAudioAsync(e.ID, full.Relations[i].File)
-				queued++
+				s.enqueueTranscode(r.Context(), e.ID, full.Relations[i].File.ID, "audio_hq", "audio_fluent")
+				queued += 2
 				break
 			}
 		}
 	}
+
 	actor := userFrom(r)
 	s.store.InsertAudit(r.Context(), actor.ID, "maintenance.transcode", "media_entry", "",
 		map[string]any{"queued": queued}, clientIP(r), r.UserAgent())

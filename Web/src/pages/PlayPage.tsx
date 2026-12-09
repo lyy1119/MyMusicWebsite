@@ -17,8 +17,10 @@ import {
   playTrack,
   playerTrackFromEntry,
   resume as resumePlayback,
+  qualityOptions,
   seek,
   setContext as setPlayerContext,
+  setQuality,
   setQueue as setPlayerQueue,
   subscribeTrackChange,
   toggle as togglePlayback,
@@ -251,13 +253,16 @@ export function PlayPage() {
   const hasAudioRelation = entry?.relations?.some((relation) => relation.role === 'audio') ?? false;
   const hasVideo = entry ? hasVideoRelation(entry.relations) : false;
   const canSwitchKind = hasAudioRelation && hasVideo;
-  /** 有原始 video 但还没有浏览器通用版本：后端正在转码 */
-  const transcoding = entry?.kind === 'mv' && hasVideo && entry.has_web_video === false;
-  /** 无损/Hi-Res 但兜底 AAC 还没转出来：个别浏览器可能放不了原始文件 */
-  const audioPending =
-    entry?.kind === 'song' &&
-    entry.has_web_audio === false &&
-    qualities.some((item) => item === 'lossless' || item === 'hires');
+  // 转码全在后台完成，播放端不再提示「正在转码」，只能选当前可用的档位
+  const trackForQuality = useMemo(
+    () => (entry ? playerTrackFromEntry(entry) : null),
+    [entry],
+  );
+  const qualityChoices = useMemo(
+    () => qualityOptions(trackForQuality, videoMode ? 'video' : 'audio'),
+    [trackForQuality, videoMode],
+  );
+  const activeQuality = storeActive ? player.quality : null;
 
   const queueLength = player.queue.length;
   const queueIndex = player.index;
@@ -324,13 +329,6 @@ export function PlayPage() {
           <div className="player__stage" ref={videoSlotRef} />
         ) : (
           <Cover entryId={entry.id} title={entry.title} className="player__cover" eager />
-        )}
-
-        {transcoding && (
-          <p className="player__notice">正在转码为浏览器通用格式，稍后刷新可正常播放</p>
-        )}
-        {audioPending && (
-          <p className="player__notice">正在生成网页通用音频，个别浏览器可能暂时无法播放原始档位</p>
         )}
 
         <div className="player__info">
@@ -403,6 +401,21 @@ export function PlayPage() {
         </div>
 
         <div className="player__actions">
+          {qualityChoices.length > 1 && (
+            <span className="player__quality" role="group" aria-label={videoMode ? '清晰度' : '码率'}>
+              {qualityChoices.map((option) => (
+                <button
+                  key={String(option.value)}
+                  type="button"
+                  className={`quality-chip${activeQuality === option.value ? ' is-active' : ''}`}
+                  aria-pressed={activeQuality === option.value}
+                  onClick={() => setQuality(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </span>
+          )}
           <button type="button" className="link-btn" onClick={() => setAddingToPlaylist(true)}>
             <Icon name="plus" size={15} /> 加入歌单
           </button>

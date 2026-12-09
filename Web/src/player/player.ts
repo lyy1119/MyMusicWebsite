@@ -30,6 +30,9 @@ export interface PlayerTrack {
   kind: EntryKind;
   durationMs: number | null;
   qualities: Quality[];
+  /** 是否已有网页通用视频版本 / 低码率版本（MV 的清晰度切换依赖它） */
+  hasWebVideo?: boolean;
+  hasWebVideoLow?: boolean;
 }
 
 export interface PlayerSnapshot {
@@ -45,6 +48,8 @@ export interface PlayerSnapshot {
   index: number;
   /** 离开播放页后的视频小窗是否展开（用户可以关掉它） */
   miniVideoOpen: boolean;
+  /** 当前码率/清晰度；null 表示自动（音频走 AAC 兜底，视频走网页通用版） */
+  quality: string | null;
 }
 
 /** 目标位置贴着开头就不必 seek。 */
@@ -163,6 +168,7 @@ let snapshot: PlayerSnapshot = {
   queue: [],
   index: -1,
   miniVideoOpen: true,
+  quality: null,
 };
 
 /** 下一首元素拿到元数据后要跳到的位置（原始值，加载时再 clamp）。 */
@@ -214,6 +220,8 @@ export function playerTrackFromEntry(entry: MediaEntry): PlayerTrack {
     kind: entry.kind,
     durationMs: entry.duration_ms,
     qualities: entry.qualities,
+    hasWebVideo: entry.has_web_video,
+    hasWebVideoLow: entry.has_web_video_low,
   };
 }
 
@@ -342,7 +350,7 @@ function initMediaSession(): void {
  */
 export function playTrack(
   track: PlayerTrack,
-  opts?: { seekTo?: number | null; mode?: PlayMode },
+  opts?: { seekTo?: number | null; mode?: PlayMode; quality?: string | null },
 ): void {
   const previous = snapshot.current;
   if (previous && previous.id !== track.id) report({ force: true });
@@ -352,6 +360,8 @@ export function playTrack(
     opts?.seekTo != null && Number.isFinite(opts.seekTo) ? (opts.seekTo as number) : null;
   lastReport = { posMs: -1, at: 0 };
 
+  const effectiveQuality = opts?.quality !== undefined ? opts.quality : null;
+
   update({
     current: track,
     mode,
@@ -360,22 +370,75 @@ export function playTrack(
     duration: Math.max(0, (track.durationMs ?? 0) / 1000),
     error: null,
     miniVideoOpen: true,
+    quality: effectiveQuality,
   });
 
   // 先让另一个元素彻底停下，避免两个元素同时出声
   teardown(inactiveEl());
 
   const media = activeEl();
-  media.src =
-    mode === 'video'
-      ? streamUrl(track.id, 'video')
-      : // 不指定 quality：让后端给网页兜底版本（AAC），原始 FLAC 交给显式档位
-        streamUrl(track.id, 'audio');
+  media.src = buildSrc(track, mode, effectiveQuality);
   media.load();
   void media.play().catch(() => update({ playing: false }));
 
   updateMediaSession(track);
   if (!previous || previous.id !== track.id) emitTrackChange(track);
+}
+
+/** 按模式与码率拼播放地址；quality 为空表示自动（后端给网页兜底版本）。 */
+function buildSrc(track: PlayerTrack, mode: PlayMode, quality: string | null): string {
+  const q = (quality ?? undefined) as Quality | undefined;
+  if (mode === 'video') {
+    return streamUrl(track.id, 'video', q);
+  }
+  return streamUrl(track.id, 'audio', q);
+}
+
+/**
+ * 切换码率/清晰度：保持当前位置重新起播。
+ * 传 null 表示恢复「自动」（音频用 AAC 兜底、视频用网页通用版）。
+ */
+export function setQuality(quality: string | null): void {
+  const track = snapshot.current;
+  if (!track) return;
+  if (snapshot.quality === quality) return;
+
+  const media = activeEl();
+  const position = media.currentTime;
+  const wasPlaying = !media.paused;
+
+  update({ quality, error: null });
+  media.src = buildSrc(track, snapshot.mode, quality);
+  media.load();
+  pendingSeekSec = position > 0.5 ? position : null;
+  if (wasPlaying) void media.play().catch(() => update({ playing: false }));
+}
+
+/** 当前曲目可切换的码率/清晰度选项；空数组表示没得选。 */
+export function qualityOptions(
+  track: PlayerTrack | null,
+  mode: PlayMode,
+): { value: string | null; label: string }[] {
+  if (!track) return [];
+  if (mode === 'video') {
+    const options: { value: string | null; label: string }[] = [];
+    if (track.hasWebVideoLow) options.push({ value: 'fluent', label: '标清' });
+    options.push({ value: null, label: '高清' });
+    return options;
+  }
+  const ordered: Quality[] = ['hires', 'lossless', 'hq', 'fluent'];
+  const labels: Record<string, string> = {
+    hires: 'Hi-Res',
+    lossless: '无损',
+    hq: '高品质',
+    fluent: '流畅',
+  };
+  const options = ordered
+    .filter((q) => track.qualities.includes(q))
+    .map((q) => ({ value: q as string | null, label: labels[q] }));
+  // 有损条目默认走自动（网页兜底），因此补一个「自动」
+  options.push({ value: null, label: '自动' });
+  return options;
 }
 
 export function resume(): void {
