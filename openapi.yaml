@@ -1,0 +1,1861 @@
+openapi: 3.1.0
+
+info:
+  title: MyMusicWebsite API
+  version: 2.0.0
+  summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
+  description: |
+    个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
+
+    范围约定（与 Readme 第三节一致）：
+      · 登录方式仅「邮箱验证码」与「密码」两种；TOTP 相关接口标注【暂缓】，路径先预留
+      · 个性化主题标注【暂缓】，当前只提供内置 light / dark 两套
+      · 邮箱验证码、访问令牌、刷新令牌的状态存于 Redis，SQLite 只存长期业务数据
+
+    通用约定：
+      · 时间统一 Unix 秒（integer）；容量统一字节（integer，-1 表示无限制）
+      · 列表接口统一使用 page / page_size，响应形如 { items, total, page, page_size }
+      · 错误统一 application/problem+json（RFC 9457），字段见 Problem
+      · 角色：admin（管理员）、user（使用者）、audience（听众），见各接口 x-roles
+      · 默认全部接口需要 Bearer JWT；公开接口显式声明 security: []
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: https://music.example.com
+    description: 生产环境（Nginx 同源反代，前端与 /api 同域）
+  - url: http://localhost:8080
+    description: 本地开发（Go 服务直连）
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: System
+    description: 健康检查与公开配置
+  - name: Authentication
+    description: 邮箱验证码 / 密码登录、令牌刷新、注销（会话状态在 Redis）
+  - name: Profile
+    description: 当前登录用户的自助操作
+  - name: Users
+    description: 管理员对账号的管理（创建、改角色、配额、停用）
+  - name: Media
+    description: 上传、媒资条目、多音质关联、流式播放、异步任务
+  - name: Playlists
+    description: 歌单与歌单条目
+  - name: Shares
+    description: 分享码 / 全局共享、凭码查看与接受分享
+  - name: Themes
+    description: 主题与 UI 引擎（本阶段暂缓，接口先预留）
+  - name: Admin
+    description: 站点配置、审计日志、站点统计与运维
+
+paths:
+
+  # ===========================================================================
+  #  System
+  # ===========================================================================
+  /api/health:
+    get:
+      tags: [System]
+      summary: 健康检查
+      description: 探活与部署自检，不校验登录态；会顺带返回 Redis 连通性。
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: 服务正常
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+
+  /api/config:
+    get:
+      tags: [System]
+      summary: 获取公开站点配置
+      description: 前端启动时读取；不包含任何敏感项（SMTP、存储路径等只走环境变量）。
+      operationId: getPublicConfig
+      security: []
+      responses:
+        '200':
+          description: 公开配置
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicConfig'}
+
+  # ===========================================================================
+  #  Authentication
+  # ===========================================================================
+  /api/auth/request-code:
+    post:
+      tags: [Authentication]
+      summary: 请求邮箱验证码
+      description: |
+        向目标邮箱发送 6 位验证码，验证码仅存哈希，10 分钟有效，最多尝试 5 次。
+        同一邮箱 60 秒内只允许请求一次（Redis 限流），超限返回 429。
+      operationId: requestEmailCode
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RequestCodeRequest'}
+      responses:
+        '202':
+          description: 已受理并尝试投递
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: 登录
+      description: |
+        支持两种方式：邮箱验证码（`type=email_code`，身份可为邮箱或用户 ID）、密码（`type=password`）。
+        成功后返回访问令牌（15 分钟）与刷新令牌（30 天），会话元数据写入 Redis。
+        连续失败 5 次锁定 15 分钟，返回 429。
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+
+  /api/auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: 刷新访问令牌
+      description: 用刷新令牌换取新的访问令牌；旧刷新令牌按轮换策略立即失效。
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: {type: string}
+      responses:
+        '200':
+          description: 刷新成功
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /api/auth/logout:
+    post:
+      tags: [Authentication]
+      summary: 注销当前会话
+      description: 吊销当前 jti（写入 Redis 黑名单并删除会话键）。
+      operationId: logout
+      responses:
+        '204':
+          description: 已注销
+
+  /api/auth/password:
+    post:
+      tags: [Authentication]
+      summary: 设置或修改登录密码
+      description: 必须附带 `purpose=password_change` 的邮箱验证码，验证通过后写入 Argon2id 哈希。
+      operationId: setPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetPasswordRequest'}
+      responses:
+        '204':
+          description: 密码已更新
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+    delete:
+      tags: [Authentication]
+      summary: 删除登录密码
+      description: 同样需要邮箱验证码二次校验；删除后只能走验证码登录。
+      operationId: deletePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: {type: string, description: purpose=password_change 的验证码}
+      responses:
+        '204':
+          description: 密码已删除
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/auth/totp/setup:
+    post:
+      tags: [Authentication]
+      summary: 【暂缓】生成 TOTP 密钥与二维码
+      x-postponed: true
+      operationId: totpSetup
+      responses:
+        '200':
+          description: 返回 otpauth URL 与 Base32 密钥（暂缓实现）
+        '501': {$ref: '#/components/responses/NotImplemented'}
+
+  /api/auth/totp/bind:
+    post:
+      tags: [Authentication]
+      summary: 【暂缓】校验并绑定 TOTP
+      x-postponed: true
+      operationId: totpBind
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, email_code]
+              properties:
+                code: {type: string, description: 验证器当前 6 位动态码}
+                email_code: {type: string, description: purpose=totp_bind 的邮箱验证码}
+      responses:
+        '204': {description: 绑定成功}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+
+  /api/auth/totp/unbind:
+    post:
+      tags: [Authentication]
+      summary: 【暂缓】解绑 TOTP
+      x-postponed: true
+      operationId: totpUnbind
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email_code]
+              properties:
+                email_code: {type: string, description: purpose=totp_unbind 的邮箱验证码}
+      responses:
+        '204': {description: 已解绑}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+
+  # ===========================================================================
+  #  Profile（当前用户）
+  # ===========================================================================
+  /api/me:
+    get:
+      tags: [Profile]
+      summary: 获取我的资料
+      operationId: getMe
+      responses:
+        '200':
+          description: 我的资料（含配额用量与偏好）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Me'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    patch:
+      tags: [Profile]
+      summary: 修改我的资料
+      description: |
+        `handle`（用户 ID）仅 admin / user 可改，audience 不可改；改后立即作用于登录身份。
+        外观只能选内置 light / dark（个性化主题暂缓）。
+      operationId: updateMe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateMeRequest'}
+      responses:
+        '200':
+          description: 更新后的资料
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Me'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /api/me/email:
+    patch:
+      tags: [Profile]
+      summary: 变更邮箱
+      description: 需要 `purpose=email_change` 的验证码；变更后发送通知到旧邮箱。
+      operationId: changeEmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_email, code]
+              properties:
+                new_email: {type: string, format: email}
+                code: {type: string}
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Me'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/me/grants:
+    get:
+      tags: [Profile, Shares]
+      summary: 我收到的分享
+      description: audience 主要靠这个接口拿到别人分享给他的歌单。
+      operationId: listMyGrants
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: 授权列表
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GrantPage'}
+
+  # ===========================================================================
+  #  Users（管理员）
+  # ===========================================================================
+  /api/users:
+    get:
+      tags: [Users]
+      summary: 用户列表
+      operationId: listUsers
+      x-roles: [admin]
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: q
+          in: query
+          description: 按 handle / email / display_name 模糊搜索
+          schema: {type: string}
+        - name: role
+          in: query
+          schema: {type: string, enum: [admin, user, audience]}
+        - name: status
+          in: query
+          schema: {type: string, enum: [pending, active, suspended]}
+      responses:
+        '200':
+          description: 用户分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserPage'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Users]
+      summary: 创建用户
+      description: 创建后账号为 pending、无密码，系统自动发引导邮件，用户首次须用邮箱验证码登录。
+      operationId: createUser
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateUserRequest'}
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserIdParam'
+    get:
+      tags: [Users]
+      summary: 用户详情
+      operationId: getUser
+      x-roles: [admin]
+      responses:
+        '200':
+          description: 用户
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Users]
+      summary: 修改用户
+      description: |
+        可改角色、状态、显示名与上传限额（`upload_limit_bytes`，-1 表示无限制）。
+        把角色改成 audience 时限额会被强制置 0。
+      operationId: updateUser
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateUserRequest'}
+      responses:
+        '200':
+          description: 更新后的用户
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+    delete:
+      tags: [Users]
+      summary: 删除用户
+      description: 级联删除其歌单与媒资条目，物理文件由引用计数与 GC 回收。
+      operationId: deleteUser
+      x-roles: [admin]
+      responses:
+        '204': {description: 已删除}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  # ===========================================================================
+  #  Media
+  # ===========================================================================
+  /api/media/upload:
+    post:
+      tags: [Media]
+      summary: 上传原始音视频文件
+      description: |
+        按 SHA-256 去重：命中已有文件时直接复用并返回 `deduplicated=true`（秒传）。
+        仅落盘与探测，不创建媒资条目；条目由 `/api/media/entries` 创建。
+        受账号上传配额限制，超限返回 413 或 422。
+      operationId: uploadMedia
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                kind_hint:
+                  type: string
+                  enum: [audio, video, lyrics, image]
+                  description: 客户端声明类型，服务端仍以 ffprobe 结果为准
+      responses:
+        '201':
+          description: 上传完成（或秒传命中）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UploadResponse'}
+        '413':
+          description: 超过单文件大小上限
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/media/entries:
+    get:
+      tags: [Media]
+      summary: 媒资条目列表
+      description: 按可见性过滤；admin 可看全部。支持标题 / 艺术家 / 专辑模糊搜索。
+      operationId: listMediaEntries
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: kind
+          in: query
+          schema: {type: string, enum: [song, mv]}
+        - name: visibility
+          in: query
+          schema: {type: string, enum: [private, shared, global]}
+        - name: owner_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: sort
+          in: query
+          description: 排序字段，前缀 - 表示倒序
+          schema:
+            type: string
+            enum: [created_at, -created_at, title, -title, play_count, -play_count]
+            default: -created_at
+      responses:
+        '200':
+          description: 条目分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaEntryPage'}
+    post:
+      tags: [Media]
+      summary: 创建媒资条目（歌曲或 MV）
+      description: |
+        基于已上传的文件创建逻辑实体。可要求后台异步执行：视频分离音频（默认开启）、
+        多档音质转码、封面抽取与双尺寸生成、meta 解析；返回时条目状态为 processing，
+        进度通过任务接口查询。
+      operationId: createMediaEntry
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateMediaEntryRequest'}
+      responses:
+        '201':
+          description: 条目已创建（异步处理中）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaEntry'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/media/entries/{entryId}:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    get:
+      tags: [Media]
+      summary: 媒资条目详情
+      description: 含全部音质、MV、歌词与双尺寸封面的关联信息。
+      operationId: getMediaEntry
+      responses:
+        '200':
+          description: 条目详情
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaEntry'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Media]
+      summary: 修改媒资条目
+      description: 所有者可改元数据与可见性；admin 额外可改 `admin_note`（内容安全备注）。
+      operationId: updateMediaEntry
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateMediaEntryRequest'}
+      responses:
+        '200':
+          description: 更新后的条目
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaEntry'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Media]
+      summary: 删除媒资条目
+      description: 软删除；关联解除后物理文件引用计数归零，由 GC 延迟清理。
+      operationId: deleteMediaEntry
+      x-roles: [admin, user]
+      responses:
+        '204': {description: 已删除}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/entries/{entryId}/relations:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    post:
+      tags: [Media]
+      summary: 追加关联文件
+      description: |
+        给条目挂上新的音轨（替换某档音质）、MV、歌词或封面。
+        同一音质重复挂载会覆盖旧关联；同角色（video / lyrics / cover_large / cover_small）只保留一条。
+      operationId: addMediaRelation
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateMediaRelationRequest'}
+      responses:
+        '201':
+          description: 关联已建立
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaRelation'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/media/entries/{entryId}/relations/{relationId}:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+      - name: relationId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    delete:
+      tags: [Media]
+      summary: 解除关联
+      description: 解除后该文件引用计数减一，归零则进入 GC 队列。
+      operationId: deleteMediaRelation
+      x-roles: [admin, user]
+      responses:
+        '204': {description: 已解除}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/entries/{entryId}/stream:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    get:
+      tags: [Media]
+      summary: 流式播放音视频
+      description: |
+        支持 Range 请求以便拖动与边下边播。`quality` 缺省时取主音轨；
+        请求不可用的音质档位会自动向下回退并在 `X-Quality-Used` 响应头说明。
+      operationId: streamMedia
+      parameters:
+        - name: quality
+          in: query
+          schema: {type: string, enum: [fluent, hq, lossless, hires]}
+        - name: kind
+          in: query
+          description: 取音频还是 MV
+          schema: {type: string, enum: [audio, video], default: audio}
+      responses:
+        '200':
+          description: 完整内容
+          headers:
+            Accept-Ranges:
+              schema: {type: string, example: bytes}
+            X-Quality-Used:
+              schema: {type: string}
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '206':
+          description: 分段内容
+          headers:
+            Content-Range:
+              schema: {type: string}
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/entries/{entryId}/cover:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    get:
+      tags: [Media]
+      summary: 获取封面
+      operationId: getCover
+      parameters:
+        - name: size
+          in: query
+          schema: {type: string, enum: [large, small], default: large}
+          description: large = 512x512，small = 64x64
+      responses:
+        '200':
+          description: 图片
+          headers:
+            Cache-Control:
+              schema: {type: string, example: public, max-age=31536000, immutable}
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/entries/{entryId}/lyrics:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    get:
+      tags: [Media]
+      summary: 获取歌词文本
+      operationId: getLyrics
+      responses:
+        '200':
+          description: 歌词原文（LRC 或纯文本）
+          content:
+            text/plain:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/entries/{entryId}/jobs:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    get:
+      tags: [Media]
+      summary: 条目的处理任务
+      description: 转码、分离、抽封面、探测等异步任务的进度。
+      operationId: listEntryJobs
+      responses:
+        '200':
+          description: 任务列表
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobList'}
+
+  /api/media/jobs/{jobId}:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      tags: [Media]
+      summary: 任务详情
+      operationId: getJob
+      responses:
+        '200':
+          description: 任务
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  # ===========================================================================
+  #  Playlists
+  # ===========================================================================
+  /api/playlists:
+    get:
+      tags: [Playlists]
+      summary: 我的歌单
+      operationId: listPlaylists
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: 歌单分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlaylistPage'}
+    post:
+      tags: [Playlists]
+      summary: 创建歌单
+      description: audience 不能自建歌单（只能接收他人分享），返回 403。
+      operationId: createPlaylist
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreatePlaylistRequest'}
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Playlist'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /api/playlists/{playlistId}:
+    parameters:
+      - $ref: '#/components/parameters/PlaylistIdParam'
+    get:
+      tags: [Playlists]
+      summary: 歌单详情
+      description: 含条目列表；非本人歌单需有分享授权。
+      operationId: getPlaylist
+      responses:
+        '200':
+          description: 歌单
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlaylistDetail'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Playlists]
+      summary: 修改歌单
+      operationId: updatePlaylist
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdatePlaylistRequest'}
+      responses:
+        '200':
+          description: 更新后的歌单
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Playlist'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    delete:
+      tags: [Playlists]
+      summary: 删除歌单
+      operationId: deletePlaylist
+      x-roles: [admin, user]
+      responses:
+        '204': {description: 已删除}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /api/playlists/{playlistId}/items:
+    parameters:
+      - $ref: '#/components/parameters/PlaylistIdParam'
+    post:
+      tags: [Playlists]
+      summary: 添加曲目到歌单
+      operationId: addPlaylistItem
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AddPlaylistItemRequest'}
+      responses:
+        '201':
+          description: 已添加
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlaylistItem'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /api/playlists/{playlistId}/items/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/PlaylistIdParam'
+      - name: itemId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    patch:
+      tags: [Playlists]
+      summary: 调整曲目顺序
+      operationId: updatePlaylistItem
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [position]
+              properties:
+                position: {type: number, format: double, description: 目标位置（浮点排序）}
+      responses:
+        '200':
+          description: 更新后的条目
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlaylistItem'}
+    delete:
+      tags: [Playlists]
+      summary: 从歌单移除曲目
+      operationId: removePlaylistItem
+      x-roles: [admin, user]
+      responses:
+        '204': {description: 已移除}
+
+  # ===========================================================================
+  #  Shares
+  # ===========================================================================
+  /api/shares:
+    get:
+      tags: [Shares]
+      summary: 我创建的分享
+      operationId: listShares
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: target_type
+          in: query
+          schema: {type: string, enum: [playlist, entry]}
+        - name: active_only
+          in: query
+          description: 只看未过期未撤销的
+          schema: {type: boolean, default: false}
+      responses:
+        '200':
+          description: 分享分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SharePage'}
+    post:
+      tags: [Shares]
+      summary: 创建分享
+      description: |
+        两种模式：`mode=code`（分享码定向分享，生成可读口令）与 `mode=global`（全局共享，
+        所有已登录用户可见，不消耗使用次数）。`allow_guest` 预留给后续开放游客查看。
+      operationId: createShare
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateShareRequest'}
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Share'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/shares/{shareId}:
+    parameters:
+      - name: shareId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      tags: [Shares]
+      summary: 分享详情
+      operationId: getShare
+      responses:
+        '200':
+          description: 分享
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Share'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Shares]
+      summary: 撤销分享
+      operationId: revokeShare
+      x-roles: [admin, user]
+      responses:
+        '204': {description: 已撤销}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /api/share-codes/{code}:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      tags: [Shares]
+      summary: 凭分享码查看分享内容
+      description: |
+        校验有效期、使用次数与权限；`allow_guest=false` 时未登录访问返回 401。
+        返回分享本身与其指向的歌单/条目摘要。
+      operationId: getShareByCode
+      responses:
+        '200':
+          description: 分享内容摘要
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShareContent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '410':
+          description: 分享已过期或已撤销
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+
+  /api/share-codes/{code}/grants:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      tags: [Shares]
+      summary: 接受分享（建立授权关系）
+      description: |
+        幂等：同一用户重复接受同一分享返回既有授权。
+        接受后该歌单出现在 `/api/me/grants`，audience 即可收听。
+      operationId: acceptShare
+      responses:
+        '200':
+          description: 授权关系
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Grant'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410':
+          description: 分享已过期或已撤销
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+
+  # ===========================================================================
+  #  Themes（本阶段暂缓）
+  # ===========================================================================
+  /api/themes:
+    get:
+      tags: [Themes]
+      summary: 【暂缓】我的主题列表
+      x-postponed: true
+      operationId: listThemes
+      responses:
+        '200':
+          description: 主题列表
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ThemeList'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+    post:
+      tags: [Themes]
+      summary: 【暂缓】新建自定义主题
+      description: 只接受 CSS 文本与 JSON 配置，服务端会拒绝含脚本语义的 CSS。
+      x-postponed: true
+      operationId: createTheme
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ThemeInput'}
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Theme'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+
+  /api/themes/{themeId}:
+    parameters:
+      - name: themeId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      tags: [Themes]
+      summary: 【暂缓】主题详情
+      x-postponed: true
+      operationId: getTheme
+      responses:
+        '200':
+          description: 主题
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Theme'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+    patch:
+      tags: [Themes]
+      summary: 【暂缓】修改主题
+      x-postponed: true
+      operationId: updateTheme
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ThemeInput'}
+      responses:
+        '200':
+          description: 更新后的主题
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Theme'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+    delete:
+      tags: [Themes]
+      summary: 【暂缓】删除主题
+      x-postponed: true
+      operationId: deleteTheme
+      responses:
+        '204': {description: 已删除}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+
+  /api/admin/themes/global:
+    get:
+      tags: [Themes]
+      summary: 【暂缓】获取全站默认主题
+      x-postponed: true
+      operationId: getGlobalTheme
+      responses:
+        '200':
+          description: 全站默认主题
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Theme'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+    put:
+      tags: [Themes]
+      summary: 【暂缓】设置全站默认主题
+      x-postponed: true
+      operationId: putGlobalTheme
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ThemeInput'}
+      responses:
+        '200':
+          description: 更新后的全站主题
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Theme'}
+        '501': {$ref: '#/components/responses/NotImplemented'}
+
+  # ===========================================================================
+  #  Admin
+  # ===========================================================================
+  /api/admin/settings:
+    get:
+      tags: [Admin]
+      summary: 读取站点设置
+      operationId: getSettings
+      x-roles: [admin]
+      responses:
+        '200':
+          description: 设置项（键值对）
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settings'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    patch:
+      tags: [Admin]
+      summary: 修改站点设置
+      description: 只允许白名单键；敏感配置（SMTP、存储路径、Redis）不接受运行时修改。
+      operationId: updateSettings
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Settings'}
+      responses:
+        '200':
+          description: 更新后的设置
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settings'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/admin/audit-logs:
+    get:
+      tags: [Admin]
+      summary: 审计日志
+      operationId: listAuditLogs
+      x-roles: [admin]
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: actor_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: action
+          in: query
+          schema: {type: string}
+        - name: target_type
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: 日志分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuditLogPage'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /api/admin/stats:
+    get:
+      tags: [Admin]
+      summary: 站点统计
+      operationId: getStats
+      x-roles: [admin]
+      responses:
+        '200':
+          description: 统计概览
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Stats'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /api/admin/jobs:
+    get:
+      tags: [Admin, Media]
+      summary: 全局任务列表
+      operationId: listJobs
+      x-roles: [admin]
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: status
+          in: query
+          schema: {type: string, enum: [queued, running, succeeded, failed, canceled]}
+        - name: job_type
+          in: query
+          schema:
+            type: string
+            enum: [probe, transcode, extract_audio, extract_cover, extract_lyrics, gc_file, rehash]
+      responses:
+        '200':
+          description: 任务分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobPage'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /api/admin/maintenance/gc:
+    post:
+      tags: [Admin]
+      summary: 手动触发垃圾回收
+      description: 扫描 `orphaned_at` 非空的物理文件并排队删除，返回入队数量。
+      operationId: triggerGc
+      x-roles: [admin]
+      responses:
+        '202':
+          description: 已入队
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queued: {type: integer}
+
+# =============================================================================
+#  Components
+# =============================================================================
+components:
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 访问令牌，15 分钟有效；过期后用 /api/auth/refresh 换取
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema: {type: integer, minimum: 1, default: 1}
+    PageSizeParam:
+      name: page_size
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    UserIdParam:
+      name: userId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    EntryIdParam:
+      name: entryId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    PlaylistIdParam:
+      name: playlistId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+
+  responses:
+    Unauthorized:
+      description: 未登录或令牌失效
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Forbidden:
+      description: 角色或归属不符，无权操作
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotFound:
+      description: 资源不存在
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    Conflict:
+      description: 与现有数据冲突（如 handle / email 重复）
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    UnprocessableEntity:
+      description: 语义校验失败
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    TooManyRequests:
+      description: 触发限流或锁定
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+    NotImplemented:
+      description: 该功能本阶段暂缓实现
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+
+  schemas:
+
+    Problem:
+      type: object
+      description: RFC 9457 风格错误体
+      required: [type, title, status]
+      properties:
+        type: {type: string, format: uri, example: 'https://music.example.com/problems/validation'}
+        title: {type: string, example: 参数校验失败}
+        status: {type: integer, example: 422}
+        detail: {type: string, example: 'title 不能为空'}
+        instance: {type: string, format: uri}
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: {type: string}
+              code: {type: string}
+              message: {type: string}
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, const: ok}
+        version: {type: string, example: 2.0.0}
+        uptime_seconds: {type: integer, format: int64}
+        dependencies:
+          type: object
+          properties:
+            sqlite: {type: string, enum: [ok, degraded, down]}
+            redis: {type: string, enum: [ok, degraded, down]}
+            ffmpeg: {type: string, enum: [ok, missing]}
+
+    PublicConfig:
+      type: object
+      required: [site_name, registration_open, themes]
+      properties:
+        site_name: {type: string, example: MyMusicWebsite}
+        registration_open: {type: boolean, example: false}
+        max_upload_bytes: {type: integer, format: int64, description: -1 表示不限制}
+        themes:
+          type: object
+          properties:
+            builtin: {type: array, items: {type: string, enum: [light, dark]}}
+            custom_enabled: {type: boolean, description: 本阶段恒为 false}
+        features:
+          type: object
+          description: 功能开关，前端据此隐藏入口
+          properties:
+            totp: {type: boolean}
+            custom_themes: {type: boolean}
+            video: {type: boolean}
+
+    RequestCodeRequest:
+      type: object
+      required: [email, purpose]
+      properties:
+        email: {type: string, format: email}
+        purpose:
+          type: string
+          enum: [login, password_change, email_change, account_init]
+          default: login
+
+    LoginRequest:
+      type: object
+      required: [type, identity, credential]
+      properties:
+        type:
+          type: string
+          enum: [email_code, password]
+        identity:
+          type: string
+          description: 邮箱或用户 ID（handle）
+          example: me@lycarus.cn
+        credential:
+          type: string
+          description: 验证码或密码
+        remember:
+          type: boolean
+          default: false
+          description: 是否下发长效刷新令牌（30 天），否则 7 天
+
+    LoginResponse:
+      type: object
+      required: [access_token, token_type, expires_in, refresh_token, user]
+      properties:
+        access_token: {type: string}
+        token_type: {type: string, const: Bearer}
+        expires_in: {type: integer, example: 900}
+        refresh_token: {type: string}
+        refresh_expires_in: {type: integer, example: 2592000}
+        user: {$ref: '#/components/schemas/User'}
+
+    SetPasswordRequest:
+      type: object
+      required: [new_password, code]
+      properties:
+        new_password:
+          type: string
+          minLength: 8
+          description: 至少 8 位，服务端校验复杂度
+        code: {type: string, description: purpose=password_change 的验证码}
+
+    User:
+      type: object
+      required: [id, handle, email, role, status, upload_limit_bytes, upload_used_bytes, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        handle: {type: string, example: lyy}
+        email: {type: string, format: email}
+        display_name: {type: [string, 'null']}
+        role: {type: string, enum: [admin, user, audience]}
+        status: {type: string, enum: [pending, active, suspended]}
+        upload_limit_bytes: {type: integer, format: int64, description: -1 表示无限制}
+        upload_used_bytes: {type: integer, format: int64}
+        has_password: {type: boolean}
+        totp_enabled: {type: boolean, description: 本阶段恒为 false}
+        last_login_at: {type: [integer, 'null']}
+        created_at: {type: integer}
+        updated_at: {type: integer}
+
+    CreateUserRequest:
+      type: object
+      required: [handle, email, role]
+      properties:
+        handle: {type: string, pattern: '^[A-Za-z0-9_-]{2,32}$'}
+        email: {type: string, format: email}
+        role: {type: string, enum: [admin, user, audience]}
+        display_name: {type: string}
+        upload_limit_bytes:
+          type: integer
+          format: int64
+          default: -1
+          description: 仅 user 有意义；audience 强制为 0
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        display_name: {type: string}
+        role: {type: string, enum: [admin, user, audience]}
+        status: {type: string, enum: [active, suspended]}
+        upload_limit_bytes: {type: integer, format: int64}
+
+    UserPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/User'}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+
+    Me:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            preferences:
+              type: object
+              properties:
+                color_scheme: {type: string, enum: [light, dark, auto]}
+                locale: {type: string}
+            quota:
+              type: object
+              properties:
+                limit_bytes: {type: integer, format: int64}
+                used_bytes: {type: integer, format: int64}
+
+    UpdateMeRequest:
+      type: object
+      properties:
+        handle: {type: string, pattern: '^[A-Za-z0-9_-]{2,32}$'}
+        display_name: {type: string}
+        color_scheme: {type: string, enum: [light, dark, auto]}
+        locale: {type: string}
+
+    FileRef:
+      type: object
+      required: [id, sha256, size_bytes, mime_type, kind]
+      properties:
+        id: {type: string, format: uuid}
+        sha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+        size_bytes: {type: integer, format: int64}
+        mime_type: {type: string}
+        kind: {type: string, enum: [audio, video, lyrics, image, other]}
+        duration_ms: {type: [integer, 'null']}
+        bitrate_kbps: {type: [integer, 'null']}
+        codec: {type: [string, 'null']}
+        sample_rate: {type: [integer, 'null']}
+        bits_per_sample: {type: [integer, 'null']}
+        channels: {type: [integer, 'null']}
+        width: {type: [integer, 'null']}
+        height: {type: [integer, 'null']}
+
+    UploadResponse:
+      type: object
+      required: [file, deduplicated]
+      properties:
+        file: {$ref: '#/components/schemas/FileRef'}
+        deduplicated:
+          type: boolean
+          description: true 表示命中已有文件（秒传），未重复占用空间
+
+    MediaRelation:
+      type: object
+      required: [id, role, file]
+      properties:
+        id: {type: string, format: uuid}
+        role: {type: string, enum: [audio, video, lyrics, cover_large, cover_small]}
+        quality:
+          type: [string, 'null']
+          enum: [fluent, hq, lossless, hires, null]
+          description: 仅 role=audio 时非空
+        is_primary: {type: boolean}
+        source: {type: string, enum: [upload, transcoded, extracted, replaced]}
+        file: {$ref: '#/components/schemas/FileRef'}
+        created_at: {type: integer}
+
+    MediaEntrySummary:
+      type: object
+      required: [id, kind, title, status, visibility]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [song, mv]}
+        title: {type: string}
+        artist: {type: [string, 'null']}
+        album: {type: [string, 'null']}
+        duration_ms: {type: [integer, 'null']}
+        status: {type: string, enum: [processing, ready, failed, deleted]}
+        visibility: {type: string, enum: [private, shared, global]}
+        owner_id: {type: string, format: uuid}
+        play_count: {type: integer}
+        qualities:
+          type: array
+          items: {type: string, enum: [fluent, hq, lossless, hires]}
+          description: 当前可用的音质档位
+        has_mv: {type: boolean}
+        cover_url: {type: [string, 'null'], description: 512 封面地址}
+        created_at: {type: integer}
+
+    MediaEntry:
+      allOf:
+        - $ref: '#/components/schemas/MediaEntrySummary'
+        - type: object
+          properties:
+            description: {type: [string, 'null']}
+            admin_note: {type: [string, 'null']}
+            track_no: {type: [integer, 'null']}
+            release_year: {type: [integer, 'null']}
+            genre: {type: [string, 'null']}
+            relations:
+              type: array
+              items: {$ref: '#/components/schemas/MediaRelation'}
+            updated_at: {type: integer}
+
+    CreateMediaEntryRequest:
+      type: object
+      required: [file_id, kind, title]
+      properties:
+        file_id: {type: string, format: uuid, description: 先调 /api/media/upload 得到}
+        kind: {type: string, enum: [song, mv]}
+        title: {type: string}
+        artist: {type: string}
+        album: {type: string}
+        track_no: {type: integer}
+        release_year: {type: integer}
+        genre: {type: string}
+        description: {type: string}
+        visibility: {type: string, enum: [private, shared, global], default: private}
+        extract_audio:
+          type: boolean
+          default: true
+          description: 视频上传时自动分离音频（仅 kind=mv 有意义）
+        auto_transcode:
+          type: boolean
+          default: true
+          description: 自动向下转码出各档音质
+        parse_cover:
+          type: boolean
+          default: true
+          description: 自动解析封面并生成 512/64 两种尺寸
+        lyrics_file_id: {type: string, format: uuid, description: 可选，同时挂歌词}
+
+    UpdateMediaEntryRequest:
+      type: object
+      properties:
+        title: {type: string}
+        artist: {type: string}
+        album: {type: string}
+        track_no: {type: integer}
+        release_year: {type: integer}
+        genre: {type: string}
+        description: {type: string}
+        visibility: {type: string, enum: [private, shared, global]}
+        admin_note: {type: string, description: 仅 admin 可写}
+
+    CreateMediaRelationRequest:
+      type: object
+      required: [file_id, role]
+      properties:
+        file_id: {type: string, format: uuid}
+        role: {type: string, enum: [audio, video, lyrics, cover_large, cover_small]}
+        quality:
+          type: string
+          enum: [fluent, hq, lossless, hires]
+          description: role=audio 时必填
+        is_primary: {type: boolean, default: false}
+        source: {type: string, enum: [upload, transcoded, extracted, replaced], default: upload}
+
+    MediaEntryPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/MediaEntrySummary'}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+
+    Job:
+      type: object
+      required: [id, job_type, status]
+      properties:
+        id: {type: string, format: uuid}
+        job_type:
+          type: string
+          enum: [probe, transcode, extract_audio, extract_cover, extract_lyrics, gc_file, rehash]
+        status: {type: string, enum: [queued, running, succeeded, failed, canceled]}
+        entry_id: {type: [string, 'null']}
+        file_id: {type: [string, 'null']}
+        target_quality: {type: [string, 'null']}
+        attempts: {type: integer}
+        max_attempts: {type: integer}
+        last_error: {type: [string, 'null']}
+        progress: {type: integer, minimum: 0, maximum: 100}
+        created_at: {type: integer}
+        started_at: {type: [integer, 'null']}
+        finished_at: {type: [integer, 'null']}
+
+    JobList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Job'}}
+
+    JobPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Job'}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+
+    Playlist:
+      type: object
+      required: [id, name, owner_id, kind]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: [string, 'null']}
+        owner_id: {type: string, format: uuid}
+        cover_entry_id: {type: [string, 'null']}
+        kind: {type: string, enum: [normal, received]}
+        item_count: {type: integer}
+        created_at: {type: integer}
+        updated_at: {type: integer}
+
+    PlaylistItem:
+      type: object
+      required: [id, position, entry]
+      properties:
+        id: {type: string, format: uuid}
+        position: {type: number, format: double}
+        added_at: {type: integer}
+        entry: {$ref: '#/components/schemas/MediaEntrySummary'}
+
+    PlaylistDetail:
+      allOf:
+        - $ref: '#/components/schemas/Playlist'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: {$ref: '#/components/schemas/PlaylistItem'}
+
+    CreatePlaylistRequest:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, maxLength: 100}
+        description: {type: string}
+        visibility: {type: string, enum: [private, shared, global], default: private}
+        entry_ids:
+          type: array
+          description: 可选，创建时直接放入若干曲目
+          items: {type: string, format: uuid}
+
+    UpdatePlaylistRequest:
+      type: object
+      properties:
+        name: {type: string}
+        description: {type: string}
+        cover_entry_id: {type: string, format: uuid}
+        visibility: {type: string, enum: [private, shared, global]}
+
+    AddPlaylistItemRequest:
+      type: object
+      required: [entry_id]
+      properties:
+        entry_id: {type: string, format: uuid}
+        position: {type: number, format: double, description: 缺省追加到末尾}
+
+    PlaylistPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Playlist'}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+
+    Share:
+      type: object
+      required: [id, code, target_type, mode, permission]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string, example: 'K7Q9M3'}
+        target_type: {type: string, enum: [playlist, entry]}
+        playlist_id: {type: [string, 'null']}
+        entry_id: {type: [string, 'null']}
+        mode: {type: string, enum: [code, global]}
+        permission: {type: string, enum: [read, clone]}
+        max_uses: {type: [integer, 'null']}
+        use_count: {type: integer}
+        allow_guest: {type: boolean, description: 预留给后续开放游客查看}
+        expires_at: {type: [integer, 'null']}
+        revoked_at: {type: [integer, 'null']}
+        created_at: {type: integer}
+
+    CreateShareRequest:
+      type: object
+      required: [target_type, target_id, mode]
+      properties:
+        target_type: {type: string, enum: [playlist, entry]}
+        target_id: {type: string, format: uuid}
+        mode: {type: string, enum: [code, global], default: code}
+        permission: {type: string, enum: [read, clone], default: read}
+        max_uses: {type: integer, minimum: 1}
+        expires_at: {type: integer, description: Unix 秒}
+        allow_guest: {type: boolean, default: false}
+
+    ShareContent:
+      type: object
+      required: [share, permission]
+      properties:
+        share: {$ref: '#/components/schemas/Share'}
+        permission: {type: string, enum: [read, clone]}
+        playlist:
+          allOf: [{$ref: '#/components/schemas/PlaylistDetail'}]
+        entry:
+          allOf: [{$ref: '#/components/schemas/MediaEntrySummary'}]
+
+    SharePage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Share'}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+
+    Grant:
+      type: object
+      required: [id, share_id, granted_at]
+      properties:
+        id: {type: string, format: uuid}
+        share_id: {type: string, format: uuid}
+        granted_at: {type: integer}
+        playlist: {$ref: '#/components/schemas/Playlist'}
+        entry: {$ref: '#/components/schemas/MediaEntrySummary'}
+
+    GrantPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Grant'}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+
+    ThemeInput:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        base_variant: {type: string, enum: [light, dark], default: dark}
+        css_text: {type: string, description: "仅 CSS；含 @import、expression()、javascript: 等字样会被拒绝"}
+        config_json: {type: object, additionalProperties: true}
+
+    Theme:
+      allOf:
+        - $ref: '#/components/schemas/ThemeInput'
+        - type: object
+          required: [id, scope, is_active]
+          properties:
+            id: {type: string, format: uuid}
+            scope: {type: string, enum: [global, user]}
+            is_active: {type: boolean}
+            created_at: {type: integer}
+            updated_at: {type: integer}
+
+    ThemeList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Theme'}}
+
+    Settings:
+      type: object
+      description: 键值对；值可为标量或 JSON 对象
+      additionalProperties: true
+      example:
+        site_name: MyMusicWebsite
+        registration_open: false
+        default_upload_limit_bytes: -1
+        gc_retention_hours: 24
+
+    AuditLog:
+      type: object
+      required: [id, action, created_at]
+      properties:
+        id: {type: integer, format: int64}
+        actor_id: {type: [string, 'null']}
+        action: {type: string, example: media.delete}
+        target_type: {type: [string, 'null']}
+        target_id: {type: [string, 'null']}
+        detail_json: {type: [object, 'null'], additionalProperties: true}
+        client_ip: {type: [string, 'null']}
+        user_agent: {type: [string, 'null']}
+        created_at: {type: integer}
+
+    AuditLogPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AuditLog'}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+
+    Stats:
+      type: object
+      properties:
+        users:
+          type: object
+          properties:
+            total: {type: integer}
+            by_role: {type: object, additionalProperties: {type: integer}}
+            pending: {type: integer}
+        media:
+          type: object
+          properties:
+            entries: {type: integer}
+            songs: {type: integer}
+            mvs: {type: integer}
+        storage:
+          type: object
+          properties:
+            total_bytes: {type: integer, format: int64}
+            orphaned_bytes: {type: integer, format: int64}
+            by_kind: {type: object, additionalProperties: {type: integer, format: int64}}
+        jobs:
+          type: object
+          properties:
+            queued: {type: integer}
+            running: {type: integer}
+            failed_24h: {type: integer}
