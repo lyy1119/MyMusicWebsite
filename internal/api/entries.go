@@ -456,7 +456,11 @@ func (s *Server) handleGetEntry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.entryView(e))
+	view := s.entryView(e)
+	if lyric, err := s.store.LyricOfEntry(r.Context(), e.ID); err == nil {
+		view["lyrics"] = lyric
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
@@ -477,16 +481,18 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		OwnerID     *string `json:"owner_id"`
-		Title       *string `json:"title"`
-		Artist      *string `json:"artist"`
-		Album       *string `json:"album"`
-		Genre       *string `json:"genre"`
-		Description *string `json:"description"`
-		AdminNote   *string `json:"admin_note"`
-		Visibility  *string `json:"visibility"`
-		TrackNo     *int64  `json:"track_no"`
-		ReleaseYear *int64  `json:"release_year"`
+		OwnerID       *string `json:"owner_id"`
+		Title         *string `json:"title"`
+		Artist        *string `json:"artist"`
+		Album         *string `json:"album"`
+		Genre         *string `json:"genre"`
+		Description   *string `json:"description"`
+		AdminNote     *string `json:"admin_note"`
+		Visibility    *string `json:"visibility"`
+		TrackNo       *int64  `json:"track_no"`
+		ReleaseYear   *int64  `json:"release_year"`
+		LyricsID      *string `json:"lyrics_id"`
+		LinkedEntryID *string `json:"linked_entry_id"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -509,6 +515,75 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.store.GetUser(r.Context(), *body.OwnerID); err != nil {
 			writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "目标用户不存在")
 			return
+		}
+	}
+
+	// 歌词：替换为该歌词文件（空字符串表示解除）
+	if body.LyricsID != nil {
+		if *body.LyricsID == "" {
+			if err := s.replaceLyrics(r, id, ""); err != nil {
+				writeProblem(w, http.StatusInternalServerError, "解除歌词失败", err.Error())
+				return
+			}
+		} else {
+			lyric, err := s.store.GetLyric(r.Context(), *body.LyricsID)
+			if errors.Is(err, store.ErrNotFound) {
+				writeProblem(w, http.StatusUnprocessableEntity, "歌词不存在", "")
+				return
+			}
+			if err != nil {
+				writeProblem(w, http.StatusInternalServerError, "查询歌词失败", err.Error())
+				return
+			}
+			if lyric.OwnerID != user.ID && lyric.Visibility != "public" && user.Role != "admin" {
+				writeProblem(w, http.StatusForbidden, "无权限", "只能使用自己的歌词或公开歌词")
+				return
+			}
+			if err := s.replaceLyrics(r, id, lyric.FileID); err != nil {
+				writeProblem(w, http.StatusInternalServerError, "设置歌词失败", err.Error())
+				return
+			}
+		}
+	}
+
+	// 歌曲 ↔ MV 关联
+	if body.LinkedEntryID != nil {
+		if *body.LinkedEntryID == "" {
+			partner := ""
+			if current.Kind == "song" && current.LinkedMVEntryID != nil {
+				partner = *current.LinkedMVEntryID
+			}
+			if current.Kind == "mv" && current.LinkedAudioEntryID != nil {
+				partner = *current.LinkedAudioEntryID
+			}
+			if partner != "" {
+				if err := s.store.DeleteEntryLink(r.Context(), id, partner); err != nil {
+					writeProblem(w, http.StatusInternalServerError, "解除关联失败", err.Error())
+					return
+				}
+			}
+		} else {
+			target, err := s.store.GetEntry(r.Context(), *body.LinkedEntryID)
+			if errors.Is(err, store.ErrNotFound) {
+				writeProblem(w, http.StatusUnprocessableEntity, "目标条目不存在", "")
+				return
+			}
+			if err != nil {
+				writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+				return
+			}
+			if current.Kind == target.Kind || (current.Kind != "mv" && current.Kind != "song") {
+				writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "只能在歌曲与 MV 之间建立关联")
+				return
+			}
+			songID, mvID := current.ID, target.ID
+			if current.Kind == "mv" {
+				songID, mvID = target.ID, current.ID
+			}
+			if err := s.store.LinkEntries(r.Context(), songID, mvID); err != nil {
+				writeProblem(w, http.StatusInternalServerError, "建立关联失败", err.Error())
+				return
+			}
 		}
 	}
 
@@ -706,12 +781,15 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 	hasWebVideo := false
 	hasWebVideoLow := false
 	hasWebAudio := false
+	var lyricsFileID any
 	for _, rel := range e.Relations {
 		switch rel.Role {
 		case "video_web":
 			hasWebVideo = true
 		case "video_web_low":
 			hasWebVideoLow = true
+		case "lyrics":
+			lyricsFileID = rel.File.ID
 		case "audio":
 			if rel.Source == "transcoded" {
 				hasWebAudio = true
@@ -738,7 +816,9 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV,
 		"has_web_video": hasWebVideo, "has_web_video_low": hasWebVideoLow,
 		"has_web_audio": hasWebAudio,
-		"cover_url":     coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
+		"linked_mv_id":  e.LinkedMVEntryID, "linked_audio_id": e.LinkedAudioEntryID,
+		"lyrics_file_id": lyricsFileID,
+		"cover_url":      coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
 	}
 }

@@ -1,0 +1,149 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/lyy1119/MyMusicWebsite/internal/store"
+)
+
+// handleCreateLyric 把一个已上传的歌词文件登记进歌词库（文件层面已按 sha256 去重）。
+func (s *Server) handleCreateLyric(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	var body struct {
+		FileID     string `json:"file_id"`
+		Name       string `json:"name"`
+		Visibility string `json:"visibility"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+		return
+	}
+	file, ok := s.ownedFile(w, r, body.FileID)
+	if !ok {
+		return
+	}
+	if file.Kind != "lyrics" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "该文件不是歌词文件（支持 .lrc / .txt）")
+		return
+	}
+	visibility := firstNonEmpty(body.Visibility, "private")
+	if visibility != "private" && visibility != "public" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "可见性只能是 private 或 public")
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		if file.OriginalName != nil {
+			name = *file.OriginalName
+		} else {
+			name = "未命名歌词"
+		}
+	}
+
+	created, err := s.store.CreateLyric(r.Context(), store.Lyric{
+		ID: uuid.NewString(), OwnerID: user.ID, FileID: file.ID,
+		Name: name, Visibility: visibility,
+	})
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "登记失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleListLyrics(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	page, size := pagination(r, 20)
+	q := r.URL.Query()
+	items, total, err := s.store.ListLyrics(r.Context(), store.LyricFilter{
+		Query: q.Get("q"), Mine: q.Get("mine") == "1",
+		Page: page, PageSize: size,
+		ViewerID: user.ID, ViewerIsAdmin: user.Role == "admin",
+	})
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items, "total": total, "page": page, "page_size": size,
+	})
+}
+
+func (s *Server) handleUpdateLyric(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	current, err := s.store.GetLyric(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, "歌词不存在", "")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	if current.OwnerID != user.ID && user.Role != "admin" {
+		writeProblem(w, http.StatusForbidden, "无权限", "只能修改自己的歌词")
+		return
+	}
+
+	var body struct {
+		Name       *string `json:"name"`
+		Visibility *string `json:"visibility"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+		return
+	}
+	if body.Visibility != nil && *body.Visibility != "private" && *body.Visibility != "public" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "可见性只能是 private 或 public")
+		return
+	}
+	if body.Name != nil && strings.TrimSpace(*body.Name) == "" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "名称不能为空")
+		return
+	}
+	updated, err := s.store.UpdateLyric(r.Context(), current.ID, body.Name, body.Visibility)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "更新失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteLyric(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	current, err := s.store.GetLyric(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, "歌词不存在", "")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	if current.OwnerID != user.ID && user.Role != "admin" {
+		writeProblem(w, http.StatusForbidden, "无权限", "只能删除自己的歌词")
+		return
+	}
+	if err := s.store.DeleteLyric(r.Context(), current.ID); err != nil {
+		writeProblem(w, http.StatusInternalServerError, "删除失败", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// replaceLyrics 把条目的歌词关联替换为指定歌词文件；fileID 为空表示解除。
+func (s *Server) replaceLyrics(r *http.Request, entryID, fileID string) error {
+	if err := s.store.DeleteEntryRelationsByRole(r.Context(), entryID, "lyrics"); err != nil {
+		return err
+	}
+	if fileID == "" {
+		return nil
+	}
+	return s.store.AddRelation(r.Context(), entryID, store.NewRelation{
+		FileID: fileID, Role: "lyrics", Source: "upload",
+	})
+}

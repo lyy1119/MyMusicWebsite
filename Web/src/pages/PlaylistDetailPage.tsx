@@ -219,10 +219,9 @@ export function PlaylistDetailPage() {
                   {index + 1}
                 </span>
                 <Link
-                  to={`/play/${entry.id}`}
-                  state={{ ...playState, index }}
+                  to={`/entry/${entry.id}`}
                   className="song-row__main"
-                  aria-label={`播放 ${entry.title}`}
+                  aria-label={`查看 ${entry.title} 详情`}
                 >
                   <Cover
                     entryId={entry.id}

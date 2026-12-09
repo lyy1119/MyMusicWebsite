@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { addPlaylistItem, createPlaylist, listPlaylists } from '../api/playlists';
 import type { MediaEntrySummary, Playlist } from '../api/types';
 import { useAuth } from '../auth/useAuth';
+import { addToQueue, getSnapshot as getPlayerSnapshot } from '../player';
 import { getErrorMessage } from '../utils/problem';
 import { Loading } from './Feedback';
 import { Icon } from './Icon';
@@ -15,12 +16,18 @@ interface AddToPlaylistDialogProps {
 
 const PAGE_SIZE = 50;
 
+/** 「当前播放列表」不是真歌单，用一个哨兵值占住单选组。 */
+const QUEUE_TARGET = '__queue__';
+
 /**
  * 「加入歌单」弹层：选择已有歌单，或顺手新建一个。
+ * 最上方还能加进「当前播放列表」（仅本地的临时队列，不入库）。
  * 只看得到自己的歌单（后端只回当前用户拥有的）；audience 不能新建（后端 403）。
  */
 export function AddToPlaylistDialog({ entry, onClose, onAdded }: AddToPlaylistDialogProps) {
   const { canUpload } = useAuth();
+  // 只在打开瞬间读一次队列长度：播放进度每 250ms 都会推快照，订阅会让弹层跟着重渲染
+  const [queueCount] = useState(() => getPlayerSnapshot().queue.length);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -39,7 +46,8 @@ export function AddToPlaylistDialog({ entry, onClose, onAdded }: AddToPlaylistDi
       .then((data) => {
         if (cancelled) return;
         setPlaylists(data.items);
-        setSelectedId(data.items[0]?.id ?? '');
+        // 没有自建歌单时默认落在「当前播放列表」，否则沿用第一个歌单
+        setSelectedId(data.items[0]?.id ?? QUEUE_TARGET);
         // 一个歌单都没有时直接把“新建”区域摊开
         if (data.items.length === 0) setShowCreate(true);
       })
@@ -58,6 +66,13 @@ export function AddToPlaylistDialog({ entry, onClose, onAdded }: AddToPlaylistDi
   async function handleAdd() {
     if (!selectedId || busy) return;
     setError(null);
+    if (selectedId === QUEUE_TARGET) {
+      // 只改本地播放器队列，不请求后端
+      const ok = addToQueue(entry);
+      setDone(ok ? `已加入当前歌单，共 ${queueCount + 1} 首` : '这首歌已经在当前歌单里了');
+      window.setTimeout(() => onClose(), 900);
+      return;
+    }
     setBusy(true);
     try {
       await addPlaylistItem(selectedId, entry.id);
@@ -109,8 +124,28 @@ export function AddToPlaylistDialog({ entry, onClose, onAdded }: AddToPlaylistDi
           {loading && <Loading label="正在加载歌单…" />}
           {loadError && <p className="form__error">{loadError}</p>}
 
-          {!loading && !loadError && playlists.length > 0 && (
+          {!loading && !loadError && (
             <ul className="pick-list">
+              <li>
+                <label
+                  className={`pick-row pick-row--queue${selectedId === QUEUE_TARGET ? ' is-active' : ''}`}
+                >
+                  <input
+                    type="radio"
+                    name="playlist"
+                    value={QUEUE_TARGET}
+                    checked={selectedId === QUEUE_TARGET}
+                    onChange={() => setSelectedId(QUEUE_TARGET)}
+                  />
+                  <Icon name="playlist" size={18} className="pick-row__icon" />
+                  <span className="pick-row__main">
+                    <span className="pick-row__title">当前播放列表（临时）</span>
+                    <span className="pick-row__sub">
+                      仅本次会话有效 · 队列中已有 {queueCount} 首
+                    </span>
+                  </span>
+                </label>
+              </li>
               {playlists.map((playlist) => (
                 <li key={playlist.id}>
                   <label className={`pick-row${selectedId === playlist.id ? ' is-active' : ''}`}>

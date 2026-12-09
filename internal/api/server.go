@@ -88,6 +88,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/media/upload", s.canUpload(s.handleSmallUpload))
 	mux.HandleFunc("GET /api/media/files", s.canUpload(s.handleListFiles))
 
+	mux.HandleFunc("POST /api/lyrics", s.canUpload(s.handleCreateLyric))
+	mux.HandleFunc("GET /api/lyrics", s.authed(s.handleListLyrics))
+	mux.HandleFunc("PATCH /api/lyrics/{id}", s.authed(s.handleUpdateLyric))
+	mux.HandleFunc("DELETE /api/lyrics/{id}", s.authed(s.handleDeleteLyric))
+
 	mux.HandleFunc("POST /api/media/entries/preview", s.canUpload(s.handlePreviewEntry))
 	mux.HandleFunc("POST /api/media/entries", s.canUpload(s.handleCreateEntry))
 	mux.HandleFunc("GET /api/media/entries", s.authed(s.handleListEntries))

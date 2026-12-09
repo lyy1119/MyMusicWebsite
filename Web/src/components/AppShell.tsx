@@ -17,7 +17,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/songs', label: '资料库', icon: 'library', matches: ['/songs', '/mv', '/'] },
   { to: '/playlists', label: '歌单', icon: 'playlist', matches: ['/playlists'] },
   { to: '/upload', label: '上传', icon: 'upload', matches: ['/upload'], uploadOnly: true },
-  { to: '/me', label: '我的', icon: 'user', matches: ['/me', '/mine', '/history'] },
+  { to: '/me', label: '我的', icon: 'user', matches: ['/me', '/mine', '/history', '/lyrics'] },
 ];
 
 /** 登录后的应用外壳：顶部品牌栏 + 导航（移动端固定底部 Tab）+ 全局迷你播放器。 */

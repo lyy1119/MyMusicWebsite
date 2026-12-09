@@ -13,7 +13,10 @@ interface EntryCardProps {
   source?: HistorySource;
 }
 
-/** 资料库卡片：封面 + 标题 + 艺术家，整卡可点进播放页，右侧可加入歌单。 */
+/**
+ * 资料库卡片：封面 + 标题 + 艺术家。
+ * 整卡点进详情页（/entry/:id）；右侧的「▶」是明确的播放按钮（直接进播放页，带上当前列表）。
+ */
 export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardProps) {
   const quality = pickQuality(entry.qualities);
   const [adding, setAdding] = useState(false);
@@ -22,9 +25,8 @@ export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardP
     <div className="entry-card">
       <Link
         className="entry-card__main"
-        to={`/play/${entry.id}`}
-        state={{ queue, index, source }}
-        aria-label={`播放 ${entry.title}`}
+        to={`/entry/${entry.id}`}
+        aria-label={`查看 ${entry.title} 详情`}
       >
         <Cover entryId={entry.id} title={entry.title} className="entry-card__cover" />
         <div className="entry-card__body">
@@ -37,12 +39,18 @@ export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardP
             {entry.play_count > 0 && <span className="muted">· {entry.play_count} 次</span>}
           </p>
         </div>
-        <span className="entry-card__play" aria-hidden="true">
-          <Icon name="play" size={18} filled />
-        </span>
       </Link>
 
       <div className="entry-card__actions">
+        <Link
+          to={`/play/${entry.id}`}
+          state={{ queue, index, source }}
+          className="entry-card__play"
+          aria-label={`播放 ${entry.title}`}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <Icon name="play" size={18} filled />
+        </Link>
         <button
           type="button"
           className="icon-btn"

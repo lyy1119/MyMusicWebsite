@@ -9,7 +9,9 @@ import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
+import { PlayQueueDialog } from '../components/PlayQueueDialog';
 import {
+  addToQueue,
   clampSeekTarget,
   defaultMode,
   getSnapshot as getPlayerSnapshot,
@@ -32,7 +34,7 @@ import {
 } from '../player';
 import { findActiveLine, parseLrc, type LrcLine } from '../utils/lrc';
 import { hasVideoRelation } from '../utils/media';
-import { formatDuration, formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
+import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 
@@ -68,6 +70,7 @@ export function PlayPage() {
   const [error, setError] = useState<string | null>(null);
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const [addingToPlaylist, setAddingToPlaylist] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
 
   const [lyrics, setLyrics] = useState<LrcLine[]>([]);
   const [lyricsStatus, setLyricsStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
@@ -112,7 +115,13 @@ export function PlayPage() {
         const queueFromState = locState?.queue ?? [];
         if (queueFromState.length > 0) {
           const found = queueFromState.findIndex((item) => item.id === data.id);
-          setPlayerQueue(queueFromState, locState?.index ?? (found >= 0 ? found : 0));
+          if (found >= 0) {
+            setPlayerQueue(queueFromState, locState?.index ?? found);
+          } else {
+            // 带来的队列里没有这一条（例如从歌曲点「看 MV」）：追加到队尾并作为当前项
+            const appended = [...queueFromState, ...toPlayQueue([data])];
+            setPlayerQueue(appended, appended.length - 1);
+          }
         } else {
           const knownQueue = getPlayerSnapshot().queue;
           const found = knownQueue.findIndex((item) => item.id === data.id);
@@ -182,10 +191,18 @@ export function PlayPage() {
 
   /* ---------------------- 歌词 ---------------------- */
 
+  const lyricsEligible = entry != null && entry.id === id && entry.kind !== 'mv';
+
   useEffect(() => {
-    let cancelled = false;
     const controller = new AbortController();
     setLyrics([]);
+    // MV 不展示歌词：连请求都不发
+    if (!lyricsEligible) {
+      setLyricsStatus('empty');
+      return () => controller.abort();
+    }
+
+    let cancelled = false;
     setLyricsStatus('loading');
 
     // 用 axios 实例拉歌词：401 时能复用 token 刷新逻辑（fetch 无法自动刷新）
@@ -221,7 +238,7 @@ export function PlayPage() {
       cancelled = true;
       controller.abort();
     };
-  }, [id]);
+  }, [id, lyricsEligible]);
 
   /* ---------------------- 播放控制 ---------------------- */
 
@@ -230,10 +247,41 @@ export function PlayPage() {
     setSeekDraft(null);
   }
 
+  /**
+   * 主播放键：一般就是播放/暂停。
+   * 但「把正在播的最后一条移出队列」后播放器里已经没有这一条了，
+   * 这时点播放应当把它重新加回队列并起播，而不是没反应。
+   */
+  function handleMainButton() {
+    if (playing || storeActive) {
+      togglePlayback();
+      return;
+    }
+    if (!entry) return;
+    addToQueue(entry);
+    const knownQueue = getPlayerSnapshot().queue;
+    const found = knownQueue.findIndex((item) => item.id === entry.id);
+    goToIndex(found >= 0 ? found : 0);
+  }
+
   const advanceTo = useCallback((nextIndex: number) => {
     autoAdvanceRef.current = true;
     goToIndex(nextIndex);
   }, []);
+
+  /** 跳到关联的 MV：把当前队列一起带过去，返回时队列不丢。 */
+  function openLinkedMv() {
+    if (!entry?.linked_mv_id) return;
+    const snap = getPlayerSnapshot();
+    navigate(`/play/${entry.linked_mv_id}`, {
+      state: {
+        queue: snap.queue,
+        index: snap.index,
+        source: contextRef.current.source,
+        playlist_id: contextRef.current.playlistId,
+      } satisfies PlayLocationState,
+    });
+  }
 
   /**
    * 老数据可能同时带 audio 与 video 关联：只有这时才保留「听音频 / 看 MV」切换。
@@ -333,7 +381,7 @@ export function PlayPage() {
             <Icon name="chevron-left" size={20} />
           </Link>
           <span className="player__counter">
-            {canSkip ? `${queueIndex + 1} / ${queueLength}` : '正在播放'}
+            {canSkip && queueIndex >= 0 ? `${queueIndex + 1} / ${queueLength}` : '正在播放'}
           </span>
           <span className="icon-btn icon-btn--ghost" aria-hidden="true">
             {kindLabel(entry.kind)}
@@ -400,7 +448,7 @@ export function PlayPage() {
             className="player__btn player__btn--main"
             aria-label={playing ? '暂停' : '播放'}
             aria-pressed={playing}
-            onClick={togglePlayback}
+            onClick={handleMainButton}
           >
             <Icon name={playing ? 'pause' : 'play'} size={30} filled />
           </button>
@@ -413,6 +461,29 @@ export function PlayPage() {
             onClick={() => advanceTo((queueIndex + 1) % queueLength)}
           >
             <Icon name="next" size={24} />
+          </button>
+        </div>
+
+        <div className="player__toolrow">
+          <button
+            type="button"
+            className="queue-btn"
+            aria-haspopup="dialog"
+            aria-expanded={queueOpen}
+            onClick={() => setQueueOpen(true)}
+          >
+            <Icon name="playlist" size={16} /> 播放列表 ({queueLength})
+          </button>
+          <button
+            type="button"
+            className="repeat-btn"
+            aria-label={`循环方式：${REPEAT_LABELS[player.repeatMode]}，点击切换`}
+            onClick={() => {
+              cycleRepeatMode(); // 按钮文案与图标会随状态更新
+            }}
+          >
+            <Icon name={repeatIconName(player.repeatMode)} size={16} />
+            {REPEAT_LABELS[player.repeatMode]}
           </button>
         </div>
 
@@ -440,99 +511,47 @@ export function PlayPage() {
               {videoMode ? '听音频' : '看 MV'}
             </button>
           )}
+          {entry.kind === 'song' && entry.linked_mv_id && (
+            <button type="button" className="link-btn" onClick={openLinkedMv}>
+              <Icon name="video" size={15} /> 看 MV
+            </button>
+          )}
         </div>
 
         {mediaError && <p className="form__error">{mediaError}</p>}
       </div>
 
-      <section className="panel queue" aria-label="播放列表">
-        <div className="queue__head">
-          <h2 className="panel__title">
-            播放列表
-            <span className="muted queue__count">{player.queue.length} 首</span>
-          </h2>
-          <button
-            type="button"
-            className="repeat-btn"
-            aria-label={`循环方式：${REPEAT_LABELS[player.repeatMode]}，点击切换`}
-            onClick={() => {
-              cycleRepeatMode(); // 按钮文案与图标会随状态更新
-            }}
-          >
-            <Icon name={repeatIconName(player.repeatMode)} size={16} />
-            {REPEAT_LABELS[player.repeatMode]}
-          </button>
-        </div>
-        {player.queue.length === 0 ? (
-          <ol className="queue__list">
-            <li>
-              <button type="button" className="queue__row is-active" aria-current="true">
-                <span className="queue__index">1</span>
-                <span className="queue__text">
-                  <span className="queue__title">{entry.title}</span>
-                  <span className="queue__sub">
-                    {entry.artist || '未知艺术家'}
-                    {entry.kind === 'mv' ? ' · MV' : ''}
-                  </span>
-                </span>
-                <span className="queue__dur">{formatDuration(entry.duration_ms)}</span>
-              </button>
-            </li>
-          </ol>
-        ) : (
-          <ol className="queue__list">
-            {player.queue.map((item, itemIndex) => (
-              <li key={`${item.id}-${itemIndex}`}>
-                <button
-                  type="button"
-                  className={`queue__row${itemIndex === player.index ? ' is-active' : ''}`}
-                  aria-current={itemIndex === player.index ? 'true' : undefined}
-                  onClick={() => {
-                    if (itemIndex === player.index) {
-                      if (!player.playing) resumePlayback();
-                      return;
-                    }
-                    advanceTo(itemIndex);
+      {entry.kind !== 'mv' && (
+        <section className="lyrics" aria-label="歌词">
+          <h2 className="panel__title">歌词</h2>
+          {lyricsStatus === 'loading' && <p className="lyrics__hint">歌词加载中…</p>}
+          {lyricsStatus === 'empty' && <p className="lyrics__hint">暂无歌词</p>}
+          {lyricsStatus === 'error' && <p className="lyrics__hint">歌词加载失败</p>}
+          {lyricsStatus === 'ready' && (
+            <div className="lyrics__box" ref={lyricsBoxRef}>
+              {lyrics.map((line, lineIndex) => (
+                <p
+                  key={`${line.time}-${lineIndex}`}
+                  ref={(element) => {
+                    lineRefs.current[lineIndex] = element;
                   }}
+                  className={`lyrics__line${lineIndex === activeIndex ? ' is-active' : ''}`}
+                  onClick={() => commitSeek(line.time)}
                 >
-                  <span className="queue__index">{itemIndex + 1}</span>
-                  <span className="queue__text">
-                    <span className="queue__title">{item.title}</span>
-                    <span className="queue__sub">
-                      {item.artist || '未知艺术家'}
-                      {item.kind === 'mv' ? ' · MV' : ''}
-                    </span>
-                  </span>
-                  <span className="queue__dur">{formatDuration(item.duration_ms)}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+                  {line.text}
+                </p>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
-      <section className="lyrics" aria-label="歌词">
-        <h2 className="panel__title">歌词</h2>
-        {lyricsStatus === 'loading' && <p className="lyrics__hint">歌词加载中…</p>}
-        {lyricsStatus === 'empty' && <p className="lyrics__hint">暂无歌词</p>}
-        {lyricsStatus === 'error' && <p className="lyrics__hint">歌词加载失败</p>}
-        {lyricsStatus === 'ready' && (
-          <div className="lyrics__box" ref={lyricsBoxRef}>
-            {lyrics.map((line, lineIndex) => (
-              <p
-                key={`${line.time}-${lineIndex}`}
-                ref={(element) => {
-                  lineRefs.current[lineIndex] = element;
-                }}
-                className={`lyrics__line${lineIndex === activeIndex ? ' is-active' : ''}`}
-                onClick={() => commitSeek(line.time)}
-              >
-                {line.text}
-              </p>
-            ))}
-          </div>
-        )}
-      </section>
+      {queueOpen && (
+        <PlayQueueDialog
+          onClose={() => setQueueOpen(false)}
+          onSelect={(nextIndex) => advanceTo(nextIndex)}
+        />
+      )}
 
       {addingToPlaylist && (
         <AddToPlaylistDialog entry={entry} onClose={() => setAddingToPlaylist(false)} />

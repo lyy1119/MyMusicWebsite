@@ -1,6 +1,10 @@
 -- =============================================================================
---  MyMusicWebsite · 数据库结构 (SQLite · schema v6)
+--  MyMusicWebsite · 数据库结构 (SQLite · schema v7)
 -- =============================================================================
+--  v7 变更（2026-12）
+--    · 新增 lyrics：歌词库（歌词文件 + 归属人 + 私密/公开），文件层面按 sha256 去重
+--    · media_entries 增加 linked_mv_entry_id / linked_audio_entry_id：
+--      MV 与歌曲可以互相关联，音乐播放页据此提供「看 MV」入口
 --  v6 变更（2026-12）
 --    · media_relations.role 增加 video_web_low：视频的低码率网页版本，
 --      供播放页/小播放器切换清晰度（上传时后台转码生成）
@@ -209,6 +213,9 @@ CREATE TABLE media_entries (
     genre        TEXT,
     description  TEXT,
     admin_note   TEXT,                                -- 管理员可改的备注（内容安全要求）
+    -- 音频 ↔ MV 关联：歌曲指向自己的 MV，MV 指回音频条目
+    linked_mv_entry_id    TEXT REFERENCES media_entries(id) ON DELETE SET NULL,
+    linked_audio_entry_id TEXT REFERENCES media_entries(id) ON DELETE SET NULL,
 
     owner_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     visibility   TEXT NOT NULL DEFAULT 'private'
@@ -410,7 +417,26 @@ CREATE INDEX ix_history_resume      ON listen_history(user_id, completed, last_p
 CREATE INDEX ix_history_entry       ON listen_history(entry_id);
 
 -- =============================================================================
---  11. 审计日志（管理动作留痕：建删用户、改配额、改备注、删内容等）
+--  11. 歌词库（Readme 1.3：歌词支持手动上传关联）
+--     · 只存「哪个文件属于谁、叫什么、公开还是私密」，歌词内容在 files 里
+--     · 同一文件（sha256）在 files 层已去重；这里再用 (owner_id, file_id) 防止重复登记
+-- =============================================================================
+CREATE TABLE lyrics (
+    id         TEXT PRIMARY KEY,
+    owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    file_id    TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'public')),
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    UNIQUE (owner_id, file_id)
+);
+
+CREATE INDEX ix_lyrics_owner ON lyrics(owner_id, created_at);
+CREATE INDEX ix_lyrics_public ON lyrics(visibility, created_at);
+
+-- =============================================================================
+--  12. 审计日志（管理动作留痕：建删用户、改配额、改备注、删内容等）
 -- =============================================================================
 CREATE TABLE audit_logs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

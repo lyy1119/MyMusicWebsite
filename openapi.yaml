@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.7.0
+  version: 2.8.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -484,6 +484,95 @@ paths:
   # ===========================================================================
   #  Media
   # ===========================================================================
+  # ---- 歌词库：歌词文件登记、可见性与复用 ----
+  /api/lyrics:
+    get:
+      tags: [Media]
+      summary: 歌词库列表
+      description: 返回「自己的 + 公开的」歌词；mine=1 只看自己的。
+      operationId: listLyrics
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: mine
+          in: query
+          schema: {type: string, enum: ['1']}
+      responses:
+        '200':
+          description: 歌词分页
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, page_size]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Lyric'}}
+                  total: {type: integer}
+                  page: {type: integer}
+                  page_size: {type: integer}
+    post:
+      tags: [Media]
+      summary: 登记歌词文件
+      description: 先通过 /api/media/upload 上传 .lrc/.txt 拿到 file_id，再登记进歌词库（文件按 sha256 去重）。
+      operationId: createLyric
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file_id]
+              properties:
+                file_id: {type: string, format: uuid}
+                name: {type: string}
+                visibility: {type: string, enum: [private, public], default: private}
+      responses:
+        '201':
+          description: 已登记
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Lyric'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/lyrics/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    patch:
+      tags: [Media]
+      summary: 修改歌词名称或可见性
+      operationId: updateLyric
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                visibility: {type: string, enum: [private, public]}
+      responses:
+        '200':
+          description: 更新后的歌词
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Lyric'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    delete:
+      tags: [Media]
+      summary: 从歌词库删除
+      description: 只删登记记录，不动物理文件（可能仍被别的条目引用）。
+      operationId: deleteLyric
+      responses:
+        '204': {description: 已删除}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
   /api/media/upload:
     post:
       tags: [Media]
@@ -1820,6 +1909,21 @@ components:
           type: boolean
           description: true 表示命中已有文件（秒传），未重复占用空间
 
+    Lyric:
+      type: object
+      required: [id, owner_id, file_id, name, visibility]
+      properties:
+        id: {type: string, format: uuid}
+        owner_id: {type: string, format: uuid}
+        file_id: {type: string, format: uuid}
+        name: {type: string}
+        visibility: {type: string, enum: [private, public]}
+        created_at: {type: integer}
+        updated_at: {type: integer}
+        size_bytes: {type: integer, format: int64}
+        original_name: {type: [string, 'null']}
+        used_by: {type: integer, description: 被多少个条目引用}
+
     CreateMediaEntryResponse:
       allOf:
         - $ref: '#/components/schemas/MediaEntry'
@@ -1898,6 +2002,15 @@ components:
         has_web_audio:
           type: boolean
           description: 无损/Hi-Res 音频是否已转出 AAC 兜底版本
+        linked_mv_id:
+          type: [string, 'null']
+          description: 歌曲关联的 MV 条目 id（播放页据此显示「看 MV」）
+        linked_audio_id:
+          type: [string, 'null']
+          description: MV 关联的歌曲条目 id
+        lyrics_file_id:
+          type: [string, 'null']
+          description: 当前挂载的歌词文件 id
         cover_url: {type: [string, 'null'], description: 512 封面地址}
         created_at: {type: integer}
 
@@ -1957,6 +2070,12 @@ components:
           type: string
           format: uuid
           description: 仅管理员可改：把条目转移给指定用户（配合 visibility=private 即分配给某人私有）
+        lyrics_id:
+          type: string
+          description: 指定歌词库里的歌词（传空串表示解除）
+        linked_entry_id:
+          type: string
+          description: 歌曲传 MV 的 id / MV 传歌曲的 id（传空串表示解除），建立一对一双向关联
         title: {type: string}
         artist: {type: string}
         album: {type: string}

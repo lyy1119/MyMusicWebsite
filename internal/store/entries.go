@@ -9,24 +9,26 @@ import (
 
 // Entry 对应 media_entries（Readme 里的 Songs 逻辑实体）。
 type Entry struct {
-	ID          string     `json:"id"`
-	Kind        string     `json:"kind"`
-	Title       string     `json:"title"`
-	Artist      *string    `json:"artist"`
-	Album       *string    `json:"album"`
-	TrackNo     *int64     `json:"track_no"`
-	ReleaseYear *int64     `json:"release_year"`
-	Genre       *string    `json:"genre"`
-	Description *string    `json:"description"`
-	AdminNote   *string    `json:"admin_note"`
-	OwnerID     string     `json:"owner_id"`
-	Visibility  string     `json:"visibility"`
-	Status      string     `json:"status"`
-	PlayCount   int64      `json:"play_count"`
-	CreatedAt   int64      `json:"created_at"`
-	UpdatedAt   int64      `json:"updated_at"`
-	DeletedAt   *int64     `json:"deleted_at,omitempty"`
-	Relations   []Relation `json:"relations,omitempty"`
+	ID                 string     `json:"id"`
+	Kind               string     `json:"kind"`
+	Title              string     `json:"title"`
+	Artist             *string    `json:"artist"`
+	Album              *string    `json:"album"`
+	TrackNo            *int64     `json:"track_no"`
+	ReleaseYear        *int64     `json:"release_year"`
+	Genre              *string    `json:"genre"`
+	Description        *string    `json:"description"`
+	AdminNote          *string    `json:"admin_note"`
+	LinkedMVEntryID    *string    `json:"linked_mv_entry_id"`
+	LinkedAudioEntryID *string    `json:"linked_audio_entry_id"`
+	OwnerID            string     `json:"owner_id"`
+	Visibility         string     `json:"visibility"`
+	Status             string     `json:"status"`
+	PlayCount          int64      `json:"play_count"`
+	CreatedAt          int64      `json:"created_at"`
+	UpdatedAt          int64      `json:"updated_at"`
+	DeletedAt          *int64     `json:"deleted_at,omitempty"`
+	Relations          []Relation `json:"relations,omitempty"`
 }
 
 // Relation 是实体与物理文件的关联，附带文件信息便于前端直接展示。
@@ -50,15 +52,15 @@ type NewRelation struct {
 }
 
 const entryColumns = `id, kind, title, artist, album, track_no, release_year, genre,
-	description, admin_note, owner_id, visibility, status, play_count,
-	created_at, updated_at, deleted_at`
+	description, admin_note, linked_mv_entry_id, linked_audio_entry_id,
+	owner_id, visibility, status, play_count, created_at, updated_at, deleted_at`
 
 func scanEntry(sc interface{ Scan(...any) error }) (Entry, error) {
 	var e Entry
-	var artist, album, genre, desc, note sql.NullString
+	var artist, album, genre, desc, note, linkedMV, linkedAudio sql.NullString
 	var trackNo, year, deleted sql.NullInt64
 	err := sc.Scan(&e.ID, &e.Kind, &e.Title, &artist, &album, &trackNo, &year, &genre,
-		&desc, &note, &e.OwnerID, &e.Visibility, &e.Status, &e.PlayCount,
+		&desc, &note, &linkedMV, &linkedAudio, &e.OwnerID, &e.Visibility, &e.Status, &e.PlayCount,
 		&e.CreatedAt, &e.UpdatedAt, &deleted)
 	if err != nil {
 		return e, err
@@ -68,6 +70,8 @@ func scanEntry(sc interface{ Scan(...any) error }) (Entry, error) {
 	e.Genre = strPtr(genre)
 	e.Description = strPtr(desc)
 	e.AdminNote = strPtr(note)
+	e.LinkedMVEntryID = strPtr(linkedMV)
+	e.LinkedAudioEntryID = strPtr(linkedAudio)
 	e.TrackNo = intPtr(trackNo)
 	e.ReleaseYear = intPtr(year)
 	e.DeletedAt = intPtr(deleted)
@@ -84,11 +88,12 @@ func (s *Store) CreateEntry(ctx context.Context, e Entry, rels []NewRelation) (E
 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO media_entries
 		(id, kind, title, artist, album, track_no, release_year, genre, description,
-		 admin_note, owner_id, visibility, status)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 admin_note, linked_mv_entry_id, linked_audio_entry_id, owner_id, visibility, status)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		e.ID, e.Kind, e.Title, nullStrPtr(e.Artist), nullStrPtr(e.Album),
 		nullIntPtr(e.TrackNo), nullIntPtr(e.ReleaseYear), nullStrPtr(e.Genre),
 		nullStrPtr(e.Description), nullStrPtr(e.AdminNote),
+		nullStrPtr(e.LinkedMVEntryID), nullStrPtr(e.LinkedAudioEntryID),
 		e.OwnerID, e.Visibility, e.Status); err != nil {
 		if isUniqueErr(err) {
 			return Entry{}, ErrConflict
@@ -287,21 +292,31 @@ func (s *Store) relationsFor(ctx context.Context, entryIDs []string) (map[string
 }
 
 type EntryPatch struct {
-	OwnerID     *string
-	Title       *string
-	Artist      *string
-	Album       *string
-	Genre       *string
-	Description *string
-	AdminNote   *string
-	Visibility  *string
-	TrackNo     *int64
-	ReleaseYear *int64
+	LinkedMVEntryID    *string
+	LinkedAudioEntryID *string
+	OwnerID            *string
+	Title              *string
+	Artist             *string
+	Album              *string
+	Genre              *string
+	Description        *string
+	AdminNote          *string
+	Visibility         *string
+	TrackNo            *int64
+	ReleaseYear        *int64
 }
 
 func (s *Store) UpdateEntry(ctx context.Context, id string, p EntryPatch) (Entry, error) {
 	sets := []string{"updated_at = unixepoch()"}
 	args := []any{}
+	if p.LinkedMVEntryID != nil {
+		sets = append(sets, "linked_mv_entry_id = ?")
+		args = append(args, nullStr(*p.LinkedMVEntryID))
+	}
+	if p.LinkedAudioEntryID != nil {
+		sets = append(sets, "linked_audio_entry_id = ?")
+		args = append(args, nullStr(*p.LinkedAudioEntryID))
+	}
 	if p.OwnerID != nil {
 		sets = append(sets, "owner_id = ?")
 		args = append(args, *p.OwnerID)
@@ -453,4 +468,66 @@ func (s *Store) EntriesNeedingWebAudio(ctx context.Context) ([]Entry, error) {
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// DeleteEntryRelationsByRole 删除某条目下指定角色的关联（触发引用计数递减）。
+func (s *Store) DeleteEntryRelationsByRole(ctx context.Context, entryID, role string) error {
+	_, err := s.db.ExecContext(ctx,
+		`DELETE FROM media_relations WHERE entry_id = ? AND role = ?`, entryID, role)
+	return err
+}
+
+// LinkEntries 建立 歌曲 ↔ MV 的一对一双向关联。
+// 语义：song.linked_mv_entry_id = mv.id，mv.linked_audio_entry_id = song.id。
+func (s *Store) LinkEntries(ctx context.Context, songID, mvID string) error {
+	if songID == "" || mvID == "" {
+		return errors.New("store: 关联两端不能为空")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// 清掉双方原先的反向指针，保证一对一
+	var oldMV, oldSong sql.NullString
+	_ = tx.QueryRowContext(ctx, `SELECT linked_mv_entry_id FROM media_entries WHERE id = ?`, songID).Scan(&oldMV)
+	_ = tx.QueryRowContext(ctx, `SELECT linked_audio_entry_id FROM media_entries WHERE id = ?`, mvID).Scan(&oldSong)
+	if oldMV.Valid && oldMV.String != mvID {
+		if _, err := tx.ExecContext(ctx, `UPDATE media_entries SET linked_audio_entry_id = NULL WHERE id = ?`, oldMV.String); err != nil {
+			return err
+		}
+	}
+	if oldSong.Valid && oldSong.String != songID {
+		if _, err := tx.ExecContext(ctx, `UPDATE media_entries SET linked_mv_entry_id = NULL WHERE id = ?`, oldSong.String); err != nil {
+			return err
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `UPDATE media_entries
+		SET linked_mv_entry_id = ?, updated_at = unixepoch() WHERE id = ?`, mvID, songID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE media_entries
+		SET linked_audio_entry_id = ?, updated_at = unixepoch() WHERE id = ?`, songID, mvID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeleteEntryLink 解除两个条目之间的关联（双向清空）。
+func (s *Store) DeleteEntryLink(ctx context.Context, entryID, partnerID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range []string{entryID, partnerID} {
+		if _, err := tx.ExecContext(ctx, `UPDATE media_entries
+			SET linked_mv_entry_id = NULL, linked_audio_entry_id = NULL, updated_at = unixepoch()
+			WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

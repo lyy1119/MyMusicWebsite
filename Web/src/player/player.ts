@@ -19,6 +19,9 @@ import type {
   RecordHistoryPayload,
 } from '../api/types';
 import { coverUrl, streamUrl } from '../utils/media';
+import { appendQueueItem, planQueueRemoval, type QueueTrackInput } from './queue';
+
+export type { QueueTrackInput, QueueRemovalPlan } from './queue';
 
 /** 播放模式：audio 用全局 <audio>，video 用全局 <video>。 */
 export type PlayMode = 'audio' | 'video';
@@ -595,6 +598,12 @@ export function previous(): void {
 }
 
 export function stop(): void {
+  haltPlayback();
+  update({ queue: [], index: -1 });
+}
+
+/** 只停播放，保留队列（移除正在播放的最后一首时用）。 */
+function haltPlayback(): void {
   report({ force: true });
   teardown(audioEl);
   teardown(videoEl);
@@ -606,8 +615,6 @@ export function stop(): void {
     currentSec: 0,
     duration: 0,
     error: null,
-    queue: [],
-    index: -1,
     miniVideoOpen: true,
   });
   if ('mediaSession' in navigator) {
@@ -625,6 +632,42 @@ export function setQueue(items: PlayQueueItem[], index: number): void {
     items.every((item, itemIndex) => item.id === snapshot.queue[itemIndex]?.id);
   if (same && index === snapshot.index) return;
   update({ queue: items, index });
+}
+
+/**
+ * 把条目追加到「当前播放队列」队尾（只在本地，不入库）。
+ * 已在队列中时不做任何事并返回 false，调用方负责给用户提示。
+ */
+export function addToQueue(track: QueueTrackInput): boolean {
+  const nextQueue = appendQueueItem(snapshot.queue, track);
+  if (!nextQueue) return false;
+  update({ queue: nextQueue });
+  return true;
+}
+
+/**
+ * 从当前播放队列移除一条（只影响本地队列）：
+ * 删正在播放的那首就接着播「接下它位置」的下一条，没有下一条则停播（队列保留）；
+ * 删当前之前的条目则当前下标前移，播放不中断。
+ */
+export function removeFromQueue(index: number): void {
+  const plan = planQueueRemoval(snapshot.queue, snapshot.index, index);
+  switch (plan.kind) {
+    case 'none':
+      return;
+    case 'empty':
+      stop();
+      return;
+    case 'shift':
+    case 'halt':
+      update({ queue: plan.queue, index: plan.index });
+      if (plan.kind === 'halt') haltPlayback();
+      return;
+    case 'play':
+      update({ queue: plan.queue, index: plan.index });
+      playTrack(playerTrackFromQueueItem(plan.queue[plan.index]));
+      return;
+  }
 }
 
 export function setContext(next: { source: HistorySource; playlistId?: string }): void {

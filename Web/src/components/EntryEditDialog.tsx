@@ -1,9 +1,23 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { getEntry, updateEntry } from '../api/entries';
-import type { MediaEntry, MediaEntrySummary, UpdateEntryPayload, Visibility } from '../api/types';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { getEntry, listEntries, updateEntry } from '../api/entries';
+import { listLyrics } from '../api/lyrics';
+import type {
+  EntryKind,
+  Lyric,
+  MediaEntry,
+  MediaEntrySummary,
+  UpdateEntryPayload,
+  Visibility,
+} from '../api/types';
+import { useAuth } from '../auth/useAuth';
 import { getErrorMessage } from '../utils/problem';
 import { Loading } from './Feedback';
 import { Modal } from './Modal';
+
+const LYRIC_VISIBILITY_LABELS: Record<string, string> = {
+  private: '仅自己',
+  public: '公开',
+};
 
 const VISIBILITY_OPTIONS: { value: Visibility; label: string; hint: string }[] = [
   { value: 'private', label: '仅自己', hint: '只有你自己能看到' },
@@ -17,8 +31,12 @@ interface EntryEditDialogProps {
   onSaved: (entry: MediaEntry) => void;
 }
 
-/** 「我的条目」编辑弹层：文本元数据 + 可见性；只提交后端支持的字段。 */
+/**
+ * 条目编辑弹层：文本元数据 + 可见性 + 歌词库挂载 + 歌曲/MV 关联。
+ * 只提交后端支持的字段；歌词/关联只在改动时提交（空串表示解除）。
+ */
 export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProps) {
+  const { me } = useAuth();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -32,6 +50,23 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
   const [trackNo, setTrackNo] = useState('');
   const [description, setDescription] = useState('');
   const [visibility, setVisibility] = useState<Visibility>('private');
+
+  // 歌词库 / 关联条目：下拉选项
+  const [lyricOptions, setLyricOptions] = useState<Lyric[]>([]);
+  const [linkOptions, setLinkOptions] = useState<MediaEntrySummary[]>([]);
+  const [optionsLoading, setOptionsLoading] = useState(true);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
+  // 当前已挂的歌词 / 关联条目
+  const [currentLyric, setCurrentLyric] = useState<Lyric | null>(null);
+  const [lyricsId, setLyricsId] = useState('');
+  const [linkedId, setLinkedId] = useState('');
+  const initialLyricsRef = useRef('');
+  const initialLinkedRef = useRef('');
+
+  /** 关联条目的类型：歌曲配 MV，MV 配歌曲。 */
+  const linkKind: EntryKind = entry.kind === 'mv' ? 'song' : 'mv';
+  /** 关联候选取条目归属者（自己）；管理员编辑他人条目时取对方，避免下拉为空。 */
+  const ownerForOptions = entry.owner_id || me?.id || '';
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +83,13 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
         setTrackNo(detail.track_no ? String(detail.track_no) : '');
         setDescription(detail.description ?? '');
         setVisibility(detail.visibility);
+        const lyric = detail.lyrics ?? null;
+        setCurrentLyric(lyric);
+        setLyricsId(lyric?.id ?? '');
+        initialLyricsRef.current = lyric?.id ?? '';
+        const linked = (detail.kind === 'song' ? detail.linked_mv_id : detail.linked_audio_id) ?? '';
+        setLinkedId(linked);
+        initialLinkedRef.current = linked;
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -60,6 +102,41 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
       cancelled = true;
     };
   }, [entry.id]);
+
+  // 歌词库 + 可关联条目：进弹层就并行拉，失败只提示不阻塞其余字段
+  useEffect(() => {
+    let cancelled = false;
+    setOptionsLoading(true);
+    setOptionsError(null);
+    Promise.all([
+      listLyrics({ page: 1, page_size: 100 }),
+      listEntries({ page: 1, page_size: 100, kind: linkKind, owner_id: ownerForOptions }),
+    ])
+      .then(([lyricsPage, entriesPage]) => {
+        if (cancelled) return;
+        setLyricOptions(lyricsPage.items);
+        setLinkOptions(entriesPage.items.filter((item) => item.id !== entry.id));
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLyricOptions([]);
+        setLinkOptions([]);
+        setOptionsError(getErrorMessage(err, '歌词与关联条目加载失败'));
+      })
+      .finally(() => {
+        if (!cancelled) setOptionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [entry.id, linkKind, ownerForOptions]);
+
+  /** 当前挂着的歌词若不在候选里（例如别人转公开的），补进下拉才能显示与保留。 */
+  const lyricChoices = useMemo(() => {
+    if (!currentLyric) return lyricOptions;
+    if (lyricOptions.some((lyric) => lyric.id === currentLyric.id)) return lyricOptions;
+    return [currentLyric, ...lyricOptions];
+  }, [lyricOptions, currentLyric]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -83,6 +160,9 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
     const trackValue = Number.parseInt(trackNo, 10);
     if (Number.isFinite(trackValue) && trackValue > 0) payload.track_no = trackValue;
     else if (trackNo.trim() === '') payload.track_no = 0;
+    // 歌词 / 关联条目只在改动时提交；空串表示解除
+    if (lyricsId !== initialLyricsRef.current) payload.lyrics_id = lyricsId;
+    if (linkedId !== initialLinkedRef.current) payload.linked_entry_id = linkedId;
 
     setSaving(true);
     setError(null);
@@ -227,6 +307,53 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
               ))}
             </select>
           </label>
+
+          <div className="field__grid">
+            <label className="field">
+              <span className="field__label">歌词</span>
+              <select
+                className="select select--block"
+                value={lyricsId}
+                onChange={(event) => setLyricsId(event.target.value)}
+                disabled={saving || optionsLoading}
+              >
+                <option value="">不挂歌词</option>
+                {lyricChoices.map((lyric) => (
+                  <option key={lyric.id} value={lyric.id}>
+                    {lyric.name} · {LYRIC_VISIBILITY_LABELS[lyric.visibility] ?? lyric.visibility}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span className="field__label">
+                {entry.kind === 'song' ? '关联 MV' : '关联歌曲'}
+              </span>
+              <select
+                className="select select--block"
+                value={linkedId}
+                onChange={(event) => setLinkedId(event.target.value)}
+                disabled={saving || optionsLoading}
+              >
+                <option value="">不关联</option>
+                {linkOptions.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                    {item.artist ? ` · ${item.artist}` : ''}
+                  </option>
+                ))}
+                {linkedId !== '' && !linkOptions.some((item) => item.id === linkedId) && (
+                  <option value={linkedId}>当前关联（不在候选中）</option>
+                )}
+              </select>
+            </label>
+          </div>
+
+          <p className="field__hint">
+            歌词来自「我的 · 歌词库」；关联用于把歌曲和它的 MV 互相挂起来。
+            {optionsLoading ? ' 正在加载候选…' : ''}
+          </p>
+          {optionsError && <p className="form__error">{optionsError}</p>}
 
           {error && <p className="form__error">{error}</p>}
         </form>

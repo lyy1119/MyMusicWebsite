@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { deleteEntry, listEntries } from '../api/entries';
 import type { MediaEntry, MediaEntrySummary, SortOption } from '../api/types';
@@ -10,7 +10,6 @@ import { Icon } from '../components/Icon';
 import { ConfirmDialog } from '../components/Modal';
 import { formatDuration, formatRelative, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
-import { toPlayQueue } from '../utils/queue';
 
 const PAGE_SIZE = 20;
 
@@ -86,8 +85,6 @@ export function MinePage() {
       cancelled = true;
     };
   }, [ownerId, debouncedQ, sort]);
-
-  const queue = useMemo(() => toPlayQueue(items), [items]);
 
   async function loadMore() {
     if (loadingMore || !ownerId) return;
@@ -208,13 +205,12 @@ export function MinePage() {
       ) : (
         <>
           <ul className="row-list">
-            {items.map((item, index) => (
+            {items.map((item) => (
               <li className="entry-row" key={item.id}>
                 <Link
-                  to={`/play/${item.id}`}
-                  state={{ queue, index, source: 'global' }}
+                  to={`/entry/${item.id}`}
                   className="entry-row__main"
-                  aria-label={`播放 ${item.title}`}
+                  aria-label={`查看 ${item.title} 详情`}
                 >
                   <Cover
                     entryId={item.id}

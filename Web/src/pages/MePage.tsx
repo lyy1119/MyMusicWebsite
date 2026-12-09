@@ -135,6 +135,14 @@ export function MePage() {
             </span>
             <Icon name="chevron-left" size={16} className="link-row__arrow" />
           </Link>
+          <Link to="/lyrics" className="link-row">
+            <Icon name="lyrics" size={19} />
+            <span className="link-row__text">
+              <span className="link-row__title">歌词库</span>
+              <span className="link-row__sub">上传 .lrc / .txt，给歌曲挂歌词</span>
+            </span>
+            <Icon name="chevron-left" size={16} className="link-row__arrow" />
+          </Link>
           <Link to="/playlists" className="link-row">
             <Icon name="playlist" size={19} />
             <span className="link-row__text">

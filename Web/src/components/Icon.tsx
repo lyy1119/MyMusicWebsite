@@ -22,7 +22,8 @@ export type IconName =
   | 'repeat'
   | 'repeat-one'
   | 'shuffle'
-  | 'single-play';
+  | 'single-play'
+  | 'lyrics';
 
 interface IconProps {
   name: IconName;
@@ -229,6 +230,14 @@ export function Icon({ name, size = 22, className, filled }: IconProps) {
         <svg {...common} {...stroke}>
           <rect x="2.5" y="6" width="13" height="12" rx="3" />
           <path d="M15.5 11l6-3.5v9L15.5 13z" />
+        </svg>
+      );
+    case 'lyrics':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M5 3.5h9l5 5v12H5z" />
+          <path d="M14 3.5v5h5" />
+          <path d="M8.5 12.5h7M8.5 16.5h5" />
         </svg>
       );
     default:

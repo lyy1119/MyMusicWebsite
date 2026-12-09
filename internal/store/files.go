@@ -146,9 +146,27 @@ func (s *Store) ensureSchemaUpgrades(ctx context.Context) error {
 			return err
 		}
 	}
-	_, err = s.db.ExecContext(ctx,
-		`CREATE INDEX IF NOT EXISTS ix_files_owner ON files(uploaded_by, created_at)`)
-	return err
+	if _, err = s.db.ExecContext(ctx,
+		`CREATE INDEX IF NOT EXISTS ix_files_owner ON files(uploaded_by, created_at)`); err != nil {
+		return err
+	}
+
+	// v7：条目之间互相关联（歌曲 ↔ MV）
+	for _, col := range []struct{ name, ddl string }{
+		{"linked_mv_entry_id", `ALTER TABLE media_entries ADD COLUMN linked_mv_entry_id TEXT REFERENCES media_entries(id) ON DELETE SET NULL`},
+		{"linked_audio_entry_id", `ALTER TABLE media_entries ADD COLUMN linked_audio_entry_id TEXT REFERENCES media_entries(id) ON DELETE SET NULL`},
+	} {
+		has, err := s.hasColumn(ctx, "media_entries", col.name)
+		if err != nil {
+			return err
+		}
+		if !has {
+			if _, err := s.db.ExecContext(ctx, col.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) hasColumn(ctx context.Context, table, column string) (bool, error) {

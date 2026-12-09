@@ -111,6 +111,12 @@ export interface MediaEntrySummary {
   has_web_audio: boolean;
   cover_url: string | null;
   created_at: string | number;
+  /** 歌曲 → 它的 MV 条目 id；没有关联时为 null */
+  linked_mv_id: string | null;
+  /** MV → 它的歌曲条目 id；没有关联时为 null */
+  linked_audio_id: string | null;
+  /** 已挂的歌词文件 id（files.id，不是歌词库记录 id） */
+  lyrics_file_id: string | null;
 }
 
 export interface FileRef {
@@ -143,6 +149,8 @@ export interface MediaEntry extends MediaEntrySummary {
   genre: string | null;
   relations: MediaRelation[];
   updated_at: string | number;
+  /** 详情接口额外返回：当前挂着的歌词库记录（没挂时后端直接省略该字段） */
+  lyrics?: Lyric | null;
 }
 
 export interface Page<T> {
@@ -174,6 +182,10 @@ export interface UpdateEntryPayload {
   visibility?: Visibility;
   track_no?: number;
   release_year?: number;
+  /** 歌词库记录 id；传空串表示解除已挂歌词 */
+  lyrics_id?: string;
+  /** 歌曲传 MV 的 id / MV 传歌曲的 id；传空串表示解除关联 */
+  linked_entry_id?: string;
 }
 
 /**
@@ -296,6 +308,47 @@ export interface UpdatePlaylistPayload {
   name?: string;
   description?: string;
   cover_entry_id?: string;
+}
+
+/* ------------------------------- 歌词库 ------------------------------- */
+
+export type LyricVisibility = 'private' | 'public';
+
+/** 歌词库记录：内容本体在 files 表（按 sha256 去重），这里只是登记信息。 */
+export interface Lyric {
+  id: string;
+  owner_id: string;
+  file_id: string;
+  name: string;
+  visibility: LyricVisibility;
+  created_at: number;
+  updated_at: number;
+  size_bytes: number;
+  original_name: string | null;
+  /** 被多少个条目引用（media_relations 里 role='lyrics' 的数量） */
+  used_by: number;
+}
+
+export type LyricPage = Page<Lyric>;
+
+export interface ListLyricsQuery {
+  q?: string;
+  /** 只看自己登记的歌词 */
+  mine?: boolean;
+  page?: number;
+  page_size?: number;
+}
+
+export interface CreateLyricPayload {
+  /** 先 POST /media/upload 拿到的文件 id（.lrc / .txt） */
+  file_id: string;
+  name?: string;
+  visibility?: LyricVisibility;
+}
+
+export interface UpdateLyricPayload {
+  name?: string;
+  visibility?: LyricVisibility;
 }
 
 /* ------------------------------- 错误 ------------------------------- */

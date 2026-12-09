@@ -18,6 +18,12 @@ const PlaylistsPage = lazy(() =>
 const PlaylistDetailPage = lazy(() =>
   import('./pages/PlaylistDetailPage').then((m) => ({ default: m.PlaylistDetailPage })),
 );
+const EntryDetailPage = lazy(() =>
+  import('./pages/EntryDetailPage').then((m) => ({ default: m.EntryDetailPage })),
+);
+const LyricsPage = lazy(() =>
+  import('./pages/LyricsPage').then((m) => ({ default: m.LyricsPage })),
+);
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 
 /** 路由切换回到顶部。 */
@@ -50,7 +56,9 @@ export function App() {
               <Route index element={<Navigate to="/songs" replace />} />
               <Route path="songs" element={<LibraryPage kind="song" />} />
               <Route path="mv" element={<LibraryPage kind="mv" />} />
+              <Route path="entry/:id" element={<EntryDetailPage />} />
               <Route path="play/:id" element={<PlayPage />} />
+              <Route path="lyrics" element={<LyricsPage />} />
               <Route path="playlists" element={<PlaylistsPage />} />
               <Route path="playlists/:id" element={<PlaylistDetailPage />} />
               <Route path="history" element={<HistoryPage />} />

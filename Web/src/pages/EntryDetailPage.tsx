@@ -1,0 +1,256 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { getEntry } from '../api/entries';
+import type { MediaEntry, PlayLocationState } from '../api/types';
+import { useAuth } from '../auth/useAuth';
+import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
+import { Cover } from '../components/Cover';
+import { EntryEditDialog } from '../components/EntryEditDialog';
+import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
+import { Icon } from '../components/Icon';
+import { formatDuration, kindLabel, qualityLabel } from '../utils/format';
+import { getErrorMessage } from '../utils/problem';
+import { toPlayQueue } from '../utils/queue';
+
+/**
+ * 条目详情页：点卡片先到这里，再决定播放 / 看 MV / 编辑。
+ * 展示大封面、元数据、歌词与关联状态；操作按钮按权限显示。
+ */
+export function EntryDetailPage() {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const { me } = useAuth();
+
+  const [entry, setEntry] = useState<MediaEntry | null>(null);
+  const [linked, setLinked] = useState<MediaEntry | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setLinked(null);
+    getEntry(id)
+      .then((data) => {
+        if (cancelled) return;
+        setEntry(data);
+        document.title = `${data.title} · 个人音乐站`;
+        const linkedId = (data.kind === 'song' ? data.linked_mv_id : data.linked_audio_id) ?? '';
+        if (!linkedId) return;
+        getEntry(linkedId)
+          .then((partner) => {
+            if (!cancelled) setLinked(partner);
+          })
+          .catch(() => undefined); // 关联条目取不到不影响主信息
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setEntry(null);
+        setError(getErrorMessage(err, '作品加载失败'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, reloadToken]);
+
+  const queue = useMemo(() => (entry ? toPlayQueue([entry]) : []), [entry]);
+
+  if (loading && !entry) {
+    return (
+      <section className="page">
+        <div className="player__topbar">
+          <Link to="/songs" className="icon-btn" aria-label="返回资料库">
+            <Icon name="chevron-left" size={20} />
+          </Link>
+        </div>
+        <Loading label="正在加载作品…" />
+      </section>
+    );
+  }
+
+  if (!entry) {
+    return (
+      <section className="page">
+        <div className="player__topbar">
+          <Link to="/songs" className="icon-btn" aria-label="返回资料库">
+            <Icon name="chevron-left" size={20} />
+          </Link>
+        </div>
+        <ErrorBanner message={error ?? '作品不存在'} />
+        <EmptyState
+          title="无法打开作品"
+          description="条目可能已被删除，或你没有访问权限。"
+          action={
+            <Link to="/songs" className="btn btn--primary">
+              返回资料库
+            </Link>
+          }
+        />
+      </section>
+    );
+  }
+
+  const canEdit = me != null && (me.role === 'admin' || me.id === entry.owner_id);
+  const lyricsLabel = entry.lyrics
+    ? `已挂载《${entry.lyrics.name}》`
+    : entry.lyrics_file_id
+      ? '已挂载'
+      : '未挂载';
+  const playState: PlayLocationState = { queue, index: 0, source: 'global' };
+
+  function openLinkedMv() {
+    if (!entry?.linked_mv_id) return;
+    navigate(`/play/${entry.linked_mv_id}`, { state: playState });
+  }
+
+  return (
+    <section className="page">
+      <div className="player__topbar">
+        <Link
+          to={entry.kind === 'mv' ? '/mv' : '/songs'}
+          className="icon-btn"
+          aria-label="返回资料库"
+        >
+          <Icon name="chevron-left" size={20} />
+        </Link>
+        <span className="icon-btn icon-btn--ghost" aria-hidden="true">
+          {kindLabel(entry.kind)}
+        </span>
+      </div>
+
+      <article className="entry-detail">
+        <Cover entryId={entry.id} title={entry.title} className="entry-detail__cover" eager />
+        <div className="entry-detail__info">
+          <h1 className="entry-detail__title">{entry.title}</h1>
+          <p className="entry-detail__sub">
+            {entry.artist || '未知艺术家'}
+            {entry.album ? ` · ${entry.album}` : ''}
+          </p>
+          <div className="player__tags entry-detail__tags">
+            {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
+            {entry.qualities.map((item) => (
+              <span key={item} className="tag">
+                {qualityLabel(item)}
+              </span>
+            ))}
+            {entry.release_year ? <span className="muted">{entry.release_year}</span> : null}
+          </div>
+        </div>
+      </article>
+
+      <div className="entry-detail__actions">
+        <Link to={`/play/${entry.id}`} state={playState} className="btn btn--primary">
+          <Icon name="play" size={16} filled /> 播放
+        </Link>
+        {entry.kind === 'song' && entry.linked_mv_id && (
+          <button type="button" className="btn btn--ghost" onClick={openLinkedMv}>
+            <Icon name="video" size={16} /> 看 MV
+          </button>
+        )}
+        <button type="button" className="btn btn--ghost" onClick={() => setAdding(true)}>
+          <Icon name="plus" size={16} /> 加入歌单
+        </button>
+        {canEdit && (
+          <button type="button" className="btn btn--ghost" onClick={() => setEditing(true)}>
+            <Icon name="edit" size={16} /> 编辑
+          </button>
+        )}
+      </div>
+
+      <article className="panel">
+        <h2 className="panel__title">作品信息</h2>
+        <dl className="kv">
+          <div className="kv__row">
+            <dt>类型</dt>
+            <dd>{kindLabel(entry.kind)}</dd>
+          </div>
+          <div className="kv__row">
+            <dt>专辑</dt>
+            <dd>{entry.album || '—'}</dd>
+          </div>
+          <div className="kv__row">
+            <dt>流派</dt>
+            <dd>{entry.genre || '—'}</dd>
+          </div>
+          <div className="kv__row">
+            <dt>年份</dt>
+            <dd>{entry.release_year ?? '—'}</dd>
+          </div>
+          <div className="kv__row">
+            <dt>时长</dt>
+            <dd>{formatDuration(entry.duration_ms)}</dd>
+          </div>
+          <div className="kv__row">
+            <dt>音质</dt>
+            <dd>{entry.qualities.length > 0 ? entry.qualities.map((q) => qualityLabel(q)).join(' / ') : '—'}</dd>
+          </div>
+          <div className="kv__row">
+            <dt>歌词</dt>
+            <dd>{lyricsLabel}</dd>
+          </div>
+          <div className="kv__row">
+            <dt>播放次数</dt>
+            <dd>{entry.play_count}</dd>
+          </div>
+        </dl>
+      </article>
+
+      {linked && (
+        <article className="panel">
+          <h2 className="panel__title">{entry.kind === 'song' ? '关联 MV' : '关联歌曲'}</h2>
+          <ul className="row-list">
+            <li className="song-row">
+              <Link to={`/entry/${linked.id}`} className="song-row__main">
+                <Cover
+                  entryId={linked.id}
+                  title={linked.title}
+                  size="small"
+                  className="song-row__cover"
+                />
+                <span className="song-row__body">
+                  <span className="song-row__title">{linked.title}</span>
+                  <span className="song-row__sub">{linked.artist || '未知艺术家'}</span>
+                  <span className="song-row__meta">
+                    <span className={`tag${linked.kind === 'mv' ? ' tag--accent' : ''}`}>
+                      {kindLabel(linked.kind)}
+                    </span>
+                    <span className="muted">{formatDuration(linked.duration_ms)}</span>
+                  </span>
+                </span>
+                <Icon name="chevron-left" size={16} className="link-row__arrow" />
+              </Link>
+            </li>
+          </ul>
+        </article>
+      )}
+
+      {entry.description && (
+        <article className="panel">
+          <h2 className="panel__title">简介</h2>
+          <p className="entry-detail__desc">{entry.description}</p>
+        </article>
+      )}
+
+      {adding && <AddToPlaylistDialog entry={entry} onClose={() => setAdding(false)} />}
+
+      {editing && (
+        <EntryEditDialog
+          entry={entry}
+          onClose={() => setEditing(false)}
+          onSaved={(updated) => {
+            setEntry((current) => (current ? { ...current, ...updated } : updated));
+            // 歌词 / 关联可能在这次编辑里变了：重新拉一次详情
+            setReloadToken((token) => token + 1);
+          }}
+        />
+      )}
+    </section>
+  );
+}
