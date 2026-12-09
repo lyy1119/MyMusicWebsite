@@ -131,3 +131,25 @@ func TestRefreshRotation(t *testing.T) {
 		t.Fatal("旧刷新令牌应失效")
 	}
 }
+
+// 刷新后旧访问令牌应立刻失效吗？—— 不应该。
+// 分片上传的 PATCH 可能在刷新瞬间仍在途，若立刻删会话会误判为「登录过期」。
+func TestRefreshKeepsOldAccessTokenUsable(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+
+	pair, err := svc.Issue(ctx, "user-3", "admin", "password", "ua", "ip")
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	if _, _, err := svc.Refresh(ctx, pair.RefreshToken, "ua", "ip"); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if _, err := svc.ParseAccess(ctx, pair.AccessToken); err != nil {
+		t.Fatalf("刷新后旧访问令牌应仍可用至自然过期，得到 %v", err)
+	}
+	// 但旧刷新令牌必须立即作废
+	if _, _, err := svc.Refresh(ctx, pair.RefreshToken, "ua", "ip"); err == nil {
+		t.Fatal("旧刷新令牌应失效")
+	}
+}

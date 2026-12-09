@@ -27,6 +27,7 @@ import {
 } from '../api/files';
 import type { FileRef, Problem, StorageKind, UploadResponse } from '../api/types';
 import { useAuth } from '../auth/useAuth';
+import { refreshSession } from '../api/client';
 import { formatBytes, formatDateTime, formatDuration } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 
@@ -150,6 +151,11 @@ function toUploadFailure(error: unknown, fallback: string): UploadFailure {
   return { title: fallback };
 }
 
+function tusErrorStatus(error: unknown): number | undefined {
+  const detailed = error as { originalResponse?: { getStatus?: () => number } } | null;
+  return detailed?.originalResponse?.getStatus?.();
+}
+
 function extractUploadId(url: string | null): string | null {
   if (!url) return null;
   const path = url.split('?')[0].split('#')[0].replace(/\/+$/, '');
@@ -242,6 +248,8 @@ export function UploadPage() {
   const [job, setJob] = useState<UploadJob | null>(null);
 
   const uploadRef = useRef<TusUpload | null>(null);
+  // 分片上传遇到 401 时只自动续传一次，避免死循环
+  const authRetryRef = useRef(false);
   const cancelControllerRef = useRef<AbortController | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const sessionRef = useRef(0);
@@ -556,6 +564,7 @@ export function UploadPage() {
         if (sessionRef.current !== session) return;
 
         uploadRef.current = null;
+        authRetryRef.current = false;
         const finalUrl = upload.url ?? uploadUrl;
         setJob((prev) =>
           prev
@@ -587,6 +596,27 @@ export function UploadPage() {
         uploadRef.current = null;
         if (pausedRef.current || canceledRef.current) return;
 
+        // 令牌过期导致的分片 401：刷新后从断点继续，而不是直接判失败。
+        if (tusErrorStatus(error) === 401 && !authRetryRef.current) {
+          authRetryRef.current = true;
+          message.info('登录凭证已刷新，正在从断点续传…');
+          const resumeUrl = upload.url ?? uploadUrl;
+          refreshSession()
+            .then(() => {
+              if (sessionRef.current !== session) return;
+              startTusUpload(file, resumeUrl);
+            })
+            .catch(() => {
+              const failure: UploadFailure = {
+                title: '登录状态已失效',
+                detail: '自动续传失败，请重新登录后再试',
+              };
+              setJob((prev) => (prev ? { ...prev, status: 'error', speedBps: 0, error: failure } : prev));
+              message.error(formatFailureMessage(failure));
+            });
+          return;
+        }
+
         const failure = toUploadFailure(error, '分片上传失败');
         setJob((prev) => (prev ? { ...prev, status: 'error', speedBps: 0, error: failure } : prev));
         message.error(formatFailureMessage(failure));
@@ -614,6 +644,7 @@ export function UploadPage() {
     }
 
     setJob(null);
+    authRetryRef.current = false;
 
     if (file.size <= SMALL_UPLOAD_LIMIT) {
       startSingleUpload(file);

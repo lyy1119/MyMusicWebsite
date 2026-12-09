@@ -181,6 +181,7 @@ func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 		}
 		claims, err := s.auth.ParseAccess(r.Context(), token)
 		if err != nil {
+			s.log.Warn("鉴权失败", "path", r.URL.Path, "method", r.Method, "reason", err.Error())
 			writeProblem(w, http.StatusUnauthorized, "登录已失效", "请重新登录")
 			return
 		}

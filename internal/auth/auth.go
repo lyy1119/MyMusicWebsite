@@ -247,10 +247,10 @@ func (s *Service) ParseAccess(ctx context.Context, token string) (*Claims, error
 		return s.jwtSecret, nil
 	})
 	if err != nil || !parsed.Valid {
-		return nil, ErrInvalidToken
+		return nil, fmt.Errorf("%w: JWT 校验失败 (%v)", ErrInvalidToken, err)
 	}
 	if _, err := s.kv.Get(ctx, "auth:session:"+claims.ID); err != nil {
-		return nil, ErrInvalidToken
+		return nil, fmt.Errorf("%w: 会话不存在或已过期 (jti=%s)", ErrInvalidToken, claims.ID)
 	}
 	return claims, nil
 }
@@ -276,7 +276,10 @@ func (s *Service) Refresh(ctx context.Context, refreshToken, ua, ip string) (Tok
 	if !hmac.Equal([]byte(rec.RefreshHash), []byte(hash)) {
 		return TokenPair{}, "", ErrInvalidToken
 	}
-	_ = s.kv.Del(ctx, "auth:session:"+jti, "auth:refresh:"+hash)
+	// 刷新令牌立刻作废（防重放），但旧会话保留到访问令牌自然过期为止。
+	// 否则刷新瞬间的在途请求（尤其是分片上传的 PATCH）会带着旧令牌被 401。
+	_ = s.kv.Del(ctx, "auth:refresh:"+hash)
+	_ = s.kv.Set(ctx, "auth:session:"+jti, raw, AccessTTL)
 	pair, err := s.Issue(ctx, rec.UserID, rec.Role, rec.Method, ua, ip)
 	return pair, rec.UserID, err
 }
