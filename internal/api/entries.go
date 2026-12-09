@@ -264,7 +264,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if kind == "mv" {
-		s.enqueueTranscode(r.Context(), created.ID, file.ID, "video_web", "video_web_low")
+		s.enqueueTranscode(r.Context(), created.ID, file.ID, "video_web", "video_web_720", "video_web_low")
 	}
 
 	// 把抽出的音频建成独立歌曲条目（封面/歌词复用同一批文件）
@@ -711,8 +711,11 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	roleWanted := "video"
 	if wantKind == "video" {
 		prefer := []string{"video_web", "video"}
-		if wantQuality == "fluent" || wantQuality == "low" {
-			prefer = []string{"video_web_low", "video_web", "video"}
+		switch wantQuality {
+		case "fluent", "low":
+			prefer = []string{"video_web_low", "video_web_720", "video_web", "video"}
+		case "medium", "720":
+			prefer = []string{"video_web_720", "video_web", "video"}
 		}
 		for _, role := range prefer {
 			found := false
@@ -812,6 +815,7 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 	hasMV := false
 	var coverPath string
 	hasWebVideo := false
+	hasWebVideo720 := false
 	hasWebVideoLow := false
 	hasWebAudio := false
 	hasCover := false
@@ -820,6 +824,8 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		switch rel.Role {
 		case "video_web":
 			hasWebVideo = true
+		case "video_web_720":
+			hasWebVideo720 = true
 		case "video_web_low":
 			hasWebVideoLow = true
 		case "lyrics":
@@ -849,9 +855,10 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"description": e.Description, "admin_note": e.AdminNote,
 		"owner_id": e.OwnerID, "visibility": e.Visibility, "status": e.Status,
 		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV,
-		"has_web_video": hasWebVideo, "has_web_video_low": hasWebVideoLow,
-		"has_web_audio": hasWebAudio,
-		"linked_mv_id":  e.LinkedMVEntryID, "linked_audio_id": e.LinkedAudioEntryID,
+		"has_web_video": hasWebVideo, "has_web_video_720": hasWebVideo720,
+		"has_web_video_low": hasWebVideoLow,
+		"has_web_audio":     hasWebAudio,
+		"linked_mv_id":      e.LinkedMVEntryID, "linked_audio_id": e.LinkedAudioEntryID,
 		"lyrics_file_id": lyricsFileID, "has_cover": hasCover,
 		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,

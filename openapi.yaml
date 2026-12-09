@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.1.0
+  version: 3.2.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1991,8 +1991,9 @@ components:
           type: string
           enum: [audio, video, video_web, video_web_low, lyrics, cover_large, cover_small]
           description: |
-            video_web 是转码后的浏览器通用版本（H.264/AAC MP4），video_web_low 是它的低码率版本；
-            播放 kind=video 时默认取 video_web，传 quality=fluent 取 video_web_low
+            video_web（1080p ≤2.2Mbps）、video_web_720（720p ≤1.3Mbps）、video_web_low（480p ≤0.7Mbps）
+            都是转码后的浏览器通用版本（H.264/AAC MP4）；播放 kind=video 时
+            quality=high 取 1080p、medium 取 720p、fluent 取 480p，不传按 1080p
         quality:
           type: [string, 'null']
           enum: [fluent, hq, lossless, hires, null]
@@ -2024,9 +2025,12 @@ components:
         has_web_video:
           type: boolean
           description: 是否已有浏览器通用版本（video_web）；MV 刚上传时可能仍在后台转码
+        has_web_video_720:
+          type: boolean
+          description: 是否已有 720p 网页视频版本（video_web_720）
         has_web_video_low:
           type: boolean
-          description: 是否已有低码率网页视频版本（video_web_low），用于清晰度切换
+          description: 是否已有 480p 低码率网页视频版本（video_web_low）
         has_web_audio:
           type: boolean
           description: 无损/Hi-Res 音频是否已转出 AAC 兜底版本
@@ -2136,8 +2140,9 @@ components:
           type: string
           enum: [audio, video, video_web, video_web_low, lyrics, cover_large, cover_small]
           description: |
-            video_web 是转码后的浏览器通用版本（H.264/AAC MP4），video_web_low 是它的低码率版本；
-            播放 kind=video 时默认取 video_web，传 quality=fluent 取 video_web_low
+            video_web（1080p ≤2.2Mbps）、video_web_720（720p ≤1.3Mbps）、video_web_low（480p ≤0.7Mbps）
+            都是转码后的浏览器通用版本（H.264/AAC MP4）；播放 kind=video 时
+            quality=high 取 1080p、medium 取 720p、fluent 取 480p，不传按 1080p
         quality:
           type: string
           enum: [fluent, hq, lossless, hires]

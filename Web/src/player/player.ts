@@ -73,6 +73,7 @@ export interface PlayerTrack {
   qualities: Quality[];
   /** 是否已有网页通用视频版本 / 低码率版本（MV 的清晰度切换依赖它） */
   hasWebVideo?: boolean;
+  hasWebVideo720?: boolean;
   hasWebVideoLow?: boolean;
 }
 
@@ -384,6 +385,7 @@ export function playerTrackFromEntry(entry: MediaEntry): PlayerTrack {
     durationMs: entry.duration_ms,
     qualities: entry.qualities,
     hasWebVideo: entry.has_web_video,
+    hasWebVideo720: entry.has_web_video_720,
     hasWebVideoLow: entry.has_web_video_low,
   };
 }
@@ -523,7 +525,12 @@ export function playTrack(
     opts?.seekTo != null && Number.isFinite(opts.seekTo) ? (opts.seekTo as number) : null;
   lastReport = { posMs: -1, at: 0 };
 
-  const effectiveQuality = opts?.quality !== undefined ? opts.quality : null;
+  const effectiveQuality =
+    opts?.quality !== undefined
+      ? opts.quality
+      : mode === 'video'
+        ? defaultVideoQuality()
+        : null;
 
   update({
     current: track,
@@ -549,11 +556,30 @@ export function playTrack(
 }
 
 /** 按模式与码率拼播放地址；quality 为空表示自动（后端给网页兜底版本）。 */
+/** 视频默认档位：720p（带宽友好），用户可在播放页切到高清/流畅。 */
+const DEFAULT_VIDEO_QUALITY = 'medium';
+
+/** 开了「省流量」或明显是弱网时，默认再降一档。 */
+function defaultVideoQuality(): string {
+  try {
+    const conn = (navigator as unknown as {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    if (conn?.saveData) return 'fluent';
+    if (conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return 'fluent';
+    if (conn?.effectiveType === '3g') return 'medium';
+  } catch {
+    // 浏览器不支持 Network Information API
+  }
+  return DEFAULT_VIDEO_QUALITY;
+}
+
 function buildSrc(track: PlayerTrack, mode: PlayMode, quality: string | null): string {
-  const q = (quality ?? undefined) as Quality | undefined;
   if (mode === 'video') {
+    const q = (quality ?? defaultVideoQuality()) as Quality;
     return streamUrl(track.id, 'video', q);
   }
+  const q = (quality ?? undefined) as Quality | undefined;
   return streamUrl(track.id, 'audio', q);
 }
 
@@ -600,8 +626,9 @@ export function qualityOptions(
   if (!track) return [];
   if (mode === 'video') {
     const options: { value: string | null; label: string }[] = [];
-    if (track.hasWebVideoLow) options.push({ value: 'fluent', label: '标清' });
-    options.push({ value: null, label: '高清' });
+    if (track.hasWebVideoLow) options.push({ value: 'fluent', label: '流畅 480p' });
+    if (track.hasWebVideo720) options.push({ value: 'medium', label: '标清 720p' });
+    if (track.hasWebVideo) options.push({ value: 'high', label: '高清 1080p' });
     return options;
   }
   const ordered: Quality[] = ['hires', 'lossless', 'hq', 'fluent'];

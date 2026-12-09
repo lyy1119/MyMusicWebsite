@@ -27,13 +27,16 @@ var transcodeTargets = map[string]struct {
 	bitrate  string
 	crf      int
 	maxH     int
+	maxKbps  int
 	fileName string
 	mime     string
 }{
-	"audio_hq":      {kind: "audio", role: "audio", quality: "hq", bitrate: "320k", fileName: "audio_hq.m4a", mime: "audio/mp4"},
-	"audio_fluent":  {kind: "audio", role: "audio", quality: "fluent", bitrate: "128k", fileName: "audio_fluent.m4a", mime: "audio/mp4"},
-	"video_web":     {kind: "video", role: "video_web", crf: 23, maxH: 1080, fileName: "video_web.mp4", mime: "video/mp4"},
-	"video_web_low": {kind: "video", role: "video_web_low", crf: 30, maxH: 480, fileName: "video_web_low.mp4", mime: "video/mp4"},
+	"audio_hq":     {kind: "audio", role: "audio", quality: "hq", bitrate: "320k", fileName: "audio_hq.m4a", mime: "audio/mp4"},
+	"audio_fluent": {kind: "audio", role: "audio", quality: "fluent", bitrate: "128k", fileName: "audio_fluent.m4a", mime: "audio/mp4"},
+	// 清晰度阶梯：capped-CRF，避免高动态画面把码率顶到几十 Mbps
+	"video_web":     {kind: "video", role: "video_web", crf: 23, maxH: 1080, maxKbps: 2200, fileName: "video_web.mp4", mime: "video/mp4"},
+	"video_web_720": {kind: "video", role: "video_web_720", crf: 23, maxH: 720, maxKbps: 1300, fileName: "video_web_720.mp4", mime: "video/mp4"},
+	"video_web_low": {kind: "video", role: "video_web_low", crf: 23, maxH: 480, maxKbps: 700, fileName: "video_web_low.mp4", mime: "video/mp4"},
 }
 
 // StartTranscodeWorker 常驻消费转码任务，上传后就后台跑，播放端不需要等待提示。
@@ -135,7 +138,9 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 	if target.kind == "audio" {
 		err = media.TranscodeAudio(ctx, srcPath, tmpPath, target.bitrate)
 	} else {
-		err = media.TranscodeVideoTo(ctx, srcPath, tmpPath, target.crf, target.maxH)
+		err = media.TranscodeVideoWith(ctx, srcPath, tmpPath, media.VideoTranscodeOptions{
+			CRF: target.crf, MaxHeight: target.maxH, MaxBitrate: target.maxKbps,
+		})
 	}
 	if err != nil {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())

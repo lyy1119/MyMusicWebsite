@@ -152,9 +152,24 @@ func TranscodeVideo(ctx context.Context, srcPath, dstPath string) error {
 	return TranscodeVideoTo(ctx, srcPath, dstPath, 23, 1080)
 }
 
-// TranscodeVideoTo 按指定 CRF 与最大高度转码，用于生成多档清晰度。
-// maxHeight<=0 表示不限制高度。
+// VideoTranscodeOptions 是网页版视频的编码参数。
+// 用「CRF + 码率上限」（capped CRF）：画面简单时按 CRF 保证画质，复杂时才顶到 maxrate，
+// 避免高动态画面把码率顶到几十 Mbps。
+type VideoTranscodeOptions struct {
+	CRF        int // 质量基准，越小越好
+	MaxHeight  int // 最大高度，<=0 表示不限制
+	MaxBitrate int // 码率上限（kbps），<=0 表示不限制
+	AudioKbps  int // 音频码率（kbps），<=0 用 128
+	Preset     string
+}
+
+// TranscodeVideoTo 按指定 CRF 与最大高度转码（码率不设上限，兼容旧调用）。
 func TranscodeVideoTo(ctx context.Context, srcPath, dstPath string, crf, maxHeight int) error {
+	return TranscodeVideoWith(ctx, srcPath, dstPath, VideoTranscodeOptions{CRF: crf, MaxHeight: maxHeight})
+}
+
+// TranscodeVideoWith 按完整参数转码成浏览器通用的 H.264 + AAC MP4。
+func TranscodeVideoWith(ctx context.Context, srcPath, dstPath string, opt VideoTranscodeOptions) error {
 	bin := ffmpegPath()
 	if bin == "" {
 		return ErrFFmpegUnavailable
@@ -169,16 +184,39 @@ func TranscodeVideoTo(ctx context.Context, srcPath, dstPath string, crf, maxHeig
 	if encoder == "" {
 		return ErrNoH264Encoder
 	}
-	cmd := exec.CommandContext(ctx, bin,
+	if opt.CRF <= 0 {
+		opt.CRF = 22
+	}
+	if opt.AudioKbps <= 0 {
+		opt.AudioKbps = 128
+	}
+	preset := opt.Preset
+	if preset == "" {
+		// fast 比 veryfast 压缩率高 10-20%，单机离线转码这点时间值得
+		preset = "fast"
+	}
+
+	args := []string{
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", srcPath,
-		"-c:v", encoder, "-preset", "veryfast", "-crf", fmt.Sprint(crf),
-		"-pix_fmt", "yuv420p",
+		"-c:v", encoder, "-preset", preset, "-crf", fmt.Sprint(opt.CRF),
+		"-profile:v", "high", "-pix_fmt", "yuv420p",
 		// 限制高度并保证宽高为偶数（部分浏览器对奇数尺寸解码失败）
-		"-vf", scaleFilter(maxHeight),
-		"-c:a", "aac", "-b:a", "192k",
+		"-vf", scaleFilter(opt.MaxHeight),
+	}
+	if opt.MaxBitrate > 0 {
+		// bufsize 取 1x maxrate：缓冲越大，短片段越容易冲出上限（实测 2x 会超出约 10-70%）
+		args = append(args,
+			"-maxrate", fmt.Sprintf("%dk", opt.MaxBitrate),
+			"-bufsize", fmt.Sprintf("%dk", opt.MaxBitrate),
+		)
+	}
+	args = append(args,
+		"-c:a", "aac", "-b:a", fmt.Sprintf("%dk", opt.AudioKbps),
 		"-movflags", "+faststart",
 		dstPath)
+
+	cmd := exec.CommandContext(ctx, bin, args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("ffmpeg 转码失败: %v: %s", err, strings.TrimSpace(string(out)))

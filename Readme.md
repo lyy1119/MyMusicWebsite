@@ -229,7 +229,7 @@ docker compose up -d --build
 | 音质推断 | FLAC/ALAC/APE/WAV 且位深 >16 或采样率 >48k → `hires`；无损 16bit/44.1k → `lossless`；有损 ≥192kbps → `hq`；其余 → `fluent` |
 | 封面 | 内嵌封面或单独上传的图片，中心裁切后自动生成 512×512（`cover_large`）与 64×64（`cover_small`）两份 PNG，按内容哈希去重入库 |
 | 音视频分离 | 上传 MV 且环境有 ffmpeg 时，抽出 AAC 192k（faststart）音轨，**单独建成一个歌曲条目**，与 MV 互不关联：可以分别归属、分别加入歌单 |
-| 后台转码 | **上传完成即入队转码**，由后台 worker 执行，播放端不等待、也不提示「正在转码」：视频生成两档清晰度（`video_web` 高清 / `video_web_low` 标清），无损/Hi-Res 音频生成 AAC 320k（`hq`）与 128k（`fluent`）两档；所有产物都作为同一实体下的关联（`media_relations`），播放页与小播放器可直接切换码率/清晰度。历史内容用 `POST /api/admin/maintenance/transcode` 批量补齐 |
+| 后台转码 | **上传完成即入队转码**，由后台 worker 执行，播放端不等待、也不提示「正在转码」：视频生成三档清晰度（capped-CRF，上限：1080p 2.2 Mbps / 720p 1.3 Mbps / 480p 0.7 Mbps；实测合成最坏画面下 1080p 2.08 Mbps、720p 1.24 Mbps、480p 0.57 Mbps）。播放默认 **720p**，可手动切高清/流畅，浏览器开启「省流量」或 2G/3G 网络时自动降档，无损/Hi-Res 音频生成 AAC 320k（`hq`）与 128k（`fluent`）两档；所有产物都作为同一实体下的关联（`media_relations`），播放页与小播放器可直接切换码率/清晰度。历史内容用 `POST /api/admin/maintenance/transcode` 批量补齐 |
 | 资源文件统一管理 | 音频、视频、封面、歌词全部是 `files` 表里的记录（`kind` 区分种类），按 SHA-256 去重；条目通过 `media_relations` 引用它们，因此同一份文件被多个条目复用只占一份空间 |
 | 回收站 | 删除条目后关联解除、文件引用计数归零，进入回收站；超过 `gc_retention_hours`（默认 24 小时）后由后台 GC 协程真正删除物理文件，期间被重新引用则自动取消回收 |
 | 歌词编码 | 歌词常是 GB2312/GBK：登记时会自动探测编码（UTF-8 / GB18030 / Big5 / UTF-16，带 BOM 也认），**读取时统一转成 UTF-8 输出**；单份歌词可手动指定编码，管理端设置里也有全局默认（`lyrics_encoding`） |

@@ -305,8 +305,8 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 			if full.Relations[i].Role == "video" {
 				videoID := full.Relations[i].File.ID
 				// 两档清晰度都补；worker 会跳过已存在的
-				s.enqueueTranscode(r.Context(), e.ID, videoID, "video_web", "video_web_low")
-				queued += 2
+				s.enqueueTranscode(r.Context(), e.ID, videoID, "video_web", "video_web_720", "video_web_low")
+				queued += 3
 				break
 			}
 		}

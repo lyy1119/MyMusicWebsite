@@ -106,6 +106,7 @@ export interface MediaEntrySummary {
   has_mv: boolean;
   /** 是否已经生成浏览器通用视频（video_web 关联）；false 时 MV 仍可能无法在浏览器里播放 */
   has_web_video: boolean;
+  has_web_video_720?: boolean;
   has_cover?: boolean;
   has_web_video_low?: boolean;
   /** 是否已经转出网页兜底音频（transcoded AAC）；false 时无损/Hi-Res 只能直接播原始文件 */

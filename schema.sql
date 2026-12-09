@@ -1,6 +1,9 @@
 -- =============================================================================
---  MyMusicWebsite · 数据库结构 (SQLite · schema v8)
+--  MyMusicWebsite · 数据库结构 (SQLite · schema v10)
 -- =============================================================================
+--  v10 变更（2026-12）
+--    · media_relations.role 增加 video_web_720（720p 网页版，码率上限 2.5 Mbps），
+--      配合 video_web（1080p，上限 4.5 Mbps）与 video_web_low（480p，上限 1.2 Mbps）形成清晰度阶梯
 --  v8 变更（2026-12）
 --    · lyrics.encoding：歌词文件编码（auto/utf-8/gb18030/big5/utf-16le/utf-16be），
 --      读取时转成 UTF-8 输出，解决 GB2312/GBK 歌词乱码
@@ -251,7 +254,7 @@ CREATE TABLE IF NOT EXISTS media_relations (
     id                      TEXT PRIMARY KEY,
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
-    role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_low', 'lyrics', 'cover_large', 'cover_small')),
+    role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_small')),
     quality                 TEXT CHECK (quality IN ('fluent', 'hq', 'lossless', 'hires')),
     is_primary              INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     source                  TEXT NOT NULL DEFAULT 'upload'
@@ -267,7 +270,7 @@ CREATE TABLE IF NOT EXISTS media_relations (
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality) WHERE role = 'audio';
 -- 视频/歌词/大封面/小封面各仅一条
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)
-    WHERE role IN ('video', 'video_web', 'video_web_low', 'lyrics', 'cover_large', 'cover_small');
+    WHERE role IN ('video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_small');
 -- 每个实体只有一个主音轨
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_primary ON media_relations(entry_id) WHERE is_primary = 1;
 CREATE INDEX IF NOT EXISTS ix_relations_file ON media_relations(file_id);
