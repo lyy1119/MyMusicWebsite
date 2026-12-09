@@ -2861,64 +2861,86 @@ img {
 /* ------------------------------ 播放页全屏 / 网页全屏 ------------------------------ */
 
 /*
- * 两种全屏共用一套布局：页面根节点加 .is-web-fullscreen 铺满视口，
- * body 加 .player-fullscreen 提升视频覆盖层层级并锁滚动。
- * 视频是 body 下的 fixed 覆盖层，所以层级必须高于全屏容器（90），用 !important 覆盖内联样式。
+ * 「网页全屏」：页面内铺满视口，视频填满、控件叠加在画面底部。
+ * 层级约定（视频是 body 下的 fixed 覆盖层，所以要显式排）：
+ *   舞台占位 1  <  视频覆盖层 95  <  控件层 96
+ * 因此全屏时页面容器不能自成层叠上下文（z-index: auto），否则控件会被视频盖住。
  */
 body.player-fullscreen {
   overflow: hidden;
+  background: #000;
 }
 
 body.player-fullscreen .global-video {
   z-index: 95 !important;
 }
 
+/* 全屏时藏掉应用外壳（顶栏/底部导航/小播放器），否则会压在画面上 */
+body.player-fullscreen .topbar,
+body.player-fullscreen .tabbar,
+body.player-fullscreen .mini-player {
+  display: none;
+}
+
 .page--immersive.is-web-fullscreen {
   position: fixed;
   inset: 0;
-  z-index: 90;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0;
+  z-index: auto;
   padding: 0;
-  background: #000;
+  background: transparent;
   overflow: hidden;
 }
 
 .is-web-fullscreen .player {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 10px;
+  position: static;
   max-width: none;
-  min-height: 0;
-  padding: 0 12px calc(12px + var(--safe-b));
+  padding: 0;
 }
 
-/* 舞台铺满剩余空间，视频本身 object-fit: contain，不会变形 */
 .is-web-fullscreen .player__stage {
-  flex: 1 1 auto;
+  position: fixed;
+  inset: 0;
   width: 100%;
+  height: 100%;
   max-width: none;
   max-height: none;
-  min-height: 0;
   aspect-ratio: auto;
   border-radius: 0;
   box-shadow: none;
+  background: #000;
+  z-index: 1;
 }
 
-.is-web-fullscreen .player__topbar {
-  position: absolute;
-  top: calc(8px + var(--safe-t));
-  left: 8px;
-  right: 8px;
-  z-index: 2;
-  opacity: 0.75;
+/* 控件浮在画面上，不挤占视频空间 */
+.is-web-fullscreen .player__timeline,
+.is-web-fullscreen .player__controls,
+.is-web-fullscreen .player__actions {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 96;
+  margin: 0;
+}
+
+.is-web-fullscreen .player__timeline {
+  bottom: 116px;
+  padding: 0 22px;
+}
+
+.is-web-fullscreen .player__controls {
+  bottom: 52px;
+}
+
+.is-web-fullscreen .player__actions {
+  bottom: 0;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 10px 16px calc(12px + var(--safe-b));
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
 }
 
 /* 全屏时隐藏与观影无关的区块 */
+.is-web-fullscreen .player__topbar,
 .is-web-fullscreen .player__info,
 .is-web-fullscreen .lyrics,
 .is-web-fullscreen .queue,
@@ -2926,13 +2948,23 @@ body.player-fullscreen .global-video {
   display: none;
 }
 
-.is-web-fullscreen .player__timeline,
-.is-web-fullscreen .player__controls,
-.is-web-fullscreen .player__actions {
-  flex: 0 0 auto;
+/* 黑底必须配浅色控件，否则浅色主题下看不清 */
+.is-web-fullscreen .player__time,
+.is-web-fullscreen .player__btn,
+.is-web-fullscreen .link-btn,
+.is-web-fullscreen .quality-chip {
+  color: #fff;
 }
 
-.is-web-fullscreen .player__actions {
-  flex-wrap: wrap;
-  row-gap: 6px;
+.is-web-fullscreen .quality-chip {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.is-web-fullscreen .quality-chip.is-active {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.is-web-fullscreen .player__btn--main {
+  background: rgba(255, 255, 255, 0.16);
 }

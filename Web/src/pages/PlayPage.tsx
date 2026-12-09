@@ -21,12 +21,16 @@ import {
   resume as resumePlayback,
   qualityOptions,
   cycleRepeatMode,
+  enterVideoFullscreen,
+  exitVideoFullscreen,
+  isVideoFullscreen,
   REPEAT_LABELS,
   seek,
   setContext as setPlayerContext,
   setQuality,
   setQueue as setPlayerQueue,
   subscribeTrackChange,
+  canUseVideoFullscreen,
   toggle as togglePlayback,
   usePlayer,
   useVideoSlot,
@@ -89,62 +93,51 @@ export function PlayPage() {
   // 部分浏览器会出现「首帧黑屏，直到再次布局/搬动才出画面」。
   const videoSlotRef = useVideoSlot(videoMode);
 
-  // 全屏 / 网页全屏
+  // 全屏（视频自身）/ 网页全屏（页面内铺满）
   const [webFullscreen, setWebFullscreen] = useState(false);
-  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  const [videoFullscreen, setVideoFullscreen] = useState(false);
 
-  // 两种全屏共用同一套布局：body 上加类，舞台铺满视口，视频覆盖层跟着提升层级
+  // 网页全屏：给 body 加类，锁滚动并提升视频覆盖层层级
   useEffect(() => {
-    const active = webFullscreen || nativeFullscreen;
-    document.body.classList.toggle('player-fullscreen', active);
+    document.body.classList.toggle('player-fullscreen', webFullscreen);
     return () => document.body.classList.remove('player-fullscreen');
-  }, [webFullscreen, nativeFullscreen]);
+  }, [webFullscreen]);
 
-  // 原生全屏状态跟随浏览器（用户按 F11 / Esc 也能同步）
+  // 视频自身全屏：跟随浏览器 fullscreenchange（用户按 Esc 也会同步）
   useEffect(() => {
-    const onChange = () => {
-      const isNative = document.fullscreenElement != null;
-      setNativeFullscreen(isNative);
-      if (!isNative) setWebFullscreen((prev) => prev && false);
-    };
+    const onChange = () => setVideoFullscreen(isVideoFullscreen());
     document.addEventListener('fullscreenchange', onChange);
+    onChange();
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
-  // 网页全屏下按 Esc 退出（原生全屏由浏览器自己处理）
+  // 网页全屏下按 Esc 退出
   useEffect(() => {
-    if (!webFullscreen || nativeFullscreen) return;
+    if (!webFullscreen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setWebFullscreen(false);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [webFullscreen, nativeFullscreen]);
+  }, [webFullscreen]);
 
-  const enterWebFullscreen = useCallback(() => {
-    // 先退出原生全屏，避免两套状态打架
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    setWebFullscreen(true);
-  }, []);
-
-  const exitWebFullscreen = useCallback(() => setWebFullscreen(false), []);
-
-  const toggleNativeFullscreen = useCallback(async () => {
+  const toggleVideoFullscreen = useCallback(async () => {
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-        setNativeFullscreen(false);
+      if (isVideoFullscreen()) {
+        await exitVideoFullscreen();
         return;
       }
-      // 对 documentElement 请求全屏：全局 <video> 是 body 的直接子节点，
-      // 若对舞台容器请求全屏，视频不在全屏子树里会直接看不见。
-      await document.documentElement.requestFullscreen();
-      setNativeFullscreen(true);
+      if (!canUseVideoFullscreen()) {
+        // iOS 等不支持对 <video> 全屏时，退化成网页全屏
+        setWebFullscreen(true);
+        return;
+      }
+      if (webFullscreen) setWebFullscreen(false);
+      await enterVideoFullscreen();
     } catch {
-      // 不支持或权限被拒：退化为网页全屏
       setWebFullscreen(true);
     }
-  }, []);
+  }, [webFullscreen]);
 
   /* ---------------------- 载入条目 / 队列 ---------------------- */
 
@@ -438,7 +431,7 @@ export function PlayPage() {
   return (
     <div
       className={`page page--immersive play${videoMode ? ' play--video' : ''}${
-        webFullscreen || nativeFullscreen ? ' is-web-fullscreen' : ''
+        webFullscreen ? ' is-web-fullscreen' : ''
       }`}
     >
       <div className="player">
@@ -575,7 +568,7 @@ export function PlayPage() {
                 type="button"
                 className="link-btn"
                 aria-label={webFullscreen ? '退出网页全屏' : '网页全屏'}
-                onClick={() => (webFullscreen ? exitWebFullscreen() : enterWebFullscreen())}
+                onClick={() => setWebFullscreen((prev) => !prev)}
               >
                 <Icon name={webFullscreen ? 'web-fullscreen-exit' : 'web-fullscreen'} size={15} />
                 {webFullscreen ? '退出网页全屏' : '网页全屏'}
@@ -583,11 +576,11 @@ export function PlayPage() {
               <button
                 type="button"
                 className="link-btn"
-                aria-label={nativeFullscreen ? '退出全屏' : '全屏'}
-                onClick={() => void toggleNativeFullscreen()}
+                aria-label={videoFullscreen ? '退出全屏' : '全屏'}
+                onClick={() => void toggleVideoFullscreen()}
               >
-                <Icon name={nativeFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={15} />
-                {nativeFullscreen ? '退出全屏' : '全屏'}
+                <Icon name={videoFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={15} />
+                {videoFullscreen ? '退出全屏' : '全屏'}
               </button>
             </>
           )}

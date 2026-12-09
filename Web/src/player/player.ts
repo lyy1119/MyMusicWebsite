@@ -190,13 +190,54 @@ function syncVideoBox(): void {
   videoEl.style.opacity = '1';
 }
 
+function isElementFullscreen(el: Element): boolean {
+  return typeof document !== 'undefined' && document.fullscreenElement === el;
+}
+
 function startVideoBoxLoop(): void {
   if (videoBoxRaf !== null) return;
   const step = () => {
-    syncVideoBox();
+    // 视频元素自身进入全屏时由浏览器接管布局，此时不要写死内联几何
+    if (!isElementFullscreen(videoEl)) syncVideoBox();
     videoBoxRaf = requestAnimationFrame(step);
   };
   videoBoxRaf = requestAnimationFrame(step);
+}
+
+/* ------------------------- 视频自身的全屏（原生） ------------------------- */
+
+export function isVideoFullscreen(): boolean {
+  return isElementFullscreen(videoEl);
+}
+
+export function canUseVideoFullscreen(): boolean {
+  return typeof videoEl.requestFullscreen === 'function';
+}
+
+/** 让 <video> 自身进入全屏：使用浏览器原生视频全屏，界面由浏览器提供。 */
+export async function enterVideoFullscreen(): Promise<void> {
+  if (!canUseVideoFullscreen()) throw new Error('当前浏览器不支持视频全屏');
+  // 全屏时只能看到视频本身，临时打开原生控件，否则无法暂停/拖动
+  videoEl.controls = true;
+  try {
+    await videoEl.requestFullscreen();
+  } catch (err) {
+    videoEl.controls = false;
+    throw err;
+  }
+}
+
+export async function exitVideoFullscreen(): Promise<void> {
+  if (isVideoFullscreen()) await document.exitFullscreen();
+}
+
+// 退出全屏（含用户按 Esc）后恢复我们的控制方式
+if (typeof document !== 'undefined') {
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement === videoEl) return;
+    videoEl.controls = false;
+    syncVideoBox();
+  });
 }
 
 function stopVideoBoxLoop(): void {
