@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.0.0
+  version: 2.1.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -11,6 +11,7 @@ info:
       · 登录方式仅「邮箱验证码」与「密码」两种；TOTP 相关接口标注【暂缓】，路径先预留
       · 个性化主题标注【暂缓】，当前只提供内置 light / dark 两套
       · 邮箱验证码、访问令牌、刷新令牌的状态存于 Redis，SQLite 只存长期业务数据
+      · 大文件（>32 MB）走 tus 1.0 断点续传（`/api/media/uploads`，服务端内嵌 tusd），小文件单次 multipart 上传
 
     通用约定：
       · 时间统一 Unix 秒（integer）；容量统一字节（integer，-1 表示无限制）
@@ -327,6 +328,64 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/GrantPage'}
 
+  # ---- 收听历史（听众用户的核心入口：最近播放、断点续播）----
+  /api/me/history:
+    get:
+      tags: [Profile]
+      summary: 我的收听历史
+      description: |
+        按最近收听倒序返回。每人每曲只保留一条（重复收听做 UPSERT），
+        因此这里既是「历史」也是「继续播放」的来源。
+      operationId: listMyHistory
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: status
+          in: query
+          description: in_progress 只看没听完的，用于续播列表
+          schema: {type: string, enum: [all, completed, in_progress], default: all}
+      responses:
+        '200':
+          description: 历史分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HistoryPage'}
+    post:
+      tags: [Profile]
+      summary: 上报播放进度
+      description: |
+        播放器按 10–30 秒节流上报一次，暂停/切歌/离开页面时补报一次。
+        幂等 UPSERT 到 (user, entry)；进度超过 90% 记为听完。
+      operationId: recordHistory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RecordHistoryRequest'}
+      responses:
+        '204': {description: 已记录}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Profile]
+      summary: 清空收听历史
+      operationId: clearHistory
+      responses:
+        '204': {description: 已清空}
+
+  /api/me/history/{entryId}:
+    parameters:
+      - name: entryId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    delete:
+      tags: [Profile]
+      summary: 删除单条收听记录
+      operationId: deleteHistoryItem
+      responses:
+        '204': {description: 已删除}
+        '404': {$ref: '#/components/responses/NotFound'}
+
   # ===========================================================================
   #  Users（管理员）
   # ===========================================================================
@@ -433,6 +492,7 @@ paths:
         按 SHA-256 去重：命中已有文件时直接复用并返回 `deduplicated=true`（秒传）。
         仅落盘与探测，不创建媒资条目；条目由 `/api/media/entries` 创建。
         受账号上传配额限制，超限返回 413 或 422。
+        单次请求上限 32 MB；更大的文件请走 `/api/media/uploads` 的 tus 分片上传。
       operationId: uploadMedia
       x-roles: [admin, user]
       requestBody:
@@ -462,6 +522,164 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
         '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  # ---- 大文件断点续传（tus 1.0，服务端内嵌 tusd；客户端可用任意 tus 客户端库）----
+  /api/media/uploads:
+    post:
+      tags: [Media]
+      summary: 创建断点续传上传会话（tus）
+      description: |
+        超过 32 MB 的文件走 tus 1.0 协议，服务端内嵌 tusd（MIT，无额外进程）。
+        流程：POST 创建会话 → HEAD 查已收偏移 → PATCH 逐片追加 → 完成后 GET `/result` 取 file_id。
+        收尾钩子里会流式计算 SHA-256、ffprobe 探测、命中已有文件则秒传复用，并结算上传配额。
+      operationId: createUploadSession
+      x-implementation: tusd
+      x-roles: [admin, user]
+      parameters:
+        - name: Tus-Resumable
+          in: header
+          required: true
+          schema: {type: string, const: 1.0.0}
+        - name: Upload-Length
+          in: header
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: Upload-Defer-Length
+          in: header
+          required: false
+          description: 值为 1 表示总长度稍后确定
+          schema: {type: string, enum: ['1']}
+        - name: Upload-Metadata
+          in: header
+          required: false
+          description: base64 编码的键值对，支持 filename、kind_hint
+          schema: {type: string}
+      responses:
+        '201':
+          description: 会话已创建
+          headers:
+            Location:
+              description: 后续 HEAD/PATCH/DELETE 的会话地址
+              schema: {type: string}
+            Tus-Resumable:
+              schema: {type: string}
+            Upload-Expires:
+              description: 会话过期时间（HTTP 日期）
+              schema: {type: string}
+            X-Upload-Max-Bytes:
+              schema: {type: integer, format: int64}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413':
+          description: 超过单文件上限或剩余配额
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+
+  /api/media/uploads/{uploadId}:
+    parameters:
+      - name: uploadId
+        in: path
+        required: true
+        schema: {type: string}
+    head:
+      tags: [Media]
+      summary: 查询上传偏移（断点续传）
+      operationId: headUploadSession
+      x-implementation: tusd
+      parameters:
+        - name: Tus-Resumable
+          in: header
+          required: true
+          schema: {type: string, const: 1.0.0}
+      responses:
+        '200':
+          description: 当前进度
+          headers:
+            Upload-Offset:
+              description: 已接收字节数，续传从这里开始
+              schema: {type: integer, format: int64}
+            Upload-Length:
+              schema: {type: integer, format: int64}
+            Tus-Resumable:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '410':
+          description: 会话已过期或已终止
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+    patch:
+      tags: [Media]
+      summary: 追加一个分片
+      description: |
+        请求体为原始字节，`Upload-Offset` 必须等于服务端当前偏移，否则返回 409。
+        建议分片 5–10 MB；中断后按 HEAD 返回的偏移重发即可继续。
+      operationId: patchUploadSession
+      x-implementation: tusd
+      parameters:
+        - name: Tus-Resumable
+          in: header
+          required: true
+          schema: {type: string, const: 1.0.0}
+        - name: Upload-Offset
+          in: header
+          required: true
+          schema: {type: integer, format: int64}
+        - name: Content-Type
+          in: header
+          required: true
+          schema: {type: string, const: application/offset+octet-stream}
+      requestBody:
+        required: true
+        content:
+          application/offset+octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '204':
+          description: 分片已接收
+          headers:
+            Upload-Offset:
+              schema: {type: integer, format: int64}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410':
+          description: 会话已过期或已终止
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+    delete:
+      tags: [Media]
+      summary: 终止上传并清理临时分片
+      operationId: deleteUploadSession
+      x-implementation: tusd
+      parameters:
+        - name: Tus-Resumable
+          in: header
+          required: true
+          schema: {type: string, const: 1.0.0}
+      responses:
+        '204': {description: 已终止}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/uploads/{uploadId}/result:
+    parameters:
+      - name: uploadId
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      tags: [Media]
+      summary: 查询上传收尾结果
+      description: 传输完成后服务端异步做哈希、探测、去重与入库；这里拿到最终 file_id 或错误原因。
+      operationId: getUploadResult
+      responses:
+        '200':
+          description: 处理状态
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UploadResult'}
+        '404': {$ref: '#/components/responses/NotFound'}
 
   /api/media/entries:
     get:
@@ -1324,6 +1542,19 @@ components:
         site_name: {type: string, example: MyMusicWebsite}
         registration_open: {type: boolean, example: false}
         max_upload_bytes: {type: integer, format: int64, description: -1 表示不限制}
+        upload:
+          type: object
+          description: 上传能力声明，前端据此决定用单次还是分片
+          properties:
+            single_shot_max_bytes: {type: integer, format: int64, example: 33554432}
+            chunked:
+              type: object
+              properties:
+                enabled: {type: boolean, example: true}
+                protocol: {type: string, const: tus}
+                version: {type: string, example: 1.0.0}
+                max_bytes: {type: integer, format: int64}
+                recommended_chunk_bytes: {type: integer, format: int64, example: 8388608}
         themes:
           type: object
           properties:
@@ -1336,6 +1567,7 @@ components:
             totp: {type: boolean}
             custom_themes: {type: boolean}
             video: {type: boolean}
+            listen_history: {type: boolean}
 
     RequestCodeRequest:
       type: object
@@ -1772,6 +2004,61 @@ components:
         total: {type: integer}
         page: {type: integer}
         page_size: {type: integer}
+
+    UploadResult:
+      type: object
+      required: [upload_id, state]
+      properties:
+        upload_id: {type: string}
+        state:
+          type: string
+          enum: [uploading, finalizing, completed, failed, expired]
+          description: completed 时 file 才有值
+        file: {$ref: '#/components/schemas/FileRef'}
+        deduplicated: {type: boolean, description: 内容与已有文件一致时为 true（秒传）}
+        received_bytes: {type: integer, format: int64}
+        error: {type: [string, 'null']}
+
+    HistoryItem:
+      type: object
+      required: [entry_id, last_played_at, position_ms]
+      properties:
+        entry_id: {type: string, format: uuid}
+        entry: {$ref: '#/components/schemas/MediaEntrySummary'}
+        last_played_at: {type: integer}
+        position_ms: {type: integer, format: int64, description: 续播起点}
+        duration_ms: {type: [integer, 'null'], description: 曲目总时长}
+        progress:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          description: 进度比例，用于前端画进度条
+        play_count: {type: integer}
+        completed: {type: boolean}
+        source: {type: string, enum: [playlist, share, global, direct]}
+
+    HistoryPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/HistoryItem'}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
+
+    RecordHistoryRequest:
+      type: object
+      required: [entry_id, position_ms]
+      properties:
+        entry_id: {type: string, format: uuid}
+        position_ms: {type: integer, format: int64, minimum: 0}
+        duration_ms:
+          type: integer
+          format: int64
+          description: 客户端已知总时长，用于计算完成度
+        source: {type: string, enum: [playlist, share, global, direct], default: direct}
+        playlist_id: {type: string, format: uuid}
 
     ThemeInput:
       type: object

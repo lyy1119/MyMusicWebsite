@@ -21,6 +21,7 @@
 * **听众 (Audience)**：
   * 通过邮箱号或者id登录，不可修改id。
   * 仅能以歌单形式听取他人分享的内容，不支持上传和独立建单。
+  * 保留收听历史（最近播放、断点续播位置、播放次数），这是听众找回内容的主要入口。
   * 支持自定义个人的 UI 样式。
 
 #### 1.2 认证与安全生命周期
@@ -93,6 +94,7 @@
 * **核心语言**：Go (Golang) - 负责高并发 API 响应、数据库读写、文件切片流传输 
 * **数据库**：SQLite (默认嵌入式使用，通过 ORM 或接口层保留向 MySQL/PostgreSQL 迁移的拓展性) 
 * **媒体处理引擎**：FFmpeg (通过 `os/exec` 在 Go 后端异步调度调用) 
+* **上传通道**：小文件走单次 multipart；大文件（> 32 MB）走 tus 1.0 断点续传，Go 侧内嵌 tusd 处理（MIT，不额外部署进程） 
 * **认证机制**：基于 JWT/Session 的会话管理（会话 Token 与邮箱验证码存放于 Redis）、SMTP 邮件发送服务；TOTP 算法库暂缓引入 
 
 #### 2.3 运维与基础设施 (DevOps & Infra)
@@ -136,4 +138,16 @@
 
 #### 3.3 与数据库结构的一致性
 
-* `schema.sql`（schema v2）已同步调整：移除 `email_codes`、`sessions` 两张表；`themes`、`totp_recovery_codes` 以及 `users` 的 TOTP 字段均标注为「暂缓 / 预留」占位。
+* `schema.sql`（schema v3）已同步调整：移除 `email_codes`、`sessions` 两张表；`themes`、`totp_recovery_codes` 以及 `users` 的 TOTP 字段均标注为「暂缓 / 预留」占位；新增 `listen_history` 承载收听历史。
+
+#### 3.4 大文件上传
+
+* 超过 32 MB 的音视频一律走分片上传，采用 tus 1.0 协议（接口 `/api/media/uploads`），Go 侧内嵌 tusd handler，不额外部署进程、不引入对象存储。
+* 分片建议 5–10 MB；客户端断线后按 `HEAD` 返回的 `Upload-Offset` 续传，不会重头再传。
+* 上传会话与偏移状态存 Redis（`upload:{id}`），24 小时内未完成的会话自动过期并清理临时分片。
+* 收尾阶段流式计算 SHA-256 并 ffprobe 探测：命中 `files.sha256` 即秒传复用、不计入配额；否则落库并结算配额。
+
+#### 3.5 游客与历史记录
+
+* 游客（未登录访客）访问分享**暂不实现**，与 1.4 节一致：`shares.allow_guest` 字段仅作为后续拓展的占位，当前所有分享内容都要求登录后访问。
+* 收听历史面向全部角色开放，听众（Audience）借此找回他人分享的内容；历史按「每人每曲一条」UPSERT 存储，不做逐次播放的流水记录。

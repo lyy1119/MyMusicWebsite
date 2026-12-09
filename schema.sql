@@ -1,6 +1,9 @@
 -- =============================================================================
---  MyMusicWebsite · 数据库结构 (SQLite · schema v2)
+--  MyMusicWebsite · 数据库结构 (SQLite · schema v3)
 -- =============================================================================
+--  v3 变更（2026-12）
+--    · 新增 listen_history：收听历史、断点续播位置与播放次数（每人每曲一条，UPSERT）
+--    · 大文件分片上传走 tus 协议（内嵌 tusd），上传会话与偏移状态存 Redis，故不新增表
 --  v2 变更（2026-12）
 --    · 邮箱验证码与会话 token 改由 Redis 承载，从 SQLite 移除 email_codes / sessions 两张表
 --    · TOTP 与个性化主题本阶段暂缓，相关表与字段仅作占位保留（详见 Readme 第三节）
@@ -371,7 +374,32 @@ CREATE TABLE share_grants (
 CREATE INDEX ix_grants_grantee ON share_grants(grantee_id);
 
 -- =============================================================================
---  10. 审计日志（管理动作留痕：建删用户、改配额、改备注、删内容等）
+--  10. 收听历史（Readme 1.1 听众：支持收听历史与断点续播）
+--     · 每人每曲一条，重复收听做 UPSERT，避免历史表无限膨胀
+--     · position_ms 供「继续播放」，total_played_ms 与 play_count 供统计
+--     · completed 标记是否听完（>= 90% 由应用层判定）
+-- =============================================================================
+CREATE TABLE listen_history (
+    id              TEXT PRIMARY KEY,
+    user_id         TEXT NOT NULL REFERENCES users(id)         ON DELETE CASCADE,
+    entry_id        TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
+    last_played_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+    position_ms     INTEGER NOT NULL DEFAULT 0 CHECK (position_ms >= 0),
+    total_played_ms INTEGER NOT NULL DEFAULT 0 CHECK (total_played_ms >= 0),
+    play_count      INTEGER NOT NULL DEFAULT 1 CHECK (play_count >= 0),
+    completed       INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
+    last_source     TEXT NOT NULL DEFAULT 'direct'
+                    CHECK (last_source IN ('playlist', 'share', 'global', 'direct')),
+    playlist_id     TEXT REFERENCES playlists(id) ON DELETE SET NULL,
+    UNIQUE (user_id, entry_id)
+);
+
+CREATE INDEX ix_history_user_recent ON listen_history(user_id, last_played_at);
+CREATE INDEX ix_history_resume      ON listen_history(user_id, completed, last_played_at);
+CREATE INDEX ix_history_entry       ON listen_history(entry_id);
+
+-- =============================================================================
+--  11. 审计日志（管理动作留痕：建删用户、改配额、改备注、删内容等）
 -- =============================================================================
 CREATE TABLE audit_logs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
