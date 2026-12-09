@@ -1057,25 +1057,23 @@ img {
  * 被播放页 / MiniPlayer 认领（.is-visible + 搬进容器）后才显示。
  */
 .global-video {
-  /* 不认领槽位时：仍然渲染（只是看不见），这样加载时就会解码，
-     避免「display:none 下加载 -> 搬到可见容器后首帧黑屏」 */
+  /*
+   * 全局 <video> 常驻 body，用 fixed 覆盖层跟随占位框（.player__stage / .mini-player__video-slot）：
+   * 不搬动 DOM 节点，因此不会出现「重挂载后首帧黑屏」。
+   * 位置与尺寸由 player.ts 每帧写入内联样式。
+   */
   position: fixed;
   top: 0;
   left: 0;
   width: 1px;
   height: 1px;
   opacity: 0;
+  /* 视频无控件，点击一律穿透给下面的容器（小窗的「回播放页」链接才能点） */
   pointer-events: none;
   object-fit: contain;
   background: #000;
-}
-
-.global-video.is-visible {
-  position: static;
-  width: 100%;
-  height: 100%;
-  opacity: 1;
-  pointer-events: auto;
+  z-index: 31;
+  transition: opacity 0.12s ease;
 }
 
 .player__notice {

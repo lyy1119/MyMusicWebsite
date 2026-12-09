@@ -139,19 +139,6 @@ if (typeof document !== 'undefined' && document.body) {
   document.body.appendChild(videoEl);
 }
 
-// 首帧保险：数据到位时若已经挂在舞台上，轻推一次让浏览器取帧
-videoEl.addEventListener('loadeddata', () => {
-  if (!videoSlotHost) return;
-  requestAnimationFrame(() => {
-    try {
-      videoEl.currentTime = videoEl.currentTime;
-    } catch {
-      // 忽略
-    }
-    applyVideoAspect();
-  });
-});
-
 function activeEl(): HTMLMediaElement {
   return snapshot.mode === 'video' ? videoEl : audioEl;
 }
@@ -171,28 +158,79 @@ function teardown(el: HTMLMediaElement): void {
 
 let videoSlotHost: HTMLElement | null = null;
 let videoSlotOwner: object | null = null;
+let videoBoxRaf: number | null = null;
 
-/** 把全局 <video> 搬进指定容器（播放页大画面 / MiniPlayer 小窗）。 */
+/**
+ * 把全局 <video> 定位到占位容器上。
+ *
+ * 这里刻意不搬动 DOM 节点：把正在播放的 <video> 从一个容器 appendChild 到另一个容器时，
+ * 部分浏览器不会重绘首帧（表现为标题页黑屏，直到元素再次被搬动），而且会受祖先元素
+ * transform / 布局未稳定的影响。改成「节点常驻 body、用 position: fixed 覆盖占位框」，
+ * 只改几何不改树结构，稳定得多。
+ */
+function syncVideoBox(): void {
+  const host = videoSlotHost;
+  if (!host || !host.isConnected) {
+    videoEl.style.opacity = '0';
+    return;
+  }
+  const rect = host.getBoundingClientRect();
+  const viewportH = window.innerHeight || document.documentElement.clientHeight || 0;
+  const visible = rect.width > 1 && rect.height > 1 && rect.bottom > 0 && rect.top < viewportH;
+  if (!visible) {
+    videoEl.style.opacity = '0';
+    return;
+  }
+  const radius = window.getComputedStyle(host).borderRadius;
+  videoEl.style.left = `${Math.round(rect.left)}px`;
+  videoEl.style.top = `${Math.round(rect.top)}px`;
+  videoEl.style.width = `${Math.round(rect.width)}px`;
+  videoEl.style.height = `${Math.round(rect.height)}px`;
+  if (radius) videoEl.style.borderRadius = radius;
+  videoEl.style.opacity = '1';
+}
+
+function startVideoBoxLoop(): void {
+  if (videoBoxRaf !== null) return;
+  const step = () => {
+    syncVideoBox();
+    videoBoxRaf = requestAnimationFrame(step);
+  };
+  videoBoxRaf = requestAnimationFrame(step);
+}
+
+function stopVideoBoxLoop(): void {
+  if (videoBoxRaf === null) return;
+  cancelAnimationFrame(videoBoxRaf);
+  videoBoxRaf = null;
+}
+
+/** 认领：视频覆盖到指定占位容器（播放页大画面 / MiniPlayer 小窗）。 */
 export function claimVideoSlot(owner: object, host: HTMLElement): void {
   videoSlotOwner = owner;
   videoSlotHost = host;
-  syncVideoSlot();
+  videoEl.classList.add('is-visible');
+  // 小窗要盖在 mini-player 之上；播放页大画面则压在顶栏/底栏之下，避免滚动时盖住导航
+  videoEl.style.zIndex = host.closest('.mini-player') ? '31' : '15';
+  syncVideoBox();
+  startVideoBoxLoop();
   applyVideoAspect();
-  // 少数浏览器在移动 DOM 节点时会中断解码：正在播就续上
   if (snapshot.mode === 'video' && snapshot.playing && videoEl.paused) {
     void videoEl.play().catch(() => undefined);
   }
 }
 
-/** 容器卸载时调用；只有当前认领者才真正释放，避免互相踩。 */
+/** 占位容器卸载时调用；只有当前认领者才真正释放，避免互相踩。 */
 export function releaseVideoSlot(owner: object): void {
   if (videoSlotOwner !== owner) return;
   videoSlotOwner = null;
   videoSlotHost = null;
-  syncVideoSlot();
+  stopVideoBoxLoop();
+  videoEl.classList.remove('is-visible');
+  syncVideoBox();
+  applyVideoAspect();
 }
 
-/** 按视频真实比例调整大画面容器（竖屏 MV 也不会被强行压成 16:9）。 */
 function applyVideoAspect(): void {
   if (!videoSlotHost) return;
   const width = videoEl.videoWidth;
@@ -202,33 +240,41 @@ function applyVideoAspect(): void {
   }
 }
 
-function syncVideoSlot(): void {
-  if (videoSlotHost) {
-    const moved = videoEl.parentElement !== videoSlotHost;
-    if (moved) videoSlotHost.appendChild(videoEl);
-    videoEl.classList.add('is-visible');
-    if (moved) {
-      // 移动 DOM 节点后部分浏览器不重绘首帧（表现为黑屏，直到再次搬动/布局）：
-      // 用双 rAF 在布局稳定后轻推一次，触发解码帧刷新。
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          if (videoEl.parentElement !== videoSlotHost) return;
-          applyVideoAspect();
-          if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
-            try {
-              // 同位置 seek 不会改变播放进度，但能让浏览器重新取一帧
-              videoEl.currentTime = videoEl.currentTime;
-            } catch {
-              // 忽略
-            }
-          }
-        });
-      });
-    }
-    return;
-  }
-  if (videoEl.parentElement !== document.body) document.body.appendChild(videoEl);
-  videoEl.classList.remove('is-visible');
+/**
+ * 排查用：在控制台执行 __playerDebug() 能看到视频元素与占位框的真实状态。
+ * 常见问题（黑屏）可以据此判断是「没解码」还是「位置/尺寸不对」。
+ */
+if (typeof window !== 'undefined') {
+  (window as unknown as Record<string, unknown>).__playerDebug = () => {
+    const host = videoSlotHost;
+    const rect = host?.getBoundingClientRect();
+    return {
+      mode: snapshot.mode,
+      playing: snapshot.playing,
+      readyState: videoEl.readyState,
+      networkState: videoEl.networkState,
+      paused: videoEl.paused,
+      currentTime: videoEl.currentTime,
+      duration: videoEl.duration,
+      videoWidth: videoEl.videoWidth,
+      videoHeight: videoEl.videoHeight,
+      errorCode: videoEl.error?.code ?? null,
+      src: videoEl.currentSrc || videoEl.getAttribute('src'),
+      hostClass: host?.className ?? null,
+      hostConnected: host?.isConnected ?? null,
+      hostRect: rect
+        ? { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) }
+        : null,
+      videoStyle: {
+        opacity: videoEl.style.opacity,
+        left: videoEl.style.left,
+        top: videoEl.style.top,
+        width: videoEl.style.width,
+        height: videoEl.style.height,
+        zIndex: videoEl.style.zIndex,
+      },
+    };
+  };
 }
 
 /* ------------------------------ 状态 ------------------------------ */
