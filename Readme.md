@@ -216,3 +216,20 @@ docker compose up -d --build
 * 首次启动仍会随机生成管理员，凭证写入容器内 `/data/admin_credentials.txt`，可用
   `docker compose exec app cat /data/admin_credentials.txt` 查看。
 * 不用 Docker 也可以 `make build` 得到静态单文件（约 15 MB），直接跑在 Alpine + ffmpeg 上。
+
+#### 4.6 元数据识别与建条目
+
+上传只是把文件落成了「物理介质」，还需要创建**条目**（`media_entries`）才算入库为歌曲/MV：
+
+| 能力 | 说明 |
+| --- | --- |
+| 自动识别 | 读取内嵌标签（ID3v1/v2、MP4/M4A、FLAC、Vorbis）拿标题/艺术家/专辑/年份/曲目号/流派；没有标签时用「艺术家 - 标题」形式的文件名兜底 |
+| 技术元数据 | ffprobe 提供时长、码率、编码、采样率、位深、声道与分辨率（未安装则跳过，不影响建条目） |
+| 音质推断 | FLAC/ALAC/APE/WAV 且位深 >16 或采样率 >48k → `hires`；无损 16bit/44.1k → `lossless`；有损 ≥192kbps → `hq`；其余 → `fluent` |
+| 封面 | 内嵌封面或单独上传的图片，中心裁切后自动生成 512×512（`cover_large`）与 64×64（`cover_small`）两份 PNG，按内容哈希去重入库 |
+| 音视频分离 | 上传 MV 且环境有 ffmpeg 时，自动抽出 AAC 192k 音轨，与视频一起挂在同一条目下（`source=extracted`） |
+| 歌词 | 建条目时可同时关联一个歌词文件 |
+
+接口：`POST /api/media/entries/preview` 只识别不落库（前端用来预填表单），`POST /api/media/entries` 创建条目。管理台「媒资库」页提供手动建条目与编辑，上传完成后也可直接对刚上传的文件建条目。
+
+依赖说明：标签解析用 `github.com/dhowden/tag`，缩放用 `golang.org/x/image/draw`（CatmullRom）；ffmpeg/ffprobe 可用 `FFMPEG_PATH` / `FFPROBE_PATH` 指定路径，Docker 镜像里已内置。

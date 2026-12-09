@@ -375,6 +375,25 @@ body {
   word-break: break-all;
 }
 
+/* ---------- 媒资库 ---------- */
+.cover-thumb {
+  display: block;
+  flex: none;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #f0f2f5;
+}
+
+.cover-thumb-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #e5e7eb;
+  background: #fafafa;
+  color: rgba(0, 0, 0, 0.25);
+  font-size: 22px;
+}
+
 /* ---------- 404 ---------- */
 .not-found {
   min-height: 100vh;

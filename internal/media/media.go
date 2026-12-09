@@ -81,8 +81,13 @@ func KindFor(name, mimeType string) string {
 
 // DetectMIME 优先用扩展名，其次给出通用二进制类型。
 func DetectMIME(name string) string {
-	if ext := filepath.Ext(name); ext != "" {
-		if t := mime.TypeByExtension(strings.ToLower(ext)); t != "" {
+	ext := strings.ToLower(filepath.Ext(name))
+	// .lrc 不在标准 mime 表里，歌词统一按纯文本处理，便于前端直接展示
+	if ext == ".lrc" || ext == ".txt" {
+		return "text/plain; charset=utf-8"
+	}
+	if ext != "" {
+		if t := mime.TypeByExtension(ext); t != "" {
 			return t
 		}
 	}
@@ -92,7 +97,7 @@ func DetectMIME(name string) string {
 // ContentPath 返回相对 MEDIA_ROOT 的分层路径：ab/cd/<sha><ext>。
 func ContentPath(sha, ext string) string {
 	if len(sha) < 4 {
-		return filepath.Join(sha+ext)
+		return filepath.Join(sha + ext)
 	}
 	return filepath.Join(sha[0:2], sha[2:4], sha+ext)
 }
@@ -102,14 +107,44 @@ var (
 	probePath string
 )
 
+// ffprobePath 依次尝试 FFPROBE_PATH 环境变量与 PATH 中的 ffprobe。
 func ffprobePath() string {
 	probeOnce.Do(func() {
+		if p := strings.TrimSpace(os.Getenv("FFPROBE_PATH")); p != "" {
+			probePath = p
+			return
+		}
 		if p, err := exec.LookPath("ffprobe"); err == nil {
 			probePath = p
 		}
 	})
 	return probePath
 }
+
+var (
+	ffmpegOnce sync.Once
+	ffmpegBin  string
+)
+
+// ffmpegPath 依次尝试 FFMPEG_PATH 环境变量与 PATH 中的 ffmpeg。
+func ffmpegPath() string {
+	ffmpegOnce.Do(func() {
+		if p := strings.TrimSpace(os.Getenv("FFMPEG_PATH")); p != "" {
+			ffmpegBin = p
+			return
+		}
+		if p, err := exec.LookPath("ffmpeg"); err == nil {
+			ffmpegBin = p
+		}
+	})
+	return ffmpegBin
+}
+
+// FFmpegAvailable 表示当前环境能否做转码/抽音轨。
+func FFmpegAvailable() bool { return ffmpegPath() != "" }
+
+// ProbeAvailable 表示当前环境能否做媒体探测。
+func ProbeAvailable() bool { return ffprobePath() != "" }
 
 // ProbeFile 调用 ffprobe 读取媒体信息；未安装时返回 ErrProbeUnavailable。
 func ProbeFile(ctx context.Context, path string) (Probe, error) {
@@ -136,13 +171,17 @@ func ProbeFile(ctx context.Context, path string) (Probe, error) {
 			BitRate  string `json:"bit_rate"`
 		} `json:"format"`
 		Streams []struct {
-			CodecName     string `json:"codec_name"`
-			SampleRate    string `json:"sample_rate"`
-			Channels      int    `json:"channels"`
-			BitRate       string `json:"bit_rate"`
-			BitsPerRawSmp int    `json:"bits_per_raw_sample"`
-			Width         int    `json:"width"`
-			Height        int    `json:"height"`
+			CodecType     string  `json:"codec_type"`
+			CodecName     string  `json:"codec_name"`
+			SampleRate    flexInt `json:"sample_rate"`
+			Channels      flexInt `json:"channels"`
+			BitRate       string  `json:"bit_rate"`
+			BitsPerRawSmp flexInt `json:"bits_per_raw_sample"`
+			Width         flexInt `json:"width"`
+			Height        flexInt `json:"height"`
+			Disposition   struct {
+				AttachedPic flexInt `json:"attached_pic"`
+			} `json:"disposition"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
@@ -158,36 +197,69 @@ func ProbeFile(ctx context.Context, path string) (Probe, error) {
 		kbps := br / 1000
 		p.BitrateKbps = &kbps
 	}
+
+	// 只从音频流取音频参数，从视频流取分辨率：
+	// 音频文件里内嵌的封面图也是一条 video 流，不能把它的宽高当成文件属性。
 	for _, st := range raw.Streams {
-		if st.CodecName != "" && p.Codec == nil {
-			c := st.CodecName
-			p.Codec = &c
-		}
-		if st.SampleRate != "" && p.SampleRate == nil {
-			if sr, err := strconv.ParseInt(st.SampleRate, 10, 64); err == nil && sr > 0 {
-				p.SampleRate = &sr
+		switch st.CodecType {
+		case "audio":
+			if p.Codec == nil && st.CodecName != "" {
+				c := st.CodecName
+				p.Codec = &c
 			}
-		}
-		if st.Channels > 0 && p.Channels == nil {
-			ch := int64(st.Channels)
-			p.Channels = &ch
-		}
-		if st.BitsPerRawSmp > 0 && p.BitsPerSample == nil {
-			b := int64(st.BitsPerRawSmp)
-			p.BitsPerSample = &b
-		}
-		if st.Width > 0 && p.Width == nil {
-			w := int64(st.Width)
-			h := int64(st.Height)
-			p.Width = &w
-			p.Height = &h
-		}
-		if p.BitrateKbps == nil && st.BitRate != "" {
-			if br, err := strconv.ParseInt(st.BitRate, 10, 64); err == nil && br > 0 {
-				kbps := br / 1000
-				p.BitrateKbps = &kbps
+			if p.SampleRate == nil && st.SampleRate > 0 {
+				v := int64(st.SampleRate)
+				p.SampleRate = &v
+			}
+			if p.Channels == nil && st.Channels > 0 {
+				v := int64(st.Channels)
+				p.Channels = &v
+			}
+			if p.BitsPerSample == nil && st.BitsPerRawSmp > 0 {
+				v := int64(st.BitsPerRawSmp)
+				p.BitsPerSample = &v
+			}
+			if p.BitrateKbps == nil && st.BitRate != "" {
+				if br, err := strconv.ParseInt(st.BitRate, 10, 64); err == nil && br > 0 {
+					kbps := br / 1000
+					p.BitrateKbps = &kbps
+				}
+			}
+		case "video":
+			// 音频文件里内嵌的封面图也是 video 流（attached_pic=1），不是真正的画面
+			if st.Disposition.AttachedPic == 1 {
+				continue
+			}
+			if st.Width > 0 && p.Width == nil {
+				w := int64(st.Width)
+				h := int64(st.Height)
+				p.Width = &w
+				p.Height = &h
+			}
+			if p.Codec == nil && st.CodecName != "" {
+				c := st.CodecName
+				p.Codec = &c
 			}
 		}
 	}
 	return p, nil
+}
+
+// flexInt 兼容 ffprobe 里「同样是整数却可能是字符串」的字段
+// （例如 bits_per_raw_sample 会是 "8"），避免整次探测因类型不符被丢弃。
+type flexInt int64
+
+func (f *flexInt) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(strings.TrimSpace(string(b)), `"`)
+	if s == "" || s == "null" {
+		return nil
+	}
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+		*f = flexInt(n)
+		return nil
+	}
+	if v, err := strconv.ParseFloat(s, 64); err == nil {
+		*f = flexInt(int64(v))
+	}
+	return nil
 }

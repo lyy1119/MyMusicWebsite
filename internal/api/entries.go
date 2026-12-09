@@ -1,0 +1,709 @@
+package api
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/lyy1119/MyMusicWebsite/internal/media"
+	"github.com/lyy1119/MyMusicWebsite/internal/store"
+)
+
+// maxEntryFileBytes 生成文件的兜底大小上限（封面、抽出的音轨）。
+const maxEntryFileBytes = 2 << 30
+
+type detectedMeta struct {
+	Kind        string  `json:"kind"`
+	Title       *string `json:"title"`
+	Artist      *string `json:"artist"`
+	Album       *string `json:"album"`
+	ReleaseYear *int64  `json:"release_year"`
+	TrackNo     *int64  `json:"track_no"`
+	Genre       *string `json:"genre"`
+	Quality     string  `json:"quality"`
+	DurationMS  *int64  `json:"duration_ms"`
+	BitrateKbps *int64  `json:"bitrate_kbps"`
+	Codec       *string `json:"codec"`
+	HasCover    bool    `json:"has_cover"`
+	Source      string  `json:"source"`
+}
+
+// detectFile 汇总一次文件识别所需的全部信息：内嵌标签、文件名兜底、音质推断。
+func (s *Server) detectFile(file store.File) detectedMeta {
+	meta := detectedMeta{
+		Kind:        media.KindFromProbe(file.Kind),
+		DurationMS:  file.DurationMS,
+		BitrateKbps: file.BitrateKbps,
+		Codec:       file.Codec,
+		Source:      "none",
+	}
+
+	abs, err := s.absMediaPath(file.StoragePath)
+	if err == nil {
+		if tags, ok := media.ReadTags(abs); ok {
+			meta.Title = strOrNil(tags.Title)
+			meta.Artist = strOrNil(tags.Artist)
+			meta.Album = strOrNil(tags.Album)
+			meta.Genre = strOrNil(tags.Genre)
+			if tags.Year > 0 {
+				y := int64(tags.Year)
+				meta.ReleaseYear = &y
+			}
+			if tags.Track > 0 {
+				n := int64(tags.Track)
+				meta.TrackNo = &n
+			}
+			meta.HasCover = len(tags.Picture) > 0
+			if ok {
+				meta.Source = "tag"
+			}
+		}
+	}
+	if meta.Title == nil {
+		name := ""
+		if file.OriginalName != nil {
+			name = *file.OriginalName
+		}
+		if title, artist := media.GuessFromFilename(name); title != "" {
+			meta.Title = &title
+			if artist != "" && meta.Artist == nil {
+				meta.Artist = &artist
+			}
+			if meta.Source == "none" {
+				meta.Source = "filename"
+			}
+		}
+	}
+	meta.Quality = inferQualityOf(file)
+	return meta
+}
+
+func inferQualityOf(f store.File) string {
+	var bitrate, bits, sampleRate int64
+	if f.BitrateKbps != nil {
+		bitrate = *f.BitrateKbps
+	}
+	if f.BitsPerSample != nil {
+		bits = *f.BitsPerSample
+	}
+	if f.SampleRate != nil {
+		sampleRate = *f.SampleRate
+	}
+	codec := ""
+	if f.Codec != nil {
+		codec = *f.Codec
+	}
+	return media.InferQuality(codec, bitrate, bits, sampleRate)
+}
+
+// handlePreviewEntry 只做识别、不落库，供前端预填表单。
+func (s *Server) handlePreviewEntry(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		FileID string `json:"file_id"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+		return
+	}
+	file, ok := s.ownedFile(w, r, body.FileID)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"file":     file,
+		"detected": s.detectFile(file),
+	})
+}
+
+type createEntryRequest struct {
+	FileID       string `json:"file_id"`
+	Kind         string `json:"kind"`
+	Title        string `json:"title"`
+	Artist       string `json:"artist"`
+	Album        string `json:"album"`
+	Genre        string `json:"genre"`
+	Description  string `json:"description"`
+	TrackNo      *int64 `json:"track_no"`
+	ReleaseYear  *int64 `json:"release_year"`
+	Visibility   string `json:"visibility"`
+	Quality      string `json:"quality"`
+	CoverFileID  string `json:"cover_file_id"`
+	LyricsFileID string `json:"lyrics_file_id"`
+	ExtractAudio *bool  `json:"extract_audio"`
+}
+
+// handleCreateEntry 创建媒资条目：自动识别元数据 + 挂主音轨/MV + 封面 + 歌词。
+func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	var body createEntryRequest
+	if err := decodeJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+		return
+	}
+
+	file, ok := s.ownedFile(w, r, body.FileID)
+	if !ok {
+		return
+	}
+	detected := s.detectFile(file)
+
+	kind := firstNonEmpty(body.Kind, detected.Kind)
+	if kind != "song" && kind != "mv" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "kind 只能是 song 或 mv")
+		return
+	}
+	title := strings.TrimSpace(firstNonEmpty(body.Title, derefStr(detected.Title)))
+	if title == "" {
+		title = "未命名条目"
+	}
+	visibility := firstNonEmpty(body.Visibility, "private")
+	if visibility != "private" && visibility != "shared" && visibility != "global" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "visibility 取值不合法")
+		return
+	}
+	quality := firstNonEmpty(body.Quality, detected.Quality)
+	if !validQuality(quality) {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "quality 取值不合法")
+		return
+	}
+
+	rels := []store.NewRelation{{FileID: file.ID, Role: "audio", IsPrimary: true, Source: "upload"}}
+	if kind == "mv" || file.Kind == "video" {
+		// MV 本身作为 video 关联；音频由下面 ffmpeg 抽出后追加
+		rels[0] = store.NewRelation{FileID: file.ID, Role: "video", IsPrimary: true, Source: "upload"}
+	}
+
+	entry := store.Entry{
+		ID: uuid.NewString(), Kind: kind, Title: title,
+		Artist:      pickPtr(body.Artist, detected.Artist),
+		Album:       pickPtr(body.Album, detected.Album),
+		Genre:       pickPtr(body.Genre, detected.Genre),
+		Description: strOrNil(body.Description),
+		TrackNo:     pickInt(body.TrackNo, detected.TrackNo),
+		ReleaseYear: pickInt(body.ReleaseYear, detected.ReleaseYear),
+		OwnerID:     user.ID, Visibility: visibility, Status: "ready",
+	}
+
+	// 主音轨：音频文件直接挂 audio + 推断音质
+	if rels[0].Role == "audio" {
+		rels[0].Quality = quality
+	}
+
+	// 视频：抽音轨（需要 ffmpeg）
+	if rels[0].Role == "video" && (body.ExtractAudio == nil || *body.ExtractAudio) {
+		if media.FFmpegAvailable() {
+			if audioFile, err := s.extractAudioFromVideo(r, file, user.ID); err == nil {
+				rels = append(rels, store.NewRelation{
+					FileID: audioFile.ID, Role: "audio", Quality: "hq", Source: "extracted",
+				})
+			} else {
+				s.log.Warn("视频抽音轨失败，仅入库 MV", "file", file.ID, "err", err)
+			}
+		} else {
+			s.log.Warn("未安装 ffmpeg，跳过视频抽音轨", "file", file.ID)
+		}
+	}
+
+	// 封面：优先显式上传的图片，其次内嵌封面
+	coverImages, err := s.resolveCover(r, user.ID, body.CoverFileID, file, detected.HasCover)
+	if err != nil {
+		s.log.Warn("封面处理失败，跳过封面", "entry_title", title, "err", err)
+	}
+	rels = append(rels, coverImages...)
+
+	// 歌词
+	if body.LyricsFileID != "" {
+		lyrics, ok := s.ownedFile(w, r, body.LyricsFileID)
+		if !ok {
+			return
+		}
+		rels = append(rels, store.NewRelation{FileID: lyrics.ID, Role: "lyrics", Source: "upload"})
+	}
+
+	created, err := s.store.CreateEntry(r.Context(), entry, rels)
+	if errors.Is(err, store.ErrConflict) {
+		writeProblem(w, http.StatusConflict, "条目冲突", "同一音质已存在关联，请先删除旧条目")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "创建失败", err.Error())
+		return
+	}
+	s.store.InsertAudit(r.Context(), user.ID, "media.create", "media_entry", created.ID,
+		map[string]any{"title": created.Title, "kind": created.Kind, "source": detected.Source},
+		clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusCreated, s.entryView(created))
+}
+
+// resolveCover 生成两种尺寸的封面文件并返回关联。
+func (s *Server) resolveCover(r *http.Request, ownerID, coverFileID string, audio store.File, hasEmbedded bool) ([]store.NewRelation, error) {
+	var raw []byte
+
+	if coverFileID != "" {
+		img, err := s.store.GetFile(r.Context(), coverFileID)
+		if err != nil {
+			return nil, fmt.Errorf("封面文件不存在: %w", err)
+		}
+		data, err := os.ReadFile(filepath.Join(s.cfg.MediaRoot, img.StoragePath))
+		if err != nil {
+			return nil, err
+		}
+		raw = data
+	} else if hasEmbedded {
+		abs, err := s.absMediaPath(audio.StoragePath)
+		if err != nil {
+			return nil, err
+		}
+		tags, ok := media.ReadTags(abs)
+		if !ok || len(tags.Picture) == 0 {
+			return nil, nil
+		}
+		raw = tags.Picture
+	} else {
+		return nil, nil
+	}
+
+	img, _, err := media.DecodeImage(raw)
+	if err != nil {
+		return nil, fmt.Errorf("封面解码失败: %w", err)
+	}
+	large, err := media.RenderCover(img, media.CoverLargeSize)
+	if err != nil {
+		return nil, err
+	}
+	small, err := media.RenderCover(img, media.CoverSmallSize)
+	if err != nil {
+		return nil, err
+	}
+
+	largeFile, err := s.registerGeneratedBytes(r, ownerID, "cover_large"+large.Ext, large.Data, large.MIME)
+	if err != nil {
+		return nil, err
+	}
+	smallFile, err := s.registerGeneratedBytes(r, ownerID, "cover_small"+small.Ext, small.Data, small.MIME)
+	if err != nil {
+		return nil, err
+	}
+	return []store.NewRelation{
+		{FileID: largeFile.ID, Role: "cover_large", Source: "extracted"},
+		{FileID: smallFile.ID, Role: "cover_small", Source: "extracted"},
+	}, nil
+}
+
+// extractAudioFromVideo 用 ffmpeg 抽出音频，落盘并入库。
+func (s *Server) extractAudioFromVideo(r *http.Request, video store.File, ownerID string) (store.File, error) {
+	src, err := s.absMediaPath(video.StoragePath)
+	if err != nil {
+		return store.File{}, err
+	}
+	tmp, err := os.CreateTemp(s.uploadTmp, "extract-*.m4a")
+	if err != nil {
+		return store.File{}, err
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+
+	if err := media.ExtractAudio(r.Context(), src, tmpPath); err != nil {
+		return store.File{}, err
+	}
+	return s.registerGeneratedPath(r, ownerID, "audio.m4a", tmpPath, "audio/mp4", "audio")
+}
+
+// registerGeneratedBytes 把内存中的生成物（封面）落成物理文件并入库。
+func (s *Server) registerGeneratedBytes(r *http.Request, ownerID, name string, data []byte, mimeType string) (store.File, error) {
+	if int64(len(data)) > maxEntryFileBytes {
+		return store.File{}, fmt.Errorf("生成文件过大")
+	}
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+
+	if existing, err := s.store.GetFileBySHA(r.Context(), sha); err == nil {
+		return existing, nil
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	rel := media.ContentPath(sha, ext)
+	dest := filepath.Join(s.cfg.MediaRoot, rel)
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return store.File{}, err
+	}
+	if err := os.WriteFile(dest, data, 0o644); err != nil {
+		return store.File{}, err
+	}
+	return s.insertGeneratedFile(r, ownerID, name, mimeType, media.KindFor(name, mimeType), rel, int64(len(data)), sha)
+}
+
+// registerGeneratedPath 把磁盘上的生成物（抽出的音轨）落成物理文件并入库。
+func (s *Server) registerGeneratedPath(r *http.Request, ownerID, name, srcPath, mimeType, kind string) (store.File, error) {
+	sha, size, err := media.HashFile(srcPath)
+	if err != nil {
+		return store.File{}, err
+	}
+	if existing, err := s.store.GetFileBySHA(r.Context(), sha); err == nil {
+		return existing, nil
+	}
+	rel := media.ContentPath(sha, strings.ToLower(filepath.Ext(name)))
+	dest := filepath.Join(s.cfg.MediaRoot, rel)
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return store.File{}, err
+	}
+	if err := os.Rename(srcPath, dest); err != nil {
+		if err := copyFile(srcPath, dest); err != nil {
+			return store.File{}, err
+		}
+	}
+	return s.insertGeneratedFile(r, ownerID, name, mimeType, kind, rel, size, sha)
+}
+
+func (s *Server) insertGeneratedFile(r *http.Request, ownerID, name, mimeType, kind, rel string, size int64, sha string) (store.File, error) {
+	owner := ownerID
+	f := store.File{
+		ID: uuid.NewString(), SHA256: sha, SizeBytes: size, MimeType: mimeType,
+		Kind: kind, StoragePath: rel, OriginalName: &name, UploadedBy: &owner,
+	}
+	if f.Kind == "image" || f.Kind == "audio" {
+		if probe, err := media.ProbeFile(r.Context(), filepath.Join(s.cfg.MediaRoot, rel)); err == nil {
+			f.DurationMS, f.BitrateKbps, f.Codec = probe.DurationMS, probe.BitrateKbps, probe.Codec
+			f.SampleRate, f.BitsPerSample, f.Channels = probe.SampleRate, probe.BitsPerSample, probe.Channels
+			f.Width, f.Height = probe.Width, probe.Height
+		}
+	}
+	return s.store.CreateFile(r.Context(), f)
+}
+
+// ---------------------------------------------------------------- 查询 / 修改 / 删除
+
+func (s *Server) handleListEntries(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	page, size := pagination(r, 20)
+	q := r.URL.Query()
+	entries, total, err := s.store.ListEntries(r.Context(), store.EntryFilter{
+		Query: q.Get("q"), Kind: q.Get("kind"), Visibility: q.Get("visibility"),
+		OwnerID: q.Get("owner_id"), Sort: q.Get("sort"),
+		Page: page, PageSize: size,
+		ViewerID: user.ID, ViewerIsAdmin: user.Role == "admin",
+	})
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	items := make([]map[string]any, 0, len(entries))
+	for _, e := range entries {
+		items = append(items, s.entryView(e))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items, "total": total, "page": page, "page_size": size,
+	})
+}
+
+func (s *Server) handleGetEntry(w http.ResponseWriter, r *http.Request) {
+	e, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) || (err == nil && e.DeletedAt != nil) {
+		writeProblem(w, http.StatusNotFound, "条目不存在", "")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.entryView(e))
+}
+
+func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	id := r.PathValue("id")
+	current, err := s.store.GetEntry(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, "条目不存在", "")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	if current.OwnerID != user.ID && user.Role != "admin" {
+		writeProblem(w, http.StatusForbidden, "无权限", "只能修改自己的条目")
+		return
+	}
+
+	var body struct {
+		Title       *string `json:"title"`
+		Artist      *string `json:"artist"`
+		Album       *string `json:"album"`
+		Genre       *string `json:"genre"`
+		Description *string `json:"description"`
+		AdminNote   *string `json:"admin_note"`
+		Visibility  *string `json:"visibility"`
+		TrackNo     *int64  `json:"track_no"`
+		ReleaseYear *int64  `json:"release_year"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+		return
+	}
+	if body.Visibility != nil && *body.Visibility != "private" && *body.Visibility != "shared" && *body.Visibility != "global" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "visibility 取值不合法")
+		return
+	}
+	if body.AdminNote != nil && user.Role != "admin" {
+		writeProblem(w, http.StatusForbidden, "无权限", "管理员备注仅管理员可改")
+		return
+	}
+
+	updated, err := s.store.UpdateEntry(r.Context(), id, store.EntryPatch{
+		Title: body.Title, Artist: body.Artist, Album: body.Album, Genre: body.Genre,
+		Description: body.Description, AdminNote: body.AdminNote, Visibility: body.Visibility,
+		TrackNo: body.TrackNo, ReleaseYear: body.ReleaseYear,
+	})
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "更新失败", err.Error())
+		return
+	}
+	s.store.InsertAudit(r.Context(), user.ID, "media.update", "media_entry", id, nil, clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusOK, s.entryView(updated))
+}
+
+func (s *Server) handleDeleteEntry(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	id := r.PathValue("id")
+	current, err := s.store.GetEntry(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, "条目不存在", "")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	if current.OwnerID != user.ID && user.Role != "admin" {
+		writeProblem(w, http.StatusForbidden, "无权限", "只能删除自己的条目")
+		return
+	}
+	if err := s.store.DeleteEntry(r.Context(), id); err != nil {
+		writeProblem(w, http.StatusInternalServerError, "删除失败", err.Error())
+		return
+	}
+	s.store.InsertAudit(r.Context(), user.ID, "media.delete", "media_entry", id,
+		map[string]any{"title": current.Title}, clientIP(r), r.UserAgent())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---------------------------------------------------------------- 播放与封面
+
+func (s *Server) handleEntryCover(w http.ResponseWriter, r *http.Request) {
+	e, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeProblem(w, http.StatusNotFound, "条目不存在", "")
+		return
+	}
+	role := "cover_large"
+	if r.URL.Query().Get("size") == "small" {
+		role = "cover_small"
+	}
+	var target *store.File
+	for i := range e.Relations {
+		if e.Relations[i].Role == role {
+			target = &e.Relations[i].File
+			break
+		}
+	}
+	if target == nil {
+		writeProblem(w, http.StatusNotFound, "没有封面", "")
+		return
+	}
+	path, err := s.absMediaPath(target.StoragePath)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "封面路径异常", err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Content-Type", target.MimeType)
+	http.ServeFile(w, r, path)
+}
+
+// handleEntryStream 支持 Range 的音视频播放；quality 缺省取主音轨。
+func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
+	e, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeProblem(w, http.StatusNotFound, "条目不存在", "")
+		return
+	}
+	wantKind := firstNonEmpty(r.URL.Query().Get("kind"), "audio")
+	wantQuality := r.URL.Query().Get("quality")
+
+	var chosen *store.Relation
+	var fallback *store.Relation
+	for i := range e.Relations {
+		rel := &e.Relations[i]
+		if wantKind == "audio" && rel.Role != "audio" {
+			continue
+		}
+		if wantKind == "video" && rel.Role != "video" {
+			continue
+		}
+		if rel.Quality != nil && wantQuality != "" && *rel.Quality == wantQuality {
+			chosen = rel
+			break
+		}
+		if rel.IsPrimary && chosen == nil {
+			chosen = rel
+		}
+		if fallback == nil {
+			fallback = rel
+		}
+	}
+	if chosen == nil {
+		chosen = fallback
+	}
+	if chosen == nil {
+		writeProblem(w, http.StatusNotFound, "没有可播放的文件", "")
+		return
+	}
+
+	path, err := s.absMediaPath(chosen.File.StoragePath)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "文件路径异常", err.Error())
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		writeProblem(w, http.StatusNotFound, "文件已丢失", "")
+		return
+	}
+	defer f.Close()
+
+	stat, err := f.Stat()
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "读取失败", err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", chosen.File.MimeType)
+	if chosen.Quality != nil {
+		w.Header().Set("X-Quality-Used", *chosen.Quality)
+	}
+	http.ServeContent(w, r, filepath.Base(path), stat.ModTime(), f)
+}
+
+// ---------------------------------------------------------------- 视图与工具
+
+// entryView 把数据库模型转成前端契约：摘要字段 + relations，并派生 qualities/has_mv/cover_url。
+func (s *Server) entryView(e store.Entry) map[string]any {
+	qualities := make([]string, 0, 4)
+	hasMV := false
+	var coverPath string
+	for _, rel := range e.Relations {
+		switch rel.Role {
+		case "audio":
+			if rel.Quality != nil {
+				qualities = append(qualities, *rel.Quality)
+			}
+		case "video":
+			hasMV = true
+		case "cover_large":
+			coverPath = rel.File.StoragePath
+		}
+	}
+	var coverURL any
+	if coverPath != "" {
+		coverURL = "/api/media/entries/" + e.ID + "/cover?size=large"
+	}
+
+	return map[string]any{
+		"id": e.ID, "kind": e.Kind, "title": e.Title, "artist": e.Artist, "album": e.Album,
+		"track_no": e.TrackNo, "release_year": e.ReleaseYear, "genre": e.Genre,
+		"description": e.Description, "admin_note": e.AdminNote,
+		"owner_id": e.OwnerID, "visibility": e.Visibility, "status": e.Status,
+		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV,
+		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
+		"relations": e.Relations,
+	}
+}
+
+// ownedFile 校验文件存在且属于当前用户（管理员可操作任意文件）。
+func (s *Server) ownedFile(w http.ResponseWriter, r *http.Request, fileID string) (store.File, bool) {
+	if fileID == "" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "file_id 不能为空")
+		return store.File{}, false
+	}
+	file, err := s.store.GetFile(r.Context(), fileID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, "文件不存在", "请先上传文件")
+		return store.File{}, false
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询文件失败", err.Error())
+		return store.File{}, false
+	}
+	user := userFrom(r)
+	if user != nil && file.UploadedBy != nil && *file.UploadedBy != user.ID && user.Role != "admin" {
+		writeProblem(w, http.StatusForbidden, "无权限", "该文件不属于当前账号")
+		return store.File{}, false
+	}
+	return file, true
+}
+
+// absMediaPath 把相对路径解析为 MEDIA_ROOT 下的绝对路径，并防止路径穿越。
+func (s *Server) absMediaPath(rel string) (string, error) {
+	root, err := filepath.Abs(s.cfg.MediaRoot)
+	if err != nil {
+		return "", err
+	}
+	full := filepath.Join(root, filepath.Clean("/"+rel))
+	if !strings.HasPrefix(full, root+string(os.PathSeparator)) {
+		return "", fmt.Errorf("路径越界: %s", rel)
+	}
+	return full, nil
+}
+
+func validQuality(q string) bool {
+	switch q {
+	case "fluent", "hq", "lossless", "hires":
+		return true
+	}
+	return false
+}
+
+func strOrNil(s string) *string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	v := strings.TrimSpace(s)
+	return &v
+}
+
+func derefStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func pickPtr(explicit string, detected *string) *string {
+	if strings.TrimSpace(explicit) != "" {
+		return strOrNil(explicit)
+	}
+	return detected
+}
+
+func pickInt(explicit *int64, detected *int64) *int64 {
+	if explicit != nil {
+		return explicit
+	}
+	return detected
+}

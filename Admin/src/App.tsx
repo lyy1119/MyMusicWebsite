@@ -5,6 +5,7 @@ import { RequireAuth } from './components/RequireAuth';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { JobsPage } from './pages/JobsPage';
+import { LibraryPage } from './pages/LibraryPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -22,6 +23,7 @@ const router = createBrowserRouter(
           children: [
             { index: true, element: <DashboardPage /> },
             { path: 'upload', element: <UploadPage /> },
+            { path: 'library', element: <LibraryPage /> },
             { path: 'users', element: <UsersPage /> },
             { path: 'settings', element: <SettingsPage /> },
             { path: 'audit', element: <AuditLogsPage /> },

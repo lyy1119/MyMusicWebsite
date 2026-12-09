@@ -228,6 +228,134 @@ export interface GcResponse {
   queued: number;
 }
 
+/* ---------- 媒资条目（/api/media/entries） ---------- */
+
+/** 音质档位：流畅 / 高品质 / 无损 / Hi-Res。 */
+export type Quality = 'fluent' | 'hq' | 'lossless' | 'hires';
+export type MediaKind = 'song' | 'mv';
+export type MediaVisibility = 'private' | 'shared' | 'global';
+export type MediaEntryStatus = 'processing' | 'ready' | 'failed' | 'deleted';
+export type MediaRelationRole = 'audio' | 'video' | 'lyrics' | 'cover_large' | 'cover_small';
+export type MediaRelationSource = 'upload' | 'transcoded' | 'extracted' | 'replaced';
+/** 元数据识别来源：内嵌标签、文件名、或识别不到。 */
+export type MediaDetectSource = 'tag' | 'filename' | 'none';
+
+/** 条目关联文件（仅含条目展示需要的字段）。 */
+export interface MediaFileRef {
+  id: string;
+  sha256: string;
+  size_bytes: number;
+  mime_type: string;
+  kind: StorageKind;
+  duration_ms: number | null;
+  bitrate_kbps: number | null;
+  codec: string | null;
+}
+
+export interface MediaRelation {
+  id: string;
+  role: MediaRelationRole;
+  quality: Quality | null;
+  is_primary: boolean;
+  source: MediaRelationSource;
+  file: MediaFileRef;
+}
+
+export interface MediaEntrySummary {
+  id: string;
+  kind: MediaKind;
+  title: string;
+  artist: string | null;
+  album: string | null;
+  duration_ms: number | null;
+  status: MediaEntryStatus;
+  visibility: MediaVisibility;
+  owner_id: string;
+  play_count: number;
+  qualities: Quality[];
+  has_mv: boolean;
+  cover_url: string | null;
+  created_at: number;
+}
+
+export interface MediaEntry extends MediaEntrySummary {
+  description: string | null;
+  admin_note: string | null;
+  track_no: number | null;
+  release_year: number | null;
+  genre: string | null;
+  relations: MediaRelation[];
+  updated_at: number;
+}
+
+export type MediaEntryPage = Page<MediaEntrySummary>;
+
+export interface ListMediaEntriesParams {
+  page: number;
+  page_size: number;
+  q?: string;
+  kind?: MediaKind;
+  visibility?: MediaVisibility;
+  /** 排序字段，前缀 - 表示倒序，默认 -created_at。 */
+  sort?: string;
+}
+
+/** POST /api/media/entries/preview 的请求。 */
+export interface PreviewMediaEntryRequest {
+  file_id: string;
+}
+
+export interface MediaPreviewDetected {
+  kind: MediaKind;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  release_year: number | null;
+  track_no: number | null;
+  genre: string | null;
+  quality: Quality | null;
+  duration_ms: number | null;
+  bitrate_kbps: number | null;
+  codec: string | null;
+  has_cover: boolean;
+  source: MediaDetectSource;
+}
+
+/** POST /api/media/entries/preview 的响应：文件本身 + 识别出的元数据。 */
+export interface MediaEntryPreview {
+  file: FileRef;
+  detected: MediaPreviewDetected;
+}
+
+export interface CreateMediaEntryRequest {
+  file_id: string;
+  kind?: MediaKind;
+  title?: string;
+  artist?: string;
+  album?: string;
+  genre?: string;
+  description?: string;
+  track_no?: number;
+  release_year?: number;
+  visibility?: MediaVisibility;
+  quality?: Quality;
+  cover_file_id?: string;
+  lyrics_file_id?: string;
+  extract_audio?: boolean;
+}
+
+export interface UpdateMediaEntryRequest {
+  title?: string;
+  artist?: string;
+  album?: string;
+  track_no?: number;
+  release_year?: number;
+  genre?: string;
+  description?: string;
+  visibility?: MediaVisibility;
+  admin_note?: string;
+}
+
 export interface ProblemFieldError {
   field?: string;
   code?: string;

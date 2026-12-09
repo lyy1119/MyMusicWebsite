@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Avatar, Button, Layout, Menu, Popconfirm, Space, Tag, Typography, App, type MenuProps } from 'antd';
 import {
   CloudUploadOutlined,
+  CustomerServiceOutlined,
   DashboardOutlined,
   FileSearchOutlined,
   LogoutOutlined,
@@ -22,6 +23,7 @@ const { Header, Sider, Content } = Layout;
 const MENU_ITEMS: MenuProps['items'] = [
   { key: '/', icon: <DashboardOutlined />, label: '仪表盘' },
   { key: '/upload', icon: <CloudUploadOutlined />, label: '上传' },
+  { key: '/library', icon: <CustomerServiceOutlined />, label: '媒资库' },
   { key: '/users', icon: <TeamOutlined />, label: '用户管理' },
   { key: '/settings', icon: <SettingOutlined />, label: '站点设置' },
   { key: '/audit', icon: <FileSearchOutlined />, label: '审计日志' },
@@ -31,6 +33,7 @@ const MENU_ITEMS: MenuProps['items'] = [
 const PAGE_TITLES: Record<string, string> = {
   '/': '仪表盘',
   '/upload': '上传',
+  '/library': '媒资库',
   '/users': '用户管理',
   '/settings': '站点设置',
   '/audit': '审计日志',

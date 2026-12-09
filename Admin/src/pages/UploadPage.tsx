@@ -28,6 +28,7 @@ import {
 import type { FileRef, Problem, StorageKind, UploadResponse } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { refreshSession } from '../api/client';
+import { EntryCreateModal } from '../components/EntryCreateModal';
 import { formatBytes, formatDateTime, formatDuration } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 
@@ -185,7 +186,15 @@ async function copyText(text: string): Promise<void> {
   if (!copied) throw new Error('copy failed');
 }
 
-function UploadResultCard({ result, onReset }: { result: UploadResponse; onReset: () => void }) {
+function UploadResultCard({
+  result,
+  onReset,
+  onCreateEntry,
+}: {
+  result: UploadResponse;
+  onReset: () => void;
+  onCreateEntry: (file: FileRef) => void;
+}) {
   const { message } = App.useApp();
   const file = result.file;
 
@@ -206,7 +215,14 @@ function UploadResultCard({ result, onReset }: { result: UploadResponse; onReset
           上传完成
         </Space>
       }
-      extra={<Button onClick={onReset}>上传其他文件</Button>}
+      extra={
+        <Space>
+          <Button type="primary" onClick={() => onCreateEntry(file)}>
+            创建条目
+          </Button>
+          <Button onClick={onReset}>上传其他文件</Button>
+        </Space>
+      }
     >
       <Descriptions column={{ xs: 1, sm: 1, md: 2 }} size="middle">
         <Descriptions.Item label="去重结果">
@@ -246,6 +262,9 @@ export function UploadPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [job, setJob] = useState<UploadJob | null>(null);
+  // 上传完成后点「创建条目」时带入的文件 ID；与上传任务状态互不影响。
+  const [createEntryOpen, setCreateEntryOpen] = useState(false);
+  const [createEntryFileId, setCreateEntryFileId] = useState<string | null>(null);
 
   const uploadRef = useRef<TusUpload | null>(null);
   // 分片上传遇到 401 时只自动续传一次，避免死循环
@@ -834,7 +853,14 @@ export function UploadPage() {
       </Card>
 
       {job && job.status === 'success' && job.result && (
-        <UploadResultCard result={job.result} onReset={handleReset} />
+        <UploadResultCard
+          result={job.result}
+          onReset={handleReset}
+          onCreateEntry={(file) => {
+            setCreateEntryFileId(file.id);
+            setCreateEntryOpen(true);
+          }}
+        />
       )}
 
       {job && isActiveStatus(job.status) && (
@@ -963,6 +989,13 @@ export function UploadPage() {
           }}
         />
       </Card>
+
+      <EntryCreateModal
+        open={createEntryOpen}
+        initialFileId={createEntryFileId}
+        onCancel={() => setCreateEntryOpen(false)}
+        onCreated={() => setCreateEntryOpen(false)}
+      />
     </div>
   );
 }

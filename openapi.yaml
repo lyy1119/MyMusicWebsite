@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.2.0
+  version: 2.3.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -698,6 +698,38 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/UploadResult'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/entries/preview:
+    post:
+      tags: [Media]
+      summary: 识别文件元数据（不落库）
+      description: |
+        读取内嵌标签（ID3/MP4/Vorbis/FLAC）与 ffprobe 结果，返回建议的条目字段，
+        供前端预填表单；`source` 说明来源是内嵌标签、文件名还是识别不到。
+        未安装 ffprobe 时仍可工作，只是时长/码率等字段为空。
+      operationId: previewMediaEntry
+      x-roles: [admin, user]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file_id]
+              properties:
+                file_id: {type: string, format: uuid}
+      responses:
+        '200':
+          description: 识别结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [file, detected]
+                properties:
+                  file: {$ref: '#/components/schemas/FileRef'}
+                  detected: {$ref: '#/components/schemas/DetectedMeta'}
         '404': {$ref: '#/components/responses/NotFound'}
 
   /api/media/entries:
@@ -1750,6 +1782,27 @@ components:
           type: boolean
           description: true 表示命中已有文件（秒传），未重复占用空间
 
+    DetectedMeta:
+      type: object
+      description: 从内嵌标签/文件名/ffprobe 推断出的建议元数据
+      properties:
+        kind: {type: string, enum: [song, mv]}
+        title: {type: [string, 'null']}
+        artist: {type: [string, 'null']}
+        album: {type: [string, 'null']}
+        release_year: {type: [integer, 'null']}
+        track_no: {type: [integer, 'null']}
+        genre: {type: [string, 'null']}
+        quality: {type: string, enum: [fluent, hq, lossless, hires]}
+        duration_ms: {type: [integer, 'null']}
+        bitrate_kbps: {type: [integer, 'null']}
+        codec: {type: [string, 'null']}
+        has_cover: {type: boolean, description: 是否有内嵌封面可自动生成两种尺寸}
+        source:
+          type: string
+          enum: [tag, filename, none]
+          description: tag=内嵌标签，filename=文件名兜底，none=识别不到
+
     MediaRelation:
       type: object
       required: [id, role, file]
@@ -1804,11 +1857,18 @@ components:
 
     CreateMediaEntryRequest:
       type: object
-      required: [file_id, kind, title]
+      description: 除 file_id 外均可省略，缺省值由服务端从标签/文件名/ffprobe 结果推断
+      required: [file_id]
       properties:
         file_id: {type: string, format: uuid, description: 先调 /api/media/upload 得到}
-        kind: {type: string, enum: [song, mv]}
-        title: {type: string}
+        kind: {type: string, enum: [song, mv], description: 缺省按文件类型推断（音频→song，视频→mv）}
+        title: {type: string, description: 留空则用内嵌标签或文件名}
+        quality:
+          type: string
+          enum: [fluent, hq, lossless, hires]
+          description: 留空则按编码/码率/位深自动推断
+        cover_file_id: {type: string, format: uuid, description: 自定义封面（先上传图片）；缺省用内嵌封面}
+        lyrics_file_id: {type: string, format: uuid, description: 可选，同时挂歌词}
         artist: {type: string}
         album: {type: string}
         track_no: {type: integer}
@@ -1828,7 +1888,6 @@ components:
           type: boolean
           default: true
           description: 自动解析封面并生成 512/64 两种尺寸
-        lyrics_file_id: {type: string, format: uuid, description: 可选，同时挂歌词}
 
     UpdateMediaEntryRequest:
       type: object
