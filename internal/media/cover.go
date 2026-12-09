@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	// 注册解码器
@@ -150,10 +151,14 @@ func TranscodeVideo(ctx context.Context, srcPath, dstPath string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
 
+	encoder := H264Encoder()
+	if encoder == "" {
+		return ErrNoH264Encoder
+	}
 	cmd := exec.CommandContext(ctx, bin,
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", srcPath,
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+		"-c:v", encoder, "-preset", "veryfast", "-crf", "23",
 		"-pix_fmt", "yuv420p",
 		// 宽高取偶数，避免部分浏览器对奇数尺寸解码失败
 		"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
@@ -165,4 +170,36 @@ func TranscodeVideo(ctx context.Context, srcPath, dstPath string) error {
 		return fmt.Errorf("ffmpeg 转码失败: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// ErrNoH264Encoder 表示当前 ffmpeg 没有任何 H.264 编码器可用。
+var ErrNoH264Encoder = fmt.Errorf("media: ffmpeg 缺少 H.264 编码器（需要 libx264 或 libopenh264）")
+
+var (
+	h264Once    sync.Once
+	h264Encoder string
+)
+
+// H264Encoder 探测 ffmpeg 可用的 H.264 编码器（libx264 优先，其次 libopenh264）。
+// 不同发行版编译选项不同（例如精简版 Alpine 镜像可能没开 GPL 组件），
+// 调用前探测可以避免转码时才失败。
+func H264Encoder() string {
+	h264Once.Do(func() {
+		bin := ffmpegPath()
+		if bin == "" {
+			return
+		}
+		out, err := exec.Command(bin, "-hide_banner", "-encoders").Output()
+		if err != nil {
+			return
+		}
+		encoders := string(out)
+		for _, candidate := range []string{"libx264", "libopenh264"} {
+			if strings.Contains(encoders, candidate) {
+				h264Encoder = candidate
+				return
+			}
+		}
+	})
+	return h264Encoder
 }

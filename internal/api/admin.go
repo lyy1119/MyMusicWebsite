@@ -35,9 +35,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"version":        "2.1.0",
 		"uptime_seconds": int64(time.Since(s.started).Seconds()),
 		"dependencies": map[string]string{
-			"sqlite": sqliteState,
-			"redis":  cacheState,
-			"ffmpeg": "missing",
+			"sqlite":  sqliteState,
+			"redis":   cacheState,
+			"ffmpeg":  ffmpegState(),
+			"ffprobe": ffprobeState(),
+		},
+		"media": map[string]any{
+			"h264_encoder": media.H264Encoder(),
 		},
 	})
 }
@@ -255,6 +259,20 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 	s.store.InsertAudit(r.Context(), actor.ID, "maintenance.transcode", "media_entry", "",
 		map[string]any{"queued": queued}, clientIP(r), r.UserAgent())
 	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued})
+}
+
+func ffmpegState() string {
+	if media.FFmpegAvailable() {
+		return "ok"
+	}
+	return "missing"
+}
+
+func ffprobeState() string {
+	if media.ProbeAvailable() {
+		return "ok"
+	}
+	return "missing"
 }
 
 // asInt 兼容 JSON 解出的 float64 与整数。

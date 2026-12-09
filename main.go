@@ -21,6 +21,7 @@ import (
 	"github.com/lyy1119/MyMusicWebsite/internal/cache"
 	"github.com/lyy1119/MyMusicWebsite/internal/config"
 	"github.com/lyy1119/MyMusicWebsite/internal/mail"
+	"github.com/lyy1119/MyMusicWebsite/internal/media"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
@@ -61,6 +62,21 @@ func main() {
 	sender := mail.New(cfg.SMTP.Host, cfg.SMTP.Port, cfg.SMTP.User, cfg.SMTP.Pass, cfg.SMTP.From)
 	if !sender.Enabled() {
 		logger.Warn("SMTP 未配置，验证码将打印到日志而非发送邮件")
+	}
+
+	// 媒体能力自检：Docker 镜像里自带 ffmpeg，本地则可能没有
+	if !media.ProbeAvailable() {
+		logger.Warn("未找到 ffprobe，上传后的时长/码率等元数据将为空（Docker 镜像内置）")
+	}
+	if !media.FFmpegAvailable() {
+		logger.Warn("未找到 ffmpeg，MV 抽音轨与浏览器兼容转码将不可用（Docker 镜像内置）")
+	} else {
+		encoder := media.H264Encoder()
+		if encoder == "" {
+			logger.Warn("ffmpeg 缺少 H.264 编码器，MV 无法转成浏览器通用格式（建议换带 libx264 的构建）")
+		} else {
+			logger.Info("媒体处理就绪", "ffmpeg", true, "ffprobe", media.ProbeAvailable(), "h264_encoder", encoder)
+		}
 	}
 
 	if err := seedAdmin(ctx, st, logger, cfg.DBPath); err != nil {
