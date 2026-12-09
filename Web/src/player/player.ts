@@ -136,6 +136,19 @@ if (typeof document !== 'undefined' && document.body) {
   document.body.appendChild(videoEl);
 }
 
+// 首帧保险：数据到位时若已经挂在舞台上，轻推一次让浏览器取帧
+videoEl.addEventListener('loadeddata', () => {
+  if (!videoSlotHost) return;
+  requestAnimationFrame(() => {
+    try {
+      videoEl.currentTime = videoEl.currentTime;
+    } catch {
+      // 忽略
+    }
+    applyVideoAspect();
+  });
+});
+
 function activeEl(): HTMLMediaElement {
   return snapshot.mode === 'video' ? videoEl : audioEl;
 }
@@ -188,8 +201,27 @@ function applyVideoAspect(): void {
 
 function syncVideoSlot(): void {
   if (videoSlotHost) {
-    if (videoEl.parentElement !== videoSlotHost) videoSlotHost.appendChild(videoEl);
+    const moved = videoEl.parentElement !== videoSlotHost;
+    if (moved) videoSlotHost.appendChild(videoEl);
     videoEl.classList.add('is-visible');
+    if (moved) {
+      // 移动 DOM 节点后部分浏览器不重绘首帧（表现为黑屏，直到再次搬动/布局）：
+      // 用双 rAF 在布局稳定后轻推一次，触发解码帧刷新。
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (videoEl.parentElement !== videoSlotHost) return;
+          applyVideoAspect();
+          if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+            try {
+              // 同位置 seek 不会改变播放进度，但能让浏览器重新取一帧
+              videoEl.currentTime = videoEl.currentTime;
+            } catch {
+              // 忽略
+            }
+          }
+        });
+      });
+    }
     return;
   }
   if (videoEl.parentElement !== document.body) document.body.appendChild(videoEl);

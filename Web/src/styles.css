@@ -1057,15 +1057,25 @@ img {
  * 被播放页 / MiniPlayer 认领（.is-visible + 搬进容器）后才显示。
  */
 .global-video {
-  display: none;
-  width: 100%;
-  height: 100%;
+  /* 不认领槽位时：仍然渲染（只是看不见），这样加载时就会解码，
+     避免「display:none 下加载 -> 搬到可见容器后首帧黑屏」 */
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
   object-fit: contain;
   background: #000;
 }
 
 .global-video.is-visible {
-  display: block;
+  position: static;
+  width: 100%;
+  height: 100%;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .player__notice {

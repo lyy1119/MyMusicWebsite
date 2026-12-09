@@ -81,7 +81,10 @@ export function PlayPage() {
       ? defaultMode(entry.kind)
       : 'audio';
   const videoMode = mode === 'video';
-  const videoSlotRef = useVideoSlot(videoMode && storeActive);
+  // 只要页面是视频模式就立即认领槽位：
+  // 否则 playTrack 会先把 src 设到一个隐藏的 <video> 上，之后再搬进舞台，
+  // 部分浏览器会出现「首帧黑屏，直到再次布局/搬动才出画面」。
+  const videoSlotRef = useVideoSlot(videoMode);
 
   /* ---------------------- 载入条目 / 队列 ---------------------- */
 
