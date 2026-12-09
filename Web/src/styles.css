@@ -2857,3 +2857,82 @@ img {
     min-height: 44px;
   }
 }
+
+/* ------------------------------ 播放页全屏 / 网页全屏 ------------------------------ */
+
+/*
+ * 两种全屏共用一套布局：页面根节点加 .is-web-fullscreen 铺满视口，
+ * body 加 .player-fullscreen 提升视频覆盖层层级并锁滚动。
+ * 视频是 body 下的 fixed 覆盖层，所以层级必须高于全屏容器（90），用 !important 覆盖内联样式。
+ */
+body.player-fullscreen {
+  overflow: hidden;
+}
+
+body.player-fullscreen .global-video {
+  z-index: 95 !important;
+}
+
+.page--immersive.is-web-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  background: #000;
+  overflow: hidden;
+}
+
+.is-web-fullscreen .player {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  max-width: none;
+  min-height: 0;
+  padding: 0 12px calc(12px + var(--safe-b));
+}
+
+/* 舞台铺满剩余空间，视频本身 object-fit: contain，不会变形 */
+.is-web-fullscreen .player__stage {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.is-web-fullscreen .player__topbar {
+  position: absolute;
+  top: calc(8px + var(--safe-t));
+  left: 8px;
+  right: 8px;
+  z-index: 2;
+  opacity: 0.75;
+}
+
+/* 全屏时隐藏与观影无关的区块 */
+.is-web-fullscreen .player__info,
+.is-web-fullscreen .lyrics,
+.is-web-fullscreen .queue,
+.is-web-fullscreen .player__notice {
+  display: none;
+}
+
+.is-web-fullscreen .player__timeline,
+.is-web-fullscreen .player__controls,
+.is-web-fullscreen .player__actions {
+  flex: 0 0 auto;
+}
+
+.is-web-fullscreen .player__actions {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
