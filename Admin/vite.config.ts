@@ -10,7 +10,10 @@ const apiProxy = {
 };
 
 // 管理后台独立构建：开发端口 5174，/api 原样代理到本地 Go 服务。
-export default defineConfig({
+// 生产构建挂到 /admin/ 下，资源路径必须是 /admin/assets/...，
+// 否则会和主站 PWA 的 /assets/... 撞车（后加载的一方会 404 或拿到对方的 HTML）。
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? '/admin/' : '/',
   plugins: [react()],
   server: {
     port: 5174,
@@ -25,4 +28,4 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
   },
-});
+}));

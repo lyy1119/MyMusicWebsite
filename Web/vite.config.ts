@@ -41,8 +41,9 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         navigateFallback: '/index.html',
-        // 不要把 /api 请求吞进导航回退，否则接口 404 会返回 index.html
-        navigateFallbackDenylist: [/^\/api\//],
+        // 不要把 /api 请求吞进导航回退，否则接口 404 会返回 index.html；
+        // /admin/* 属于管理控制台（另一个应用），也绝不能回退成主站首页。
+        navigateFallbackDenylist: [/^\/api\//, /^\/admin/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
