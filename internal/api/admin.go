@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/lyy1119/MyMusicWebsite/internal/media"
@@ -125,6 +126,25 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			clean[k] = n
+		case "lyrics_encoding":
+			str, ok := v.(string)
+			raw := strings.ToLower(strings.TrimSpace(str))
+			normalized := media.NormalizeEncoding(raw)
+			allowed := false
+			for _, option := range media.EncodingOptions {
+				if option == normalized {
+					allowed = true
+					break
+				}
+			}
+			// NormalizeEncoding 对未知值会回退成 auto，这里要区分「显式写了 auto」和「写了非法值」
+			explicitAuto := raw == "" || raw == "auto" || raw == "detect"
+			if !ok || !allowed || (normalized == media.EncAuto && !explicitAuto) {
+				fields = append(fields, fieldErr{Field: k, Code: "invalid",
+					Message: "只能是 auto/utf-8/gb18030/big5/utf-16le/utf-16be"})
+				continue
+			}
+			clean[k] = normalized
 		case "gc_retention_hours":
 			n, ok := asInt(v)
 			if !ok || n < 0 || n > 24*365 {

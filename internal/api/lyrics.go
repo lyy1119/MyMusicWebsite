@@ -3,10 +3,12 @@ package api
 import (
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/lyy1119/MyMusicWebsite/internal/media"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
@@ -17,6 +19,7 @@ func (s *Server) handleCreateLyric(w http.ResponseWriter, r *http.Request) {
 		FileID     string `json:"file_id"`
 		Name       string `json:"name"`
 		Visibility string `json:"visibility"`
+		Encoding   string `json:"encoding"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -44,9 +47,17 @@ func (s *Server) handleCreateLyric(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 编码：auto 时立刻探测一次并记录结果，方便界面显示与人工纠正
+	encoding := media.NormalizeEncoding(body.Encoding)
+	if encoding == media.EncAuto {
+		if detected := s.detectLyricEncoding(file); detected != media.EncAuto {
+			encoding = detected
+		}
+	}
+
 	created, err := s.store.CreateLyric(r.Context(), store.Lyric{
 		ID: uuid.NewString(), OwnerID: user.ID, FileID: file.ID,
-		Name: name, Visibility: visibility,
+		Name: name, Visibility: visibility, Encoding: encoding,
 	})
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "登记失败", err.Error())
@@ -92,6 +103,7 @@ func (s *Server) handleUpdateLyric(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name       *string `json:"name"`
 		Visibility *string `json:"visibility"`
+		Encoding   *string `json:"encoding"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -105,7 +117,22 @@ func (s *Server) handleUpdateLyric(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "名称不能为空")
 		return
 	}
-	updated, err := s.store.UpdateLyric(r.Context(), current.ID, body.Name, body.Visibility)
+	if body.Encoding != nil {
+		normalized := media.NormalizeEncoding(*body.Encoding)
+		allowed := false
+		for _, option := range media.EncodingOptions {
+			if option == normalized {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "不支持的编码")
+			return
+		}
+		body.Encoding = &normalized
+	}
+	updated, err := s.store.UpdateLyric(r.Context(), current.ID, body.Name, body.Visibility, body.Encoding)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "更新失败", err.Error())
 		return
@@ -133,6 +160,23 @@ func (s *Server) handleDeleteLyric(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// detectLyricEncoding 读文件头判断编码（读全量，歌词文件都不大）。
+func (s *Server) detectLyricEncoding(file store.File) string {
+	path, err := s.absMediaPath(file.StoragePath)
+	if err != nil {
+		return media.EncAuto
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return media.EncAuto
+	}
+	_, used, err := media.DecodeLyrics(raw, media.EncAuto)
+	if err != nil {
+		return media.EncAuto
+	}
+	return used
 }
 
 // replaceLyrics 把条目的歌词关联替换为指定歌词文件；fileID 为空表示解除。

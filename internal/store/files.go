@@ -151,6 +151,15 @@ func (s *Store) ensureSchemaUpgrades(ctx context.Context) error {
 		return err
 	}
 
+	// v8：歌词编码
+	if has, err := s.hasColumn(ctx, "lyrics", "encoding"); err != nil {
+		return err
+	} else if !has {
+		if _, err := s.db.ExecContext(ctx, `ALTER TABLE lyrics ADD COLUMN encoding TEXT NOT NULL DEFAULT 'auto'`); err != nil {
+			return err
+		}
+	}
+
 	// v7：条目之间互相关联（歌曲 ↔ MV）
 	for _, col := range []struct{ name, ddl string }{
 		{"linked_mv_entry_id", `ALTER TABLE media_entries ADD COLUMN linked_mv_entry_id TEXT REFERENCES media_entries(id) ON DELETE SET NULL`},

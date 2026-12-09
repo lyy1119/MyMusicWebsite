@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
 
+	"github.com/lyy1119/MyMusicWebsite/internal/media"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
@@ -136,7 +138,33 @@ func (s *Server) handleEntryLyrics(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "歌词文件已丢失", "")
 		return
 	}
+	// 歌词多数是 GB2312/GBK 等中文编码：按歌词记录的编码（或全局默认）解码成 UTF-8 再输出
+	requested := ""
+	if lyric, err := s.store.LyricOfEntry(r.Context(), e.ID); err == nil {
+		requested = lyric.Encoding
+	}
+	if media.NormalizeEncoding(requested) == media.EncAuto {
+		requested = media.NormalizeEncoding(s.settingString(r.Context(), "lyrics_encoding"))
+	}
+	text, used, err := media.DecodeLyrics(data, requested)
+	if err != nil {
+		// 解不出来就原样返回，至少不会 500
+		text, used = string(data), media.EncUTF8
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Lyrics-Encoding", used)
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	_, _ = w.Write(data)
+	_, _ = w.Write([]byte(text))
+}
+
+// settingString 取一个字符串设置项（读不到就返回空串）。
+func (s *Server) settingString(ctx context.Context, key string) string {
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		return ""
+	}
+	if v, ok := settings[key].(string); ok {
+		return v
+	}
+	return ""
 }

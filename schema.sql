@@ -1,6 +1,9 @@
 -- =============================================================================
---  MyMusicWebsite · 数据库结构 (SQLite · schema v7)
+--  MyMusicWebsite · 数据库结构 (SQLite · schema v8)
 -- =============================================================================
+--  v8 变更（2026-12）
+--    · lyrics.encoding：歌词文件编码（auto/utf-8/gb18030/big5/utf-16le/utf-16be），
+--      读取时转成 UTF-8 输出，解决 GB2312/GBK 歌词乱码
 --  v7 变更（2026-12）
 --    · 新增 lyrics：歌词库（歌词文件 + 归属人 + 私密/公开），文件层面按 sha256 去重
 --    · media_entries 增加 linked_mv_entry_id / linked_audio_entry_id：
@@ -430,6 +433,9 @@ CREATE TABLE IF NOT EXISTS lyrics (
     file_id    TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
     name       TEXT NOT NULL,
     visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'public')),
+    -- 歌词文件编码；auto 表示读取时自动判断（GB2312/GBK 会按 GB18030 解码）
+    encoding   TEXT NOT NULL DEFAULT 'auto'
+               CHECK (encoding IN ('auto', 'utf-8', 'gb18030', 'big5', 'utf-16le', 'utf-16be')),
     created_at INTEGER NOT NULL DEFAULT (unixepoch()),
     updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
     UNIQUE (owner_id, file_id)

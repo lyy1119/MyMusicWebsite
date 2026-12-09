@@ -39,7 +39,7 @@ func TestLyricsLibraryAndLinking(t *testing.T) {
 
 	// 修改可见性
 	vis := "public"
-	if _, err := st.UpdateLyric(ctx, lyric.ID, nil, &vis); err != nil {
+	if _, err := st.UpdateLyric(ctx, lyric.ID, nil, &vis, nil); err != nil {
 		t.Fatalf("update lyric: %v", err)
 	}
 

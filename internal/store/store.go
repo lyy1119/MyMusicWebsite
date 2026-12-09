@@ -75,6 +75,7 @@ func (s *Store) seedSettings(ctx context.Context) error {
 		{"registration_open", `false`, "是否开放注册（当前由管理员建号，恒为 false）"},
 		{"default_upload_limit_bytes", `-1`, "新建用户默认上传配额，-1 表示无限制"},
 		{"gc_retention_hours", `24`, "孤儿文件进入 GC 前的保留小时数"},
+		{"lyrics_encoding", `"auto"`, "歌词默认编码：auto/utf-8/gb18030/big5/utf-16le/utf-16be"},
 	}
 	for _, d := range defaults {
 		if _, err := s.db.ExecContext(ctx,

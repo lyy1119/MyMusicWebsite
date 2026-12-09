@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.8.0
+  version: 2.9.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -530,6 +530,11 @@ paths:
                 file_id: {type: string, format: uuid}
                 name: {type: string}
                 visibility: {type: string, enum: [private, public], default: private}
+                encoding:
+                  type: string
+                  enum: [auto, utf-8, gb18030, big5, utf-16le, utf-16be]
+                  default: auto
+                  description: 不传或 auto 时由后端探测并记录
       responses:
         '201':
           description: 已登记
@@ -557,6 +562,7 @@ paths:
               properties:
                 name: {type: string}
                 visibility: {type: string, enum: [private, public]}
+                encoding: {type: string, enum: [auto, utf-8, gb18030, big5, utf-16le, utf-16be]}
       responses:
         '200':
           description: 更新后的歌词
@@ -1918,6 +1924,10 @@ components:
         file_id: {type: string, format: uuid}
         name: {type: string}
         visibility: {type: string, enum: [private, public]}
+        encoding:
+          type: string
+          enum: [auto, utf-8, gb18030, big5, utf-16le, utf-16be]
+          description: 歌词文件编码；auto 表示读取时自动判断（GB2312/GBK 按 GB18030 解码后转 UTF-8）
         created_at: {type: integer}
         updated_at: {type: integer}
         size_bytes: {type: integer, format: int64}

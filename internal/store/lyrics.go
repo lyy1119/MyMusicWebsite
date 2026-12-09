@@ -14,6 +14,7 @@ type Lyric struct {
 	FileID     string `json:"file_id"`
 	Name       string `json:"name"`
 	Visibility string `json:"visibility"` // private | public
+	Encoding   string `json:"encoding"`   // auto | utf-8 | gb18030 | big5 | utf-16le | utf-16be
 	CreatedAt  int64  `json:"created_at"`
 	UpdatedAt  int64  `json:"updated_at"`
 	// 冗余展示字段
@@ -22,14 +23,14 @@ type Lyric struct {
 	UsedBy       int64   `json:"used_by"`
 }
 
-const lyricColumns = `l.id, l.owner_id, l.file_id, l.name, l.visibility, l.created_at, l.updated_at,
-	f.size_bytes, f.original_name`
+const lyricColumns = `l.id, l.owner_id, l.file_id, l.name, l.visibility, l.encoding,
+	l.created_at, l.updated_at, f.size_bytes, f.original_name`
 
 func scanLyric(sc interface{ Scan(...any) error }) (Lyric, error) {
 	var l Lyric
 	var original sql.NullString
-	err := sc.Scan(&l.ID, &l.OwnerID, &l.FileID, &l.Name, &l.Visibility, &l.CreatedAt, &l.UpdatedAt,
-		&l.SizeBytes, &original)
+	err := sc.Scan(&l.ID, &l.OwnerID, &l.FileID, &l.Name, &l.Visibility, &l.Encoding,
+		&l.CreatedAt, &l.UpdatedAt, &l.SizeBytes, &original)
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, ErrNotFound
 	}
@@ -39,8 +40,11 @@ func scanLyric(sc interface{ Scan(...any) error }) (Lyric, error) {
 
 // CreateLyric 登记一个歌词文件；同一用户重复登记同一文件视为同一条。
 func (s *Store) CreateLyric(ctx context.Context, l Lyric) (Lyric, error) {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO lyrics(id, owner_id, file_id, name, visibility)
-		VALUES (?,?,?,?,?)`, l.ID, l.OwnerID, l.FileID, l.Name, l.Visibility)
+	if l.Encoding == "" {
+		l.Encoding = "auto"
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO lyrics(id, owner_id, file_id, name, visibility, encoding)
+		VALUES (?,?,?,?,?,?)`, l.ID, l.OwnerID, l.FileID, l.Name, l.Visibility, l.Encoding)
 	if err != nil {
 		if isUniqueErr(err) {
 			// 已登记过：直接返回已有记录
@@ -117,7 +121,7 @@ func (s *Store) ListLyrics(ctx context.Context, f LyricFilter) ([]Lyric, int64, 
 	for rows.Next() {
 		var l Lyric
 		var original sql.NullString
-		if err := rows.Scan(&l.ID, &l.OwnerID, &l.FileID, &l.Name, &l.Visibility,
+		if err := rows.Scan(&l.ID, &l.OwnerID, &l.FileID, &l.Name, &l.Visibility, &l.Encoding,
 			&l.CreatedAt, &l.UpdatedAt, &l.SizeBytes, &original, &l.UsedBy); err != nil {
 			return nil, 0, err
 		}
@@ -127,7 +131,7 @@ func (s *Store) ListLyrics(ctx context.Context, f LyricFilter) ([]Lyric, int64, 
 	return out, total, rows.Err()
 }
 
-func (s *Store) UpdateLyric(ctx context.Context, id string, name, visibility *string) (Lyric, error) {
+func (s *Store) UpdateLyric(ctx context.Context, id string, name, visibility, encoding *string) (Lyric, error) {
 	sets := []string{"updated_at = unixepoch()"}
 	args := []any{}
 	if name != nil {
@@ -137,6 +141,10 @@ func (s *Store) UpdateLyric(ctx context.Context, id string, name, visibility *st
 	if visibility != nil {
 		sets = append(sets, "visibility = ?")
 		args = append(args, *visibility)
+	}
+	if encoding != nil {
+		sets = append(sets, "encoding = ?")
+		args = append(args, *encoding)
 	}
 	args = append(args, id)
 	res, err := s.db.ExecContext(ctx, `UPDATE lyrics SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)

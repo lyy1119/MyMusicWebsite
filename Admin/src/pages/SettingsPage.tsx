@@ -8,6 +8,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Select,
   Skeleton,
   Space,
   Switch,
@@ -24,6 +25,7 @@ interface SettingsFormValues {
   registration_open: boolean;
   default_upload_limit_bytes: number | null;
   gc_retention_hours: number | null;
+  lyrics_encoding: string;
 }
 
 const KNOWN_KEYS = [
@@ -31,6 +33,7 @@ const KNOWN_KEYS = [
   'registration_open',
   'default_upload_limit_bytes',
   'gc_retention_hours',
+  'lyrics_encoding',
 ];
 
 function toFormValues(settings: SiteSettings): SettingsFormValues {
@@ -43,6 +46,8 @@ function toFormValues(settings: SiteSettings): SettingsFormValues {
         : -1,
     gc_retention_hours:
       typeof settings.gc_retention_hours === 'number' ? settings.gc_retention_hours : 24,
+    lyrics_encoding:
+      typeof settings.lyrics_encoding === 'string' ? settings.lyrics_encoding : 'auto',
   };
 }
 
@@ -79,6 +84,7 @@ export function SettingsPage() {
     const payload: SiteSettings = {
       ...settings,
       site_name: values.site_name.trim(),
+      lyrics_encoding: values.lyrics_encoding,
       registration_open: values.registration_open,
       default_upload_limit_bytes: values.default_upload_limit_bytes ?? -1,
       gc_retention_hours: values.gc_retention_hours ?? 0,
@@ -175,6 +181,24 @@ export function SettingsPage() {
               step={1024 * 1024}
               style={{ width: 260 }}
               placeholder="默认 -1（无限制）"
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="lyrics_encoding"
+            label="歌词默认编码"
+            extra="上传的 .lrc 文件常是 GB2312/GBK：选「自动判断」会在读取时识别编码并转成 UTF-8；单份歌词也可以在歌词库里单独指定。"
+          >
+            <Select
+              style={{ width: 260 }}
+              options={[
+                { value: 'auto', label: '自动判断（推荐）' },
+                { value: 'utf-8', label: 'UTF-8' },
+                { value: 'gb18030', label: 'GB2312 / GBK / GB18030' },
+                { value: 'big5', label: 'Big5（繁体）' },
+                { value: 'utf-16le', label: 'UTF-16 LE' },
+                { value: 'utf-16be', label: 'UTF-16 BE' },
+              ]}
             />
           </Form.Item>
 

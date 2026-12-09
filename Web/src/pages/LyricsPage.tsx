@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { createLyric, deleteLyric, listLyrics, updateLyric } from '../api/lyrics';
-import type { Lyric, LyricVisibility } from '../api/types';
+import type { Lyric, LyricEncoding, LyricVisibility } from '../api/types';
 import { uploadDirect } from '../api/upload';
 import { useAuth } from '../auth/useAuth';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
@@ -18,6 +18,20 @@ const VISIBILITY_OPTIONS: { value: LyricVisibility; label: string; hint: string 
   { value: 'public', label: '公开', hint: '所有登录用户在编辑条目时都能选到' },
 ];
 
+const ENCODING_OPTIONS = [
+  { value: 'auto', label: '自动判断', hint: '推荐' },
+  { value: 'utf-8', label: 'UTF-8', hint: '常见' },
+  { value: 'gb18030', label: 'GB2312 / GBK', hint: '简体老编码' },
+  { value: 'big5', label: 'Big5', hint: '繁体' },
+  { value: 'utf-16le', label: 'UTF-16 LE', hint: '带 BOM' },
+  { value: 'utf-16be', label: 'UTF-16 BE', hint: '带 BOM' },
+] as const;
+
+function encodingLabel(encoding: string): string {
+  const found = ENCODING_OPTIONS.find((option) => option.value === encoding);
+  return found ? found.label : encoding;
+}
+
 function visibilityLabel(visibility: LyricVisibility): string {
   return visibility === 'public' ? '公开' : '仅自己';
 }
@@ -28,10 +42,11 @@ interface LyricEditDialogProps {
   onSaved: (lyric: Lyric) => void;
 }
 
-/** 歌词行内改名称 / 可见性（只有 owner 或管理员能进来）。 */
+/** 歌词行内改名称 / 可见性 / 编码（只有 owner 或管理员能进来）。 */
 function LyricEditDialog({ lyric, onClose, onSaved }: LyricEditDialogProps) {
   const [name, setName] = useState(lyric.name);
   const [visibility, setVisibility] = useState<LyricVisibility>(lyric.visibility);
+  const [encoding, setEncoding] = useState<string>(lyric.encoding ?? 'auto');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,7 +61,11 @@ function LyricEditDialog({ lyric, onClose, onSaved }: LyricEditDialogProps) {
     setSaving(true);
     setError(null);
     try {
-      const updated = await updateLyric(lyric.id, { name: next, visibility });
+      const updated = await updateLyric(lyric.id, {
+        name: next,
+        visibility,
+        encoding: encoding as LyricEncoding,
+      });
       onSaved(updated);
       onClose();
     } catch (err) {
@@ -104,6 +123,23 @@ function LyricEditDialog({ lyric, onClose, onSaved }: LyricEditDialogProps) {
             ))}
           </select>
         </label>
+
+        <label className="field">
+          <span className="field__label">编码</span>
+          <select
+            className="select select--block"
+            value={encoding}
+            onChange={(event) => setEncoding(event.target.value)}
+            disabled={saving}
+          >
+            {ENCODING_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label} · {option.hint}
+              </option>
+            ))}
+          </select>
+          <span className="field__hint">乱码时改这里；「自动判断」会识别 GB2312/GBK 并转成 UTF-8 显示</span>
+        </label>
         {error && <p className="form__error">{error}</p>}
       </form>
     </Modal>
@@ -134,6 +170,7 @@ export function LyricsPage() {
   const [file, setFile] = useState<File | null>(null);
   const [uploadName, setUploadName] = useState('');
   const [uploadVisibility, setUploadVisibility] = useState<LyricVisibility>('private');
+  const [uploadEncoding, setUploadEncoding] = useState('auto');
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
@@ -203,6 +240,7 @@ export function LyricsPage() {
         file_id: fileInfo.id,
         name: uploadName.trim() || undefined,
         visibility: uploadVisibility,
+        encoding: uploadEncoding as LyricEncoding,
       });
       setUploadNotice(`已登记《${created.name}》`);
       setFile(null);
@@ -300,6 +338,22 @@ export function LyricsPage() {
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="field">
+              <span className="field__label">编码</span>
+              <select
+                className="select select--block"
+                value={uploadEncoding}
+                onChange={(event) => setUploadEncoding(event.target.value)}
+                disabled={uploading}
+              >
+                {ENCODING_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label} · {option.hint}
+                  </option>
+                ))}
+              </select>
+              <span className="field__hint">不确定就选「自动判断」，GB2312/GBK 会被识别并转成 UTF-8</span>
             </label>
           </div>
           {uploadPercent != null && <p className="page__sub">上传中 {uploadPercent}%</p>}
@@ -399,6 +453,7 @@ export function LyricsPage() {
                         {visibilityLabel(lyric.visibility)}
                       </span>
                       {lyric.owner_id === myId && <span className="tag tag--accent">我的</span>}
+                      <span className="muted">{encodingLabel(lyric.encoding ?? 'auto')}</span>
                       <span className="muted">{formatBytes(lyric.size_bytes)}</span>
                       <span className="muted">被引用 {lyric.used_by} 次</span>
                       <span className="muted">{formatDateTime(lyric.created_at)}</span>

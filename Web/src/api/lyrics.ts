@@ -29,6 +29,7 @@ export async function createLyric(payload: CreateLyricPayload): Promise<Lyric> {
     file_id: payload.file_id,
     ...(payload.name?.trim() ? { name: payload.name.trim() } : {}),
     ...(payload.visibility ? { visibility: payload.visibility } : {}),
+    ...(payload.encoding ? { encoding: payload.encoding } : {}),
   });
   return data;
 }

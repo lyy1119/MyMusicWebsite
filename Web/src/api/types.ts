@@ -327,7 +327,11 @@ export interface Lyric {
   original_name: string | null;
   /** 被多少个条目引用（media_relations 里 role='lyrics' 的数量） */
   used_by: number;
+  /** 文件编码：auto 表示读取时自动判断（GB2312/GBK 按 GB18030 解码） */
+  encoding: LyricEncoding;
 }
+
+export type LyricEncoding = 'auto' | 'utf-8' | 'gb18030' | 'big5' | 'utf-16le' | 'utf-16be';
 
 export type LyricPage = Page<Lyric>;
 
@@ -340,6 +344,8 @@ export interface ListLyricsQuery {
 }
 
 export interface CreateLyricPayload {
+  /** 不传/auto 时由后端探测并记录 */
+  encoding?: LyricEncoding;
   /** 先 POST /media/upload 拿到的文件 id（.lrc / .txt） */
   file_id: string;
   name?: string;
@@ -347,6 +353,7 @@ export interface CreateLyricPayload {
 }
 
 export interface UpdateLyricPayload {
+  encoding?: LyricEncoding;
   name?: string;
   visibility?: LyricVisibility;
 }
