@@ -246,3 +246,33 @@ func TranscodeAudio(ctx context.Context, srcPath, dstPath, bitrate string) error
 	}
 	return nil
 }
+
+// GenerateCoverFromVideo 取视频第一帧，居中裁剪成 1:1 并缩放到 size。
+// 用于 MV 自动封面（Readme 1.3：MV 默认用视频首帧作封面）。
+func GenerateCoverFromVideo(ctx context.Context, srcPath, dstPath string, size int) error {
+	bin := ffmpegPath()
+	if bin == "" {
+		return ErrFFmpegUnavailable
+	}
+	if size <= 0 {
+		size = CoverLargeSize
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+
+	out, err := exec.CommandContext(ctx, bin,
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-i", srcPath,
+		"-frames:v", "1",
+		// 先按短边居中裁成正方形，再缩放，保证是 1:1 且不变形
+		"-vf", fmt.Sprintf("crop='min(iw,ih)':'min(iw,ih)',scale=%d:%d", size, size),
+		"-q:v", "2",
+		dstPath).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg 抽封面失败: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	if stat, err := os.Stat(dstPath); err != nil || stat.Size() == 0 {
+		return fmt.Errorf("ffmpeg 抽封面失败: 输出为空")
+	}
+	return nil
+}

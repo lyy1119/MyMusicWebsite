@@ -225,6 +225,14 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Warn("封面处理失败，跳过封面", "entry_title", title, "err", err)
 	}
+	// MV 没有显式封面也没有内嵌封面时，用视频首帧裁剪成 1:1 作为封面
+	if len(coverImages) == 0 && (kind == "mv" || file.Kind == "video") {
+		if generated, err := s.videoCoverRelations(r.Context(), user.ID, file); err == nil {
+			coverImages = generated
+		} else {
+			s.log.Warn("视频首帧封面生成失败", "file", file.ID, "err", err)
+		}
+	}
 	rels = append(rels, coverImages...)
 
 	// 歌词
@@ -500,6 +508,7 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		ReleaseYear   *int64  `json:"release_year"`
 		LyricsID      *string `json:"lyrics_id"`
 		LinkedEntryID *string `json:"linked_entry_id"`
+		CoverFileID   *string `json:"cover_file_id"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -521,6 +530,14 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := s.store.GetUser(r.Context(), *body.OwnerID); err != nil {
 			writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "目标用户不存在")
+			return
+		}
+	}
+
+	// 封面：替换成指定图片（空字符串表示移除）。大图/小图都按 sha256 去重入库。
+	if body.CoverFileID != nil {
+		if err := s.replaceCover(r, id, current.OwnerID, *body.CoverFileID); err != nil {
+			writeProblem(w, http.StatusUnprocessableEntity, "封面更新失败", err.Error())
 			return
 		}
 	}
@@ -1040,4 +1057,155 @@ func (s *Server) transcodeAudioAsync(entryID string, audio store.File) {
 		return
 	}
 	s.log.Info("音频转码完成", "entry", entryID, "size", file.SizeBytes)
+}
+
+// insertGeneratedFileCtx 是 insertGeneratedFile 的 context 版本（供后台任务使用）。
+func (s *Server) insertGeneratedFileCtx(ctx context.Context, ownerID, name, mimeType, kind, rel string, size int64, sha string) (store.File, error) {
+	owner := ownerID
+	f := store.File{
+		ID: uuid.NewString(), SHA256: sha, SizeBytes: size, MimeType: mimeType,
+		Kind: kind, StoragePath: rel, OriginalName: &name, UploadedBy: &owner,
+	}
+	if f.Kind == "image" || f.Kind == "audio" {
+		if probe, err := media.ProbeFile(ctx, filepath.Join(s.cfg.MediaRoot, rel)); err == nil {
+			f.DurationMS, f.BitrateKbps, f.Codec = probe.DurationMS, probe.BitrateKbps, probe.Codec
+			f.SampleRate, f.BitsPerSample, f.Channels = probe.SampleRate, probe.BitsPerSample, probe.Channels
+			f.Width, f.Height = probe.Width, probe.Height
+		}
+	}
+	return s.store.CreateFile(ctx, f)
+}
+
+// registerGeneratedBytesCtx 与 registerGeneratedBytes 相同，但接受 context（后台任务用）。
+func (s *Server) registerGeneratedBytesCtx(ctx context.Context, ownerID, name string, data []byte, mimeType string) (store.File, error) {
+	if int64(len(data)) > maxEntryFileBytes {
+		return store.File{}, fmt.Errorf("生成文件过大")
+	}
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+
+	if existing, err := s.store.GetFileBySHA(ctx, sha); err == nil {
+		return existing, nil
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	rel := media.ContentPath(sha, ext)
+	dest := filepath.Join(s.cfg.MediaRoot, rel)
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return store.File{}, err
+	}
+	if err := os.WriteFile(dest, data, 0o644); err != nil {
+		return store.File{}, err
+	}
+	return s.insertGeneratedFileCtx(ctx, ownerID, name, mimeType, media.KindFor(name, mimeType), rel, int64(len(data)), sha)
+}
+
+// videoCoverRelations 用视频首帧生成 1:1 封面（大图 + 小图），都按 sha256 去重入库。
+func (s *Server) videoCoverRelations(ctx context.Context, ownerID string, video store.File) ([]store.NewRelation, error) {
+	if !media.FFmpegAvailable() {
+		return nil, media.ErrFFmpegUnavailable
+	}
+	src, err := s.absMediaPath(video.StoragePath)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(s.uploadTmp, "coverframe-*.jpg")
+	if err != nil {
+		return nil, err
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+
+	if err := media.GenerateCoverFromVideo(ctx, src, tmpPath, media.CoverLargeSize); err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(tmpPath)
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := media.DecodeImage(raw)
+	if err != nil {
+		return nil, err
+	}
+	large, err := media.RenderCover(img, media.CoverLargeSize)
+	if err != nil {
+		return nil, err
+	}
+	small, err := media.RenderCover(img, media.CoverSmallSize)
+	if err != nil {
+		return nil, err
+	}
+
+	largeFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_large"+large.Ext, large.Data, large.MIME)
+	if err != nil {
+		return nil, err
+	}
+	smallFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_small"+small.Ext, small.Data, small.MIME)
+	if err != nil {
+		return nil, err
+	}
+	// source 用 extracted：表示由源视频派生出来的（CHECK 约束里已有的取值）
+	return []store.NewRelation{
+		{FileID: largeFile.ID, Role: "cover_large", Source: "extracted"},
+		{FileID: smallFile.ID, Role: "cover_small", Source: "extracted"},
+	}, nil
+}
+
+// replaceCover 把条目的封面替换为指定图片文件（空字符串表示移除）。
+// 会重新渲染大图/小图两份，并按 sha256 去重入库——封面和其它资源一样都走 files 表。
+func (s *Server) replaceCover(r *http.Request, entryID, ownerID, imageFileID string) error {
+	if err := s.store.DeleteEntryRelationsByRole(r.Context(), entryID, "cover_large"); err != nil {
+		return err
+	}
+	if err := s.store.DeleteEntryRelationsByRole(r.Context(), entryID, "cover_small"); err != nil {
+		return err
+	}
+	if imageFileID == "" {
+		return nil
+	}
+
+	img, err := s.store.GetFile(r.Context(), imageFileID)
+	if err != nil {
+		return fmt.Errorf("封面文件不存在")
+	}
+	if img.Kind != "image" {
+		return fmt.Errorf("只能使用图片作为封面")
+	}
+	abs, err := s.absMediaPath(img.StoragePath)
+	if err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		return err
+	}
+	decoded, _, err := media.DecodeImage(raw)
+	if err != nil {
+		return fmt.Errorf("封面解码失败")
+	}
+	large, err := media.RenderCover(decoded, media.CoverLargeSize)
+	if err != nil {
+		return err
+	}
+	small, err := media.RenderCover(decoded, media.CoverSmallSize)
+	if err != nil {
+		return err
+	}
+	largeFile, err := s.registerGeneratedBytes(r, ownerID, "cover_large"+large.Ext, large.Data, large.MIME)
+	if err != nil {
+		return err
+	}
+	smallFile, err := s.registerGeneratedBytes(r, ownerID, "cover_small"+small.Ext, small.Data, small.MIME)
+	if err != nil {
+		return err
+	}
+	for _, rel := range []store.NewRelation{
+		{FileID: largeFile.ID, Role: "cover_large", Source: "upload"},
+		{FileID: smallFile.ID, Role: "cover_small", Source: "upload"},
+	} {
+		if err := s.store.AddRelation(r.Context(), entryID, rel); err != nil {
+			return err
+		}
+	}
+	return nil
 }

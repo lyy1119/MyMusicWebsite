@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { getEntry, listEntries, updateEntry } from '../api/entries';
 import { listLyrics } from '../api/lyrics';
+import { uploadDirect } from '../api/upload';
 import type {
   EntryKind,
   Lyric,
@@ -10,6 +11,7 @@ import type {
   Visibility,
 } from '../api/types';
 import { useAuth } from '../auth/useAuth';
+import { coverUrl } from '../utils/media';
 import { getErrorMessage } from '../utils/problem';
 import { Loading } from './Feedback';
 import { Modal } from './Modal';
@@ -63,8 +65,14 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
   const [currentLyric, setCurrentLyric] = useState<Lyric | null>(null);
   const [lyricsId, setLyricsId] = useState('');
   const [linkedId, setLinkedId] = useState('');
+  // 封面：新上传的图片文件 id / 是否已要求移除 / 预览地址（本地 blob 或现有封面）
+  const [coverFileId, setCoverFileId] = useState<string | null>(null);
+  const [coverRemoved, setCoverRemoved] = useState(false);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [coverBusy, setCoverBusy] = useState(false);
   const initialLyricsRef = useRef('');
   const initialLinkedRef = useRef('');
+  const initialCoverRef = useRef(false);
 
   /** 关联条目的类型：歌曲配 MV，MV 配歌曲。 */
   const linkKind: EntryKind = entry.kind === 'mv' ? 'song' : 'mv';
@@ -96,6 +104,11 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
         const linked = (detail.kind === 'song' ? detail.linked_mv_id : detail.linked_audio_id) ?? '';
         setLinkedId(linked);
         initialLinkedRef.current = linked;
+        const hasCover = detail.relations.some((relation) => relation.role === 'cover_large');
+        setCoverRemoved(false);
+        setCoverFileId(null);
+        setCoverPreview(hasCover ? coverUrl(detail.id) : null);
+        initialCoverRef.current = hasCover;
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -144,6 +157,28 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
     return [currentLyric, ...lyricOptions];
   }, [lyricOptions, currentLyric]);
 
+  async function handleCoverPicked(event: ChangeEvent<HTMLInputElement>) {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked || coverBusy) return;
+    if (!picked.type.startsWith('image/')) {
+      setError('请选择图片文件（jpg / png / webp）');
+      return;
+    }
+    setCoverBusy(true);
+    setError(null);
+    try {
+      const fileRef = await uploadDirect(picked).promise;
+      setCoverFileId(fileRef.id);
+      setCoverRemoved(false);
+      setCoverPreview(URL.createObjectURL(picked));
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '封面上传失败'));
+    } finally {
+      setCoverBusy(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
@@ -169,6 +204,8 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
     // 歌词 / 关联条目只在改动时提交；空串表示解除
     if (lyricsId !== initialLyricsRef.current) payload.lyrics_id = lyricsId;
     if (linkedId !== initialLinkedRef.current) payload.linked_entry_id = linkedId;
+    if (coverFileId) payload.cover_file_id = coverFileId;
+    else if (coverRemoved && initialCoverRef.current) payload.cover_file_id = '';
 
     setSaving(true);
     setError(null);
@@ -313,6 +350,46 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
               ))}
             </select>
           </label>
+
+          <div className="field">
+            <span className="field__label">封面</span>
+            <div className="cover-edit">
+              <div className="cover-edit__preview">
+                {coverPreview ? (
+                  <img src={coverPreview} alt="封面预览" />
+                ) : (
+                  <span className="cover-edit__placeholder">无封面</span>
+                )}
+              </div>
+              <div className="cover-edit__actions">
+                <label className={`btn btn--ghost btn--sm${coverBusy ? ' is-busy' : ''}`}>
+                  {coverBusy ? '上传中…' : '更换封面'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(event) => void handleCoverPicked(event)}
+                    disabled={coverBusy || saving}
+                  />
+                </label>
+                {coverPreview && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setCoverFileId(null);
+                      setCoverPreview(null);
+                      setCoverRemoved(true);
+                    }}
+                    disabled={saving}
+                  >
+                    移除封面
+                  </button>
+                )}
+              </div>
+            </div>
+            <span className="field__hint">MV 默认用视频首帧自动生成 1:1 封面，可在这里替换</span>
+          </div>
 
           <div className="field__grid">
             <label className="field">

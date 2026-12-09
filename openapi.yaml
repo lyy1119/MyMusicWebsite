@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.9.0
+  version: 3.0.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -879,7 +879,8 @@ paths:
         '201':
           description: |
             条目已创建。上传视频时会同时抽出一条独立歌曲条目（两者互不关联），
-            在响应体的 `audio_entry` 里返回；音频文件为非浏览器通用格式时后台还会补一档 AAC。
+            在响应体的 `audio_entry` 里返回；音频文件为非浏览器通用格式时后台还会补一档 AAC；
+            视频没有内嵌封面时会自动取首帧居中裁剪成 1:1 生成封面（`source=extracted`）。
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CreateMediaEntryResponse'}
@@ -2086,6 +2087,11 @@ components:
         linked_entry_id:
           type: string
           description: 歌曲传 MV 的 id / MV 传歌曲的 id（传空串表示解除），建立一对一双向关联
+        cover_file_id:
+          type: string
+          description: |
+            封面：传已上传图片的 file id 表示替换（会重新渲染大图/小图并按 sha256 去重入库）；
+            传空串表示移除封面
         title: {type: string}
         artist: {type: string}
         album: {type: string}

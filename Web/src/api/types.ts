@@ -186,6 +186,8 @@ export interface UpdateEntryPayload {
   lyrics_id?: string;
   /** 歌曲传 MV 的 id / MV 传歌曲的 id；传空串表示解除关联 */
   linked_entry_id?: string;
+  /** 封面：传图片文件 id 表示替换；传空串表示移除封面 */
+  cover_file_id?: string;
 }
 
 /**
