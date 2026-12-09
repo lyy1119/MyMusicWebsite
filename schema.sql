@@ -1,6 +1,9 @@
 -- =============================================================================
---  MyMusicWebsite · 数据库结构 (SQLite · schema v3)
+--  MyMusicWebsite · 数据库结构 (SQLite · schema v4)
 -- =============================================================================
+--  v4 变更（2026-12）
+--    · files 新增 uploaded_by：记录首个上传者，用于「我上传的文件」列表与配额归属；
+--      同一 sha256 秒传命中时不改归属，也不重复计费
 --  v3 变更（2026-12）
 --    · 新增 listen_history：收听历史、断点续播位置与播放次数（每人每曲一条，UPSERT）
 --    · 大文件分片上传走 tus 协议（内嵌 tusd），上传会话与偏移状态存 Redis，故不新增表
@@ -161,6 +164,7 @@ CREATE TABLE files (
     kind            TEXT    NOT NULL CHECK (kind IN ('audio', 'video', 'lyrics', 'image', 'other')),
     storage_path    TEXT    NOT NULL UNIQUE,          -- 相对 MEDIA_ROOT 的路径
     original_name   TEXT,
+    uploaded_by     TEXT REFERENCES users(id) ON DELETE SET NULL,  -- 首次上传者（秒传不改写）
     ref_count       INTEGER NOT NULL DEFAULT 0 CHECK (ref_count >= 0),
     orphaned_at     INTEGER,
     last_ref_at     INTEGER,
@@ -180,6 +184,7 @@ CREATE TABLE files (
 );
 
 CREATE INDEX ix_files_kind   ON files(kind);
+CREATE INDEX IF NOT EXISTS ix_files_owner ON files(uploaded_by, created_at);
 CREATE INDEX ix_files_gc     ON files(orphaned_at) WHERE orphaned_at IS NOT NULL;
 
 -- =============================================================================

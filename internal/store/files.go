@@ -1,0 +1,194 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+)
+
+// File 对应物理文件表。StoragePath 不对外暴露（相对 MEDIA_ROOT）。
+type File struct {
+	ID            string  `json:"id"`
+	SHA256        string  `json:"sha256"`
+	SizeBytes     int64   `json:"size_bytes"`
+	MimeType      string  `json:"mime_type"`
+	Kind          string  `json:"kind"`
+	StoragePath   string  `json:"-"`
+	OriginalName  *string `json:"original_name"`
+	UploadedBy    *string `json:"uploaded_by"`
+	RefCount      int64   `json:"ref_count"`
+	DurationMS    *int64  `json:"duration_ms"`
+	BitrateKbps   *int64  `json:"bitrate_kbps"`
+	Codec         *string `json:"codec"`
+	SampleRate    *int64  `json:"sample_rate"`
+	BitsPerSample *int64  `json:"bits_per_sample"`
+	Channels      *int64  `json:"channels"`
+	Width         *int64  `json:"width"`
+	Height        *int64  `json:"height"`
+	CreatedAt     int64   `json:"created_at"`
+}
+
+const fileColumns = `id, sha256, size_bytes, mime_type, kind, storage_path,
+	original_name, uploaded_by, ref_count, duration_ms, bitrate_kbps, codec,
+	sample_rate, bits_per_sample, channels, width, height, created_at`
+
+func scanFile(sc interface{ Scan(...any) error }) (File, error) {
+	var f File
+	var original, uploader, codec sql.NullString
+	var duration, bitrate, sampleRate, bits, channels, width, height sql.NullInt64
+	err := sc.Scan(&f.ID, &f.SHA256, &f.SizeBytes, &f.MimeType, &f.Kind, &f.StoragePath,
+		&original, &uploader, &f.RefCount, &duration, &bitrate, &codec,
+		&sampleRate, &bits, &channels, &width, &height, &f.CreatedAt)
+	if err != nil {
+		return f, err
+	}
+	f.OriginalName = strPtr(original)
+	f.UploadedBy = strPtr(uploader)
+	f.Codec = strPtr(codec)
+	f.DurationMS = intPtr(duration)
+	f.BitrateKbps = intPtr(bitrate)
+	f.SampleRate = intPtr(sampleRate)
+	f.BitsPerSample = intPtr(bits)
+	f.Channels = intPtr(channels)
+	f.Width = intPtr(width)
+	f.Height = intPtr(height)
+	return f, nil
+}
+
+// CreateFile 写入物理文件记录（files.sha256 唯一，重复即冲突）。
+func (s *Store) CreateFile(ctx context.Context, f File) (File, error) {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO files
+		(id, sha256, size_bytes, mime_type, kind, storage_path, original_name,
+		 uploaded_by, duration_ms, bitrate_kbps, codec, sample_rate, bits_per_sample,
+		 channels, width, height)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		f.ID, f.SHA256, f.SizeBytes, f.MimeType, f.Kind, f.StoragePath,
+		nullStrPtr(f.OriginalName), nullStrPtr(f.UploadedBy), nullIntPtr(f.DurationMS),
+		nullIntPtr(f.BitrateKbps), nullStrPtr(f.Codec), nullIntPtr(f.SampleRate),
+		nullIntPtr(f.BitsPerSample), nullIntPtr(f.Channels), nullIntPtr(f.Width), nullIntPtr(f.Height))
+	if err != nil {
+		if isUniqueErr(err) {
+			return File{}, ErrConflict
+		}
+		return File{}, err
+	}
+	return s.GetFileBySHA(ctx, f.SHA256)
+}
+
+func (s *Store) GetFileBySHA(ctx context.Context, sha string) (File, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+fileColumns+` FROM files WHERE sha256 = ?`, sha)
+	f, err := scanFile(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return File{}, ErrNotFound
+	}
+	return f, err
+}
+
+func (s *Store) GetFile(ctx context.Context, id string) (File, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+fileColumns+` FROM files WHERE id = ?`, id)
+	f, err := scanFile(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return File{}, ErrNotFound
+	}
+	return f, err
+}
+
+// ListFilesByOwner 分页返回某用户上传的物理文件。
+func (s *Store) ListFilesByOwner(ctx context.Context, ownerID string, page, size int) ([]File, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 || size > 100 {
+		size = 20
+	}
+	var total int64
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM files WHERE uploaded_by = ?`, ownerID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+fileColumns+` FROM files
+		WHERE uploaded_by = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+		ownerID, size, (page-1)*size)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]File, 0, size)
+	for rows.Next() {
+		f, err := scanFile(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, f)
+	}
+	return out, total, rows.Err()
+}
+
+// AddUploadUsage 结算配额占用；delta 为负时用于回收，结果不会低于 0。
+func (s *Store) AddUploadUsage(ctx context.Context, userID string, delta int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users
+		SET upload_used_bytes = MAX(upload_used_bytes + ?, 0)
+		WHERE id = ?`, delta, userID)
+	return err
+}
+
+// ensureSchemaUpgrades 对已存在的老库做增量补丁（新库由 schema.sql 直接建好）。
+func (s *Store) ensureSchemaUpgrades(ctx context.Context) error {
+	has, err := s.hasColumn(ctx, "files", "uploaded_by")
+	if err != nil {
+		return err
+	}
+	if !has {
+		if _, err := s.db.ExecContext(ctx,
+			`ALTER TABLE files ADD COLUMN uploaded_by TEXT REFERENCES users(id) ON DELETE SET NULL`); err != nil {
+			return err
+		}
+	}
+	_, err = s.db.ExecContext(ctx,
+		`CREATE INDEX IF NOT EXISTS ix_files_owner ON files(uploaded_by, created_at)`)
+	return err
+}
+
+func (s *Store) hasColumn(ctx context.Context, table, column string) (bool, error) {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if strings.EqualFold(name, column) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func intPtr(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int64
+	return &n
+}
+
+func nullStrPtr(v *string) any {
+	if v == nil || *v == "" {
+		return nil
+	}
+	return *v
+}
+
+func nullIntPtr(v *int64) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}

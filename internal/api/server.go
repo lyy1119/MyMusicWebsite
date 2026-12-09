@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tus/tusd/v2/pkg/handler"
+
 	"github.com/lyy1119/MyMusicWebsite/internal/auth"
 	"github.com/lyy1119/MyMusicWebsite/internal/cache"
 	"github.com/lyy1119/MyMusicWebsite/internal/config"
@@ -27,11 +29,28 @@ type Server struct {
 	mail     *mail.Sender
 	kv       cache.KV
 	log      *slog.Logger
-	started  time.Time
+	started   time.Time
+	tus       *handler.UnroutedHandler
+	uploadTmp string
 }
 
-func New(cfg config.Config, st *store.Store, kv cache.KV, a *auth.Service, m *mail.Sender, log *slog.Logger) *Server {
-	return &Server{cfg: cfg, store: st, kv: kv, auth: a, mail: m, log: log, started: time.Now()}
+func New(cfg config.Config, st *store.Store, kv cache.KV, a *auth.Service, m *mail.Sender, log *slog.Logger) (*Server, error) {
+	s := &Server{cfg: cfg, store: st, kv: kv, auth: a, mail: m, log: log, started: time.Now()}
+	if err := s.initUploads(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// canUpload 要求登录且不是听众角色。
+func (s *Server) canUpload(next http.HandlerFunc) http.HandlerFunc {
+	return s.authed(func(w http.ResponseWriter, r *http.Request) {
+		if u := userFrom(r); u.Role == "audience" {
+			writeProblem(w, http.StatusForbidden, "无权限", "听众角色不支持上传")
+			return
+		}
+		next(w, r)
+	})
 }
 
 // Handler 组装路由与中间件。
@@ -45,6 +64,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/refresh", s.handleRefresh)
 	mux.HandleFunc("POST /api/auth/logout", s.authed(s.handleLogout))
+
+	mux.HandleFunc("POST /api/media/upload", s.canUpload(s.handleSmallUpload))
+	mux.HandleFunc("GET /api/media/files", s.canUpload(s.handleListFiles))
+	mux.HandleFunc("POST /api/media/uploads", s.canUpload(s.handleTusPost))
+	mux.HandleFunc("HEAD /api/media/uploads/{id}", s.authed(s.handleTusHead))
+	mux.HandleFunc("PATCH /api/media/uploads/{id}", s.authed(s.handleTusPatch))
+	mux.HandleFunc("DELETE /api/media/uploads/{id}", s.authed(s.handleTusDelete))
+	mux.HandleFunc("GET /api/media/uploads/{id}/result", s.authed(s.handleUploadResult))
 
 	mux.HandleFunc("GET /api/me", s.authed(s.handleGetMe))
 	mux.HandleFunc("PATCH /api/me", s.authed(s.handleUpdateMe))
@@ -81,7 +108,10 @@ func (s *Server) cors(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers",
+				"Authorization,Content-Type,Tus-Resumable,Upload-Length,Upload-Offset,Upload-Metadata,Upload-Defer-Length")
+			w.Header().Set("Access-Control-Expose-Headers",
+				"Location,Upload-Offset,Upload-Length,Tus-Resumable,Tus-Version,Tus-Extension")
 			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS")
 		}
 		if r.Method == http.MethodOptions {

@@ -1,0 +1,48 @@
+# 本地部署：app（静态编译的 Go 单文件 + 内置管理台）+ redis（验证码/会话）
+# 用法：cp .env.example .env && 填好 SMTP/JWT_SECRET，然后 docker compose up -d --build
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mymusicwebsite:local
+    container_name: mymusicwebsite
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      ADDR: ":8080"
+      DB_PATH: /data/app.db
+      MEDIA_ROOT: /data/media
+      ADMIN_DIST: /app/Admin/dist
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      DEV_MODE: "false"
+    volumes:
+      - appdata:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    container_name: mymusicwebsite-redis
+    restart: unless-stopped
+    # 会话与验证码要能跨重启存活，按 Readme 3.2 的约定开 AOF everysec
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  appdata:
+  redisdata:

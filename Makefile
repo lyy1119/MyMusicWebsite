@@ -1,7 +1,7 @@
-# MyMusicWebsite · 常用开发命令
+# MyMusicWebsite · 开发与构建命令
 #
-# 说明：本机 Go 安装在仓库内的 .toolchain/（不入库），用 make 会自动指过去；
-#      若系统已装 Go，可忽略 GO 相关变量直接执行。
+# 说明：本机 Go 安装在仓库内的 .toolchain/（已 gitignore），make 会自动指过去；
+#      若系统已装 Go，可用 `make GO=$(command -v go)` 或直接 export PATH 后用系统 Go。
 
 GO ?= $(shell command -v go 2>/dev/null || echo $(CURDIR)/.toolchain/go/bin/go)
 GOROOT ?= $(CURDIR)/.toolchain/go
@@ -9,22 +9,45 @@ GOPATH ?= $(CURDIR)/.toolchain/gopath
 GOCACHE ?= $(CURDIR)/.toolchain/gocache
 export GOROOT GOPATH GOCACHE
 
-BINARY := mymusicwebsite
+BINARY  := mymusicwebsite
+DIST    := dist
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# 静态编译：不依赖 libc，可直接丢进 scratch/alpine；-s -w 去掉符号表，-trimpath 去掉本机路径
+LDFLAGS := -s -w -X main.version=$(VERSION)
+BUILDFLAGS := -trimpath -ldflags "$(LDFLAGS)"
 
-.PHONY: help build run vet test fmt admin-install admin-dev admin-build clean
+IMAGE   ?= mymusicwebsite:local
+
+.PHONY: help build build-linux build-all run vet test fmt check admin-install admin-dev admin-build docker-build docker-run docker-up docker-down clean
 
 help:
+	@echo "make build          本机静态编译到 ./$(BINARY)"
+	@echo "make build-linux    linux/amd64 静态编译到 dist/"
+	@echo "make build-all      linux/amd64 + linux/arm64 + darwin/arm64 静态编译"
 	@echo "make run            启动后端（:8080）"
-	@echo "make build          编译单文件可执行程序 $(BINARY)"
-	@echo "make vet            静态检查"
-	@echo "make test           运行 Go 测试"
+	@echo "make check          vet + 单测（提交前跑这个）"
 	@echo "make admin-install  安装管理后台依赖"
-	@echo "make admin-dev      启动管理后台开发服务器（:5174，代理 /api → :8080）"
+	@echo "make admin-dev      管理后台开发服务器（:5174，代理 /api → :8080）"
 	@echo "make admin-build    构建管理后台到 Admin/dist"
-	@echo "make clean          清理构建产物与本地数据"
+	@echo "make docker-build   本地构建镜像（多阶段：前端构建 + 静态编译 + alpine/ffmpeg）"
+	@echo "make docker-up      docker compose 起 app + redis"
+	@echo "make clean          清理构建产物"
 
 build:
-	$(GO) build -o $(BINARY) .
+	CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o $(BINARY) .
+	@echo "built ./$(BINARY) ($(VERSION))"
+
+build-linux:
+	@mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build $(BUILDFLAGS) -o $(DIST)/$(BINARY)-linux-amd64 .
+	@ls -lh $(DIST)/$(BINARY)-linux-amd64
+
+build-all:
+	@mkdir -p $(DIST)
+	CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 $(GO) build $(BUILDFLAGS) -o $(DIST)/$(BINARY)-linux-amd64 .
+	CGO_ENABLED=0 GOOS=linux  GOARCH=arm64 $(GO) build $(BUILDFLAGS) -o $(DIST)/$(BINARY)-linux-arm64 .
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build $(BUILDFLAGS) -o $(DIST)/$(BINARY)-darwin-arm64 .
+	@ls -lh $(DIST)
 
 run:
 	$(GO) run .
@@ -38,6 +61,9 @@ test:
 fmt:
 	$(GO) fmt ./...
 
+check: vet test
+	@echo "check passed"
+
 admin-install:
 	cd Admin && npm install --cache /tmp/npmcache
 
@@ -47,6 +73,18 @@ admin-dev:
 admin-build:
 	cd Admin && npm run build
 
+docker-build:
+	docker build -t $(IMAGE) .
+
+docker-run:
+	docker run --rm -p 8080:8080 -v "$(CURDIR)/data:/data" --env-file .env $(IMAGE)
+
+docker-up:
+	docker compose up -d --build
+
+docker-down:
+	docker compose down
+
 clean:
 	rm -f $(BINARY)
-	rm -rf Admin/dist data
+	rm -rf $(DIST) Admin/dist data

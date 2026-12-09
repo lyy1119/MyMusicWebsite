@@ -138,7 +138,7 @@
 
 #### 3.3 与数据库结构的一致性
 
-* `schema.sql`（schema v3）已同步调整：移除 `email_codes`、`sessions` 两张表；`themes`、`totp_recovery_codes` 以及 `users` 的 TOTP 字段均标注为「暂缓 / 预留」占位；新增 `listen_history` 承载收听历史。
+* `schema.sql`（schema v4）已同步调整：移除 `email_codes`、`sessions` 两张表；`themes`、`totp_recovery_codes` 以及 `users` 的 TOTP 字段均标注为「暂缓 / 预留」占位；新增 `listen_history` 承载收听历史；`files` 增加 `uploaded_by` 记录首个上传者（秒传不改写、不重复计费）。
 
 #### 3.4 大文件上传
 
@@ -185,3 +185,34 @@ make admin-build        # 产物 Admin/dist，后端会自动托管在 /admin/
 
 后端启动时若检测到 `Admin/dist`，会把它挂在 `/admin/` 下（`ADMIN_DIST` 可改路径），
 因此小规模部署可以只跑一个进程；生产环境仍推荐 Nginx 托管静态资源并反代 `/api`。
+
+#### 4.4 文件上传
+
+两条通道，按大小自动选择：
+
+| 通道 | 接口 | 适用 |
+| --- | --- | --- |
+| 单次上传 | `POST /api/media/upload`（multipart，字段 `file`） | ≤ 32 MB 的音频、歌词、封面 |
+| 分片续传 | `POST /api/media/uploads` 创建 → `PATCH` 逐片 → `GET .../result` | 大于 32 MB 的音视频，基于 tus 1.0 协议，断点续传 |
+
+* 去重：按 SHA-256 秒传，命中已有文件直接复用，不重复占用空间也不计入配额。
+* 落盘：`MEDIA_ROOT/ab/cd/<sha256><ext>`，内容寻址，便于备份与迁移。
+* 元数据：有 `ffprobe` 时自动写入时长、码率、编码、采样率、位深、声道与分辨率；未安装时跳过探测，上传照常成功。
+* 配额：`users.upload_limit_bytes = -1` 表示无限制；听众角色（audience）不允许上传。
+* 上传但尚未挂到媒资条目的文件 `ref_count = 0`，不会立刻被 GC（只有引用计数从正数降到 0 才会标记 `orphaned_at`）。
+
+管理台已内置上传页（`/admin/upload`）：小文件直传、大文件自动切到 tus 分片并支持暂停 / 继续 / 取消，完成后显示秒传结果与 `file_id`。
+
+#### 4.5 Docker 本地编译部署
+
+```bash
+cp .env.example .env        # 至少设置 JWT_SECRET（openssl rand -hex 32）
+docker compose up -d --build
+```
+
+* 多阶段构建：`node:22-alpine` 构建管理台 → `golang:1.27-alpine` 静态编译（`CGO_ENABLED=0 -trimpath -ldflags "-s -w"`）→ `alpine:3.21` 运行时安装 ffmpeg，镜像内不需要 Go / Node。
+* `redis` 服务开启 AOF（`appendfsync everysec`），承载验证码与会话；容器重启后未过期的登录态仍可用。
+* 数据落在 `appdata` 卷（`/data`：SQLite 与媒体文件）与 `redisdata` 卷，重建容器不丢数据。
+* 首次启动仍会随机生成管理员，凭证写入容器内 `/data/admin_credentials.txt`，可用
+  `docker compose exec app cat /data/admin_credentials.txt` 查看。
+* 不用 Docker 也可以 `make build` 得到静态单文件（约 15 MB），直接跑在 Alpine + ffmpeg 上。

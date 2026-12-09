@@ -8,6 +8,7 @@ import { JobsPage } from './pages/JobsPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { UploadPage } from './pages/UploadPage';
 import { UsersPage } from './pages/UsersPage';
 
 const router = createBrowserRouter(
@@ -20,6 +21,7 @@ const router = createBrowserRouter(
           element: <AppLayout />,
           children: [
             { index: true, element: <DashboardPage /> },
+            { path: 'upload', element: <UploadPage /> },
             { path: 'users', element: <UsersPage /> },
             { path: 'settings', element: <SettingsPage /> },
             { path: 'audit', element: <AuditLogsPage /> },

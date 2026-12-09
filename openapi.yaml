@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.1.0
+  version: 2.2.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -522,6 +522,25 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Problem'}
         '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/media/files:
+    get:
+      tags: [Media]
+      summary: 我上传的物理文件
+      description: |
+        按上传时间倒序返回当前账号上传过的文件（不含他人上传的同一份内容）。
+        秒传命中的文件不改变归属，也不会重复计入配额。
+      operationId: listMyFiles
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+      responses:
+        '200':
+          description: 文件分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FilePage'}
+        '403': {$ref: '#/components/responses/Forbidden'}
 
   # ---- 大文件断点续传（tus 1.0，服务端内嵌 tusd；客户端可用任意 tus 客户端库）----
   /api/media/uploads:
@@ -1701,6 +1720,9 @@ components:
         size_bytes: {type: integer, format: int64}
         mime_type: {type: string}
         kind: {type: string, enum: [audio, video, lyrics, image, other]}
+        original_name: {type: [string, 'null']}
+        uploaded_by: {type: [string, 'null'], description: 首次上传者，秒传不改写}
+        ref_count: {type: integer, description: 被媒资关联的次数，0 表示尚未挂到任何条目}
         duration_ms: {type: [integer, 'null']}
         bitrate_kbps: {type: [integer, 'null']}
         codec: {type: [string, 'null']}
@@ -1709,6 +1731,15 @@ components:
         channels: {type: [integer, 'null']}
         width: {type: [integer, 'null']}
         height: {type: [integer, 'null']}
+
+    FilePage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/FileRef'}}
+        total: {type: integer}
+        page: {type: integer}
+        page_size: {type: integer}
 
     UploadResponse:
       type: object

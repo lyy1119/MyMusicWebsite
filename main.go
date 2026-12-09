@@ -24,6 +24,9 @@ import (
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
+// version 由 make build 通过 -ldflags "-X main.version=..." 注入。
+var version = "dev"
+
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
@@ -65,18 +68,23 @@ func main() {
 		os.Exit(1)
 	}
 
-	srv := api.New(cfg, st, kv, authSvc, sender, logger)
+	srv, err := api.New(cfg, st, kv, authSvc, sender, logger)
+	if err != nil {
+		logger.Error("初始化 API 失败", "err", err)
+		os.Exit(1)
+	}
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		ReadHeaderTimeout: 15 * time.Second,
+		// 上传大文件可能持续很久：不设整体读写超时，由 tusd 的 NetworkTimeout 和连接空闲超时兜底。
+		ReadTimeout:  0,
+		WriteTimeout: 0,
+		IdleTimeout:  120 * time.Second,
 	}
 
 	go func() {
-		logger.Info("HTTP 服务已启动", "addr", cfg.Addr, "admin_dist", cfg.AdminDist)
+		logger.Info("HTTP 服务已启动", "addr", cfg.Addr, "version", version, "admin_dist", cfg.AdminDist)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("服务异常退出", "err", err)
 			os.Exit(1)

@@ -1,0 +1,475 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/tus/tusd/v2/pkg/filestore"
+	"github.com/tus/tusd/v2/pkg/handler"
+	"github.com/tus/tusd/v2/pkg/memorylocker"
+
+	"github.com/lyy1119/MyMusicWebsite/internal/media"
+	"github.com/lyy1119/MyMusicWebsite/internal/store"
+)
+
+const (
+	// maxUploadBytes 单个上传的总上限。
+	maxUploadBytes int64 = 4 << 30
+	// uploadStateTTL 上传会话状态的保留时间。
+	uploadStateTTL = 7 * 24 * time.Hour
+)
+
+// uploadState 记录一次大文件上传的归属与收尾结果，存于 Redis（key: upload:{id}）。
+type uploadState struct {
+	UploadID      string `json:"upload_id"`
+	OwnerID       string `json:"owner_id"`
+	State         string `json:"state"` // uploading / completed / failed / expired
+	FileID        string `json:"file_id,omitempty"`
+	Deduplicated  bool   `json:"deduplicated"`
+	ReceivedBytes int64  `json:"received_bytes"`
+	OriginalName  string `json:"original_name,omitempty"`
+	Error         string `json:"error,omitempty"`
+	CreatedAt     int64  `json:"created_at"`
+}
+
+type uploadedFile struct {
+	File         store.File `json:"file"`
+	Deduplicated bool       `json:"deduplicated"`
+}
+
+// initUploads 初始化 tusd（内嵌 unrouted handler）与临时目录。
+func (s *Server) initUploads() error {
+	tmpDir := filepath.Join(s.cfg.MediaRoot, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		return fmt.Errorf("创建上传临时目录失败: %w", err)
+	}
+	s.uploadTmp = tmpDir
+
+	fs := filestore.New(tmpDir)
+	composer := handler.NewStoreComposer()
+	fs.UseIn(composer)
+	composer.UseLocker(memorylocker.New())
+
+	h, err := handler.NewUnroutedHandler(handler.Config{
+		StoreComposer:             composer,
+		BasePath:                  "/api/media/uploads",
+		MaxSize:                   maxUploadBytes,
+		DisableDownload:           true,
+		PreUploadCreateCallback:   s.tusPreCreate,
+		PreFinishResponseCallback: s.tusPostFinish,
+	})
+	if err != nil {
+		return fmt.Errorf("初始化 tus 处理器失败: %w", err)
+	}
+	s.tus = h
+	return nil
+}
+
+// tusPreCreate 在创建上传会话前鉴权、校配额，并预生成上传 ID 以便绑定归属。
+func (s *Server) tusPreCreate(hook handler.HookEvent) (handler.HTTPResponse, handler.FileInfoChanges, error) {
+	u := userFromContext(hook.Context)
+	if u == nil {
+		return handler.HTTPResponse{}, handler.FileInfoChanges{},
+			handler.NewError("ERR_UNAUTHORIZED", "未登录", http.StatusUnauthorized)
+	}
+	if u.Role == "audience" {
+		return handler.HTTPResponse{}, handler.FileInfoChanges{},
+			handler.NewError("ERR_FORBIDDEN", "听众角色不支持上传", http.StatusForbidden)
+	}
+	if hook.Upload.Size > 0 {
+		if err := s.checkQuota(u, hook.Upload.Size); err != nil {
+			return handler.HTTPResponse{}, handler.FileInfoChanges{},
+				handler.NewError("ERR_QUOTA", err.Error(), http.StatusRequestEntityTooLarge)
+		}
+	}
+
+	id := uuid.NewString()
+	state := uploadState{
+		UploadID: id, OwnerID: u.ID, State: "uploading",
+		OriginalName: decodeMetadataName(hook.Upload.MetaData),
+		CreatedAt:    time.Now().Unix(),
+	}
+	if err := s.saveUploadState(hook.Context, state); err != nil {
+		return handler.HTTPResponse{}, handler.FileInfoChanges{},
+			handler.NewError("ERR_INTERNAL", "上传会话保存失败", http.StatusInternalServerError)
+	}
+	return handler.HTTPResponse{}, handler.FileInfoChanges{ID: id}, nil
+}
+
+// tusPostFinish 在传输完成后做哈希、探测、去重、入库与配额结算。
+// 注意：这里不向客户端抛错（传输本身已成功），失败原因写入状态供 /result 查询。
+func (s *Server) tusPostFinish(hook handler.HookEvent) (handler.HTTPResponse, error) {
+	ctx := hook.Context
+	id := hook.Upload.ID
+
+	state, _ := s.loadUploadState(ctx, id)
+	owner := state.OwnerID
+	if owner == "" {
+		if u := userFromContext(ctx); u != nil {
+			owner = u.ID
+		}
+	}
+
+	src := filepath.Join(s.uploadTmp, id)
+	if _, err := os.Stat(src); err != nil {
+		s.markUploadFailed(ctx, id, "上传临时文件不存在")
+		return handler.HTTPResponse{}, nil
+	}
+
+	name := state.OriginalName
+	if name == "" {
+		name = decodeMetadataName(hook.Upload.MetaData)
+	}
+	if name == "" {
+		name = id
+	}
+
+	file, dedup, err := s.finalizeUpload(ctx, src, name, owner)
+	// 收尾后清理 tusd 的元数据文件。
+	_ = os.Remove(src + ".info")
+	if err != nil {
+		s.log.Error("上传收尾失败", "upload_id", id, "err", err)
+		s.markUploadFailed(ctx, id, err.Error())
+		return handler.HTTPResponse{}, nil
+	}
+
+	state.State = "completed"
+	state.FileID = file.ID
+	state.Deduplicated = dedup
+	state.ReceivedBytes = file.SizeBytes
+	if err := s.saveUploadState(ctx, state); err != nil {
+		s.log.Warn("保存上传结果失败", "upload_id", id, "err", err)
+	}
+	s.log.Info("上传完成", "upload_id", id, "file_id", file.ID, "size", file.SizeBytes, "dedup", dedup)
+	return handler.HTTPResponse{}, nil
+}
+
+func (s *Server) markUploadFailed(ctx context.Context, id, msg string) {
+	state, err := s.loadUploadState(ctx, id)
+	if err != nil {
+		state = uploadState{UploadID: id, CreatedAt: time.Now().Unix()}
+	}
+	state.State = "failed"
+	state.Error = msg
+	_ = s.saveUploadState(ctx, state)
+}
+
+func (s *Server) saveUploadState(ctx context.Context, st uploadState) error {
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return s.kv.Set(ctx, "upload:"+st.UploadID, string(raw), uploadStateTTL)
+}
+
+func (s *Server) loadUploadState(ctx context.Context, id string) (uploadState, error) {
+	raw, err := s.kv.Get(ctx, "upload:"+id)
+	if err != nil {
+		return uploadState{}, err
+	}
+	var st uploadState
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		return uploadState{}, err
+	}
+	return st, nil
+}
+
+// ---------------------------------------------------------------- tus 路由
+
+func (s *Server) handleTusPost(w http.ResponseWriter, r *http.Request) {
+	if s.tus == nil {
+		writeProblem(w, http.StatusServiceUnavailable, "上传服务不可用", "tus 处理器未初始化")
+		return
+	}
+	s.tus.PostFile(w, r)
+}
+
+func (s *Server) handleTusHead(w http.ResponseWriter, r *http.Request) {
+	if !s.tusOwned(w, r) {
+		return
+	}
+	s.tus.HeadFile(w, tusSubPath(r))
+}
+
+func (s *Server) handleTusPatch(w http.ResponseWriter, r *http.Request) {
+	if !s.tusOwned(w, r) {
+		return
+	}
+	s.tus.PatchFile(w, tusSubPath(r))
+}
+
+func (s *Server) handleTusDelete(w http.ResponseWriter, r *http.Request) {
+	if !s.tusOwned(w, r) {
+		return
+	}
+	id := r.PathValue("id")
+	s.tus.DelFile(w, tusSubPath(r))
+	_ = s.kv.Del(r.Context(), "upload:"+id)
+}
+
+// tusSubPath 把 /api/media/uploads/{id} 改写成 /{id}：
+// tusd 的 UnroutedHandler 要求传入的路径已经剥掉 BasePath，否则会把整段当上传 ID。
+func tusSubPath(r *http.Request) *http.Request {
+	id := r.PathValue("id")
+	r2 := r.Clone(r.Context())
+	r2.URL.Path = "/" + id
+	return r2
+}
+
+// tusOwned 校验上传会话存在且归属当前用户（或调用方是管理员）。
+func (s *Server) tusOwned(w http.ResponseWriter, r *http.Request) bool {
+	id := r.PathValue("id")
+	u := userFrom(r)
+	state, err := s.loadUploadState(r.Context(), id)
+	if err != nil {
+		writeProblem(w, http.StatusNotFound, "上传会话不存在", "可能已过期或已被取消")
+		return false
+	}
+	if u == nil || (state.OwnerID != "" && state.OwnerID != u.ID && u.Role != "admin") {
+		writeProblem(w, http.StatusForbidden, "无权限", "该上传会话不属于当前账号")
+		return false
+	}
+	return true
+}
+
+// handleUploadResult 供客户端在传输完成后获取最终 file_id。
+func (s *Server) handleUploadResult(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	u := userFrom(r)
+	state, err := s.loadUploadState(r.Context(), id)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"upload_id": id, "state": "expired", "received_bytes": 0,
+			"error": "上传会话不存在或已过期",
+		})
+		return
+	}
+	if u == nil || (state.OwnerID != "" && state.OwnerID != u.ID && u.Role != "admin") {
+		writeProblem(w, http.StatusForbidden, "无权限", "该上传会话不属于当前账号")
+		return
+	}
+
+	resp := map[string]any{
+		"upload_id":      state.UploadID,
+		"state":          state.State,
+		"deduplicated":   state.Deduplicated,
+		"received_bytes": state.ReceivedBytes,
+	}
+	if state.FileID != "" {
+		if f, err := s.store.GetFile(r.Context(), state.FileID); err == nil {
+			resp["file"] = f
+		}
+	}
+	if state.Error != "" {
+		resp["error"] = state.Error
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// ---------------------------------------------------------------- 小文件直传
+
+func (s *Server) handleSmallUpload(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	// 外层限流留 1 MB 余量给 multipart 边界与头部；真正的文件大小由 header.Size 严格限制在 32 MB。
+	r.Body = http.MaxBytesReader(w, r.Body, singleShotMaxBytes+(1<<20))
+
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		writeProblem(w, http.StatusRequestEntityTooLarge, "文件过大或格式错误",
+			fmt.Sprintf("单次上传上限 %d MB，更大的文件请走分片上传", singleShotMaxBytes>>20))
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "缺少文件", "请用 multipart/form-data 的 file 字段上传")
+		return
+	}
+	defer file.Close()
+
+	if header.Size > singleShotMaxBytes {
+		writeProblem(w, http.StatusRequestEntityTooLarge, "文件过大",
+			fmt.Sprintf("单次上传上限 %d MB，更大的文件请走分片上传", singleShotMaxBytes>>20))
+		return
+	}
+	if err := s.checkQuota(u, header.Size); err != nil {
+		writeProblem(w, http.StatusRequestEntityTooLarge, "配额不足", err.Error())
+		return
+	}
+
+	tmp, err := os.CreateTemp(s.uploadTmp, "direct-*")
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "写入失败", err.Error())
+		return
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpPath) }
+
+	written, err := io.Copy(tmp, file)
+	closeErr := tmp.Close()
+	if err != nil || closeErr != nil {
+		cleanup()
+		writeProblem(w, http.StatusInternalServerError, "写入失败", fmt.Sprint(err, closeErr))
+		return
+	}
+
+	name := header.Filename
+	if name == "" {
+		name = "upload.bin"
+	}
+	f, dedup, err := s.finalizeUpload(r.Context(), tmpPath, name, u.ID)
+	if err != nil {
+		cleanup()
+		writeProblem(w, http.StatusInternalServerError, "保存失败", err.Error())
+		return
+	}
+
+	s.store.InsertAudit(r.Context(), u.ID, "media.upload", "file", f.ID,
+		map[string]any{"name": name, "size": written, "dedup": dedup}, clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusCreated, uploadedFile{File: f, Deduplicated: dedup})
+}
+
+// handleListFiles 返回当前用户上传过的物理文件。
+func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r)
+	page, size := pagination(r, 20)
+	items, total, err := s.store.ListFilesByOwner(r.Context(), u.ID, page, size)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items, "total": total, "page": page, "page_size": size,
+	})
+}
+
+// ---------------------------------------------------------------- 收尾与校验
+
+// finalizeUpload 是两条上传通道共用的收尾逻辑：哈希 -> 去重 -> 探测 -> 落盘 -> 入库 -> 结算配额。
+func (s *Server) finalizeUpload(ctx context.Context, src, originalName, ownerID string) (store.File, bool, error) {
+	sha, size, err := media.HashFile(src)
+	if err != nil {
+		return store.File{}, false, fmt.Errorf("计算哈希失败: %w", err)
+	}
+	if existing, err := s.store.GetFileBySHA(ctx, sha); err == nil {
+		_ = os.Remove(src)
+		return existing, true, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return store.File{}, false, err
+	}
+
+	mimeType := media.DetectMIME(originalName)
+	kind := media.KindFor(originalName, mimeType)
+
+	var probe media.Probe
+	if p, err := media.ProbeFile(ctx, src); err != nil {
+		if !errors.Is(err, media.ErrProbeUnavailable) {
+			s.log.Warn("ffprobe 探测失败，按无元数据处理", "err", err)
+		}
+	} else {
+		probe = p
+	}
+
+	rel := media.ContentPath(sha, strings.ToLower(filepath.Ext(originalName)))
+	dest := filepath.Join(s.cfg.MediaRoot, rel)
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return store.File{}, false, err
+	}
+	if err := os.Rename(src, dest); err != nil {
+		if err := copyFile(src, dest); err != nil {
+			return store.File{}, false, fmt.Errorf("移动文件失败: %w", err)
+		}
+		_ = os.Remove(src)
+	}
+
+	uploader := ownerID
+	f := store.File{
+		ID: uuid.NewString(), SHA256: sha, SizeBytes: size, MimeType: mimeType, Kind: kind,
+		StoragePath: rel, OriginalName: &originalName, UploadedBy: &uploader,
+		DurationMS: probe.DurationMS, BitrateKbps: probe.BitrateKbps, Codec: probe.Codec,
+		SampleRate: probe.SampleRate, BitsPerSample: probe.BitsPerSample,
+		Channels: probe.Channels, Width: probe.Width, Height: probe.Height,
+	}
+
+	created, err := s.store.CreateFile(ctx, f)
+	if errors.Is(err, store.ErrConflict) {
+		// 并发写入同一内容：保留先入库的那条，丢弃本次落盘副本。
+		_ = os.Remove(dest)
+		if existing, e := s.store.GetFileBySHA(ctx, sha); e == nil {
+			return existing, true, nil
+		}
+		return store.File{}, false, err
+	}
+	if err != nil {
+		_ = os.Remove(dest)
+		return store.File{}, false, err
+	}
+
+	if err := s.store.AddUploadUsage(ctx, ownerID, size); err != nil {
+		s.log.Warn("结算上传配额失败", "user", ownerID, "err", err)
+	}
+	return created, false, nil
+}
+
+func (s *Server) checkQuota(u *store.User, size int64) error {
+	if u == nil {
+		return errors.New("未登录")
+	}
+	if u.Role == "audience" {
+		return errors.New("听众角色不支持上传")
+	}
+	if u.UploadLimitBytes == -1 {
+		return nil
+	}
+	if u.UploadUsedBytes+size > u.UploadLimitBytes {
+		return fmt.Errorf("已用 %d 字节，配额 %d 字节，本次需要 %d 字节",
+			u.UploadUsedBytes, u.UploadLimitBytes, size)
+	}
+	return nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	if _, err := io.Copy(out, in); err != nil {
+		return err
+	}
+	return out.Sync()
+}
+
+func userFromContext(ctx context.Context) *store.User {
+	u, _ := ctx.Value(ctxUser).(*store.User)
+	return u
+}
+
+// decodeMetadataName 从 tus 的 Upload-Metadata 中取文件名（值为 base64，兼容明文）。
+func decodeMetadataName(md handler.MetaData) string {
+	if md == nil {
+		return ""
+	}
+	for _, key := range []string{"filename", "name"} {
+		if v, ok := md[key]; ok && v != "" {
+			if decoded, err := base64.StdEncoding.DecodeString(v); err == nil && len(decoded) > 0 {
+				return string(decoded)
+			}
+			return v
+		}
+	}
+	return ""
+}

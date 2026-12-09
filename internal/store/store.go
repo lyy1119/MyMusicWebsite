@@ -64,6 +64,9 @@ func (s *Store) Migrate(ctx context.Context, schema string) error {
 			return fmt.Errorf("apply schema: %w", err)
 		}
 	}
+	if err := s.ensureSchemaUpgrades(ctx); err != nil {
+		return err
+	}
 	return s.seedSettings(ctx)
 }
 

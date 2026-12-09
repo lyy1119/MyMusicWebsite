@@ -1,0 +1,14 @@
+.git
+.gitignore
+.toolchain
+data
+dist
+mymusicwebsite
+mymusicwebsite-*
+Admin/node_modules
+Admin/dist
+*.log
+.env
+*.db
+*.db-shm
+*.db-wal

@@ -48,3 +48,6 @@ Admin/dist/
 # 单文件可执行产物
 /mymusicwebsite
 /mymusicwebsite-*
+
+# 静态编译产物目录
+dist/

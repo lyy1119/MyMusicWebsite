@@ -352,6 +352,29 @@ body {
   justify-content: center;
 }
 
+/* ---------- 上传页 ---------- */
+.upload-dragger .ant-upload-drag {
+  background: #fafcff;
+  border-color: #d6e4ff;
+}
+
+.upload-dragger .ant-upload-drag:hover {
+  border-color: #4096ff;
+}
+
+.upload-dragger .ant-upload-btn {
+  padding: 28px 16px !important;
+}
+
+.upload-file-name {
+  max-width: 100%;
+}
+
+.upload-file-name .ant-typography {
+  max-width: 720px;
+  word-break: break-all;
+}
+
 /* ---------- 404 ---------- */
 .not-found {
   min-height: 100vh;

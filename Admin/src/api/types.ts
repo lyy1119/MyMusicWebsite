@@ -14,6 +14,47 @@ export type JobType =
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled';
 export type StorageKind = 'audio' | 'video' | 'image' | 'lyrics' | 'other';
 
+/** 已落盘文件（/api/media/files 与上传结果共用）。 */
+export interface FileRef {
+  id: string;
+  sha256: string;
+  size_bytes: number;
+  mime_type: string;
+  kind: StorageKind;
+  duration_ms: number | null;
+  bitrate_kbps: number | null;
+  codec: string | null;
+  sample_rate: number | null;
+  bits_per_sample: number | null;
+  channels: number | null;
+  width: number | null;
+  height: number | null;
+  original_name: string | null;
+  uploaded_by: string | null;
+  ref_count: number;
+  created_at: number;
+}
+
+export type FilePage = Page<FileRef>;
+
+/** POST /api/media/upload 的响应。 */
+export interface UploadResponse {
+  file: FileRef;
+  deduplicated: boolean;
+}
+
+export type UploadState = 'uploading' | 'finalizing' | 'completed' | 'failed' | 'expired';
+
+/** GET /api/media/uploads/{uploadId}/result 的响应。 */
+export interface UploadResult {
+  upload_id: string;
+  state: UploadState;
+  file?: FileRef;
+  deduplicated?: boolean;
+  received_bytes?: number;
+  error?: string;
+}
+
 export interface User {
   id: string;
   handle: string;
