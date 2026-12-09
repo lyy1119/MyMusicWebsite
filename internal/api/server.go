@@ -174,7 +174,10 @@ func claimsFrom(r *http.Request) *auth.Claims {
 // authed 校验访问令牌并把最新用户写入上下文。
 func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		token := bearerToken(r)
+		token, duplicated := bearerToken(r)
+		if duplicated {
+			s.log.Warn("Authorization 头重复，已取最后一个令牌", "path", r.URL.Path, "method", r.Method)
+		}
 		if token == "" {
 			writeProblem(w, http.StatusUnauthorized, "未登录", "缺少访问令牌")
 			return
@@ -229,12 +232,24 @@ func (s *Server) revoked(ctx context.Context, jti string) (string, bool) {
 	return v, true
 }
 
-func bearerToken(r *http.Request) string {
-	h := r.Header.Get("Authorization")
-	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
-		return strings.TrimSpace(h[7:])
+// bearerToken 取访问令牌。某些客户端（如 tus-js-client 同时用 headers 选项与
+// onBeforeRequest 设置认证头）会把多个值合并成一个头："Bearer a, Bearer b"。
+// 这里按逗号拆分并取最后一个，兼容这种不规范但有实际发生的情况。
+func bearerToken(r *http.Request) (token string, duplicated bool) {
+	raw := strings.Join(r.Header.Values("Authorization"), ",")
+	if raw == "" {
+		return "", false
 	}
-	return ""
+	parts := strings.Split(raw, ",")
+	count := 0
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if len(part) > 7 && strings.EqualFold(part[:7], "bearer ") {
+			token = strings.TrimSpace(part[7:])
+			count++
+		}
+	}
+	return token, count > 1
 }
 
 // ---------------------------------------------------------------- 响应

@@ -84,16 +84,13 @@ function tokenExpiresSoon(token: string, skewSeconds = 30): boolean {
 
 /**
  * 创建 tus 1.0 分片上传实例。
- * 注意：所有请求（创建、HEAD、PATCH）都会通过 headers/onBeforeRequest 携带 Bearer token。
+ * 注意：所有请求（创建、HEAD、PATCH）的 Bearer token 只在 onBeforeRequest 里设置一次；
+ * 千万不要再用 headers 选项传 Authorization，否则浏览器会发成 "Bearer a, Bearer b"。
  */
 export function createTusUpload(file: File, handlers: TusUploadHandlers = {}): Upload {
   const kindHint = detectKindHint(file);
   const metadata: Record<string, string> = { filename: file.name };
   if (kindHint) metadata.kind_hint = kindHint;
-
-  const token = tokenStore.getAccessToken();
-  const headers: Record<string, string> = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
 
   let upload: Upload;
   upload = new Upload(file, {
@@ -102,7 +99,11 @@ export function createTusUpload(file: File, handlers: TusUploadHandlers = {}): U
     chunkSize: TUS_CHUNK_SIZE,
     uploadSize: file.size,
     retryDelays: [0, 1000, 3000, 5000, 10000],
-    headers,
+    // 注意：不要再用 headers 选项传 Authorization。
+    // tus-js-client 的 XHR 适配层会把每个 setHeader 直接写进 xhr.setRequestHeader，
+    // 同名头在浏览器里是「追加」而非覆盖，最终发出去会变成
+    // "Bearer a, Bearer b"，服务端解析失败并返回 401（看起来像登录过期）。
+    // 认证头统一由下面的 onBeforeRequest 设置，保证只有一份。
     metadata,
     // 续传由页面保存 uploadUrl 后显式传入，成功后移除本地指纹。
     storeFingerprintForResuming: true,
