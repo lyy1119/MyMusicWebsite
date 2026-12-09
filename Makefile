@@ -18,7 +18,7 @@ BUILDFLAGS := -trimpath -ldflags "$(LDFLAGS)"
 
 IMAGE   ?= mymusicwebsite:local
 
-.PHONY: help build build-linux build-all run vet test fmt check admin-install admin-dev admin-build docker-build docker-run docker-up docker-down clean
+.PHONY: help build build-linux build-all run vet test fmt check admin-install admin-dev admin-build web-install web-dev web-build frontend-build docker-build docker-run docker-up docker-down clean
 
 help:
 	@echo "make build          本机静态编译到 ./$(BINARY)"
@@ -29,6 +29,10 @@ help:
 	@echo "make admin-install  安装管理后台依赖"
 	@echo "make admin-dev      管理后台开发服务器（:5174，代理 /api → :8080）"
 	@echo "make admin-build    构建管理后台到 Admin/dist"
+	@echo "make web-install    安装主站 PWA 依赖"
+	@echo "make web-dev        主站 PWA 开发服务器（:5173）"
+	@echo "make web-build      构建主站 PWA 到 Web/dist"
+	@echo "make frontend-build 一次构建管理台 + 主站"
 	@echo "make docker-build   本地构建镜像（多阶段：前端构建 + 静态编译 + alpine/ffmpeg）"
 	@echo "make docker-up      docker compose 起 app + redis"
 	@echo "make clean          清理构建产物"
@@ -73,6 +77,17 @@ admin-dev:
 admin-build:
 	cd Admin && npm run build
 
+web-install:
+	cd Web && npm install --cache /tmp/npmcache
+
+web-dev:
+	cd Web && npm run dev
+
+web-build:
+	cd Web && npm run build
+
+frontend-build: admin-build web-build
+
 docker-build:
 	docker build -t $(IMAGE) .
 
@@ -87,4 +102,4 @@ docker-down:
 
 clean:
 	rm -f $(BINARY)
-	rm -rf $(DIST) Admin/dist data
+	rm -rf $(DIST) Admin/dist Web/dist data

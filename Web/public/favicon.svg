@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="个人音乐站">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7c5cff" />
+      <stop offset="1" stop-color="#241546" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#g)" />
+  <g fill="#fff">
+    <circle cx="24" cy="44.5" r="6.9" />
+    <circle cx="48" cy="40" r="6.9" />
+    <rect x="28.2" y="15.7" width="4.9" height="28.8" />
+    <rect x="51.9" y="11.2" width="4.9" height="28.8" />
+    <path d="M28.2 15.7 L56.8 11.2 L56.8 16.3 L28.2 20.8 Z" />
+  </g>
+</svg>

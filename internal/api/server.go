@@ -23,12 +23,12 @@ import (
 )
 
 type Server struct {
-	cfg      config.Config
-	store    *store.Store
-	auth     *auth.Service
-	mail     *mail.Sender
-	kv       cache.KV
-	log      *slog.Logger
+	cfg       config.Config
+	store     *store.Store
+	auth      *auth.Service
+	mail      *mail.Sender
+	kv        cache.KV
+	log       *slog.Logger
 	started   time.Time
 	tus       *handler.UnroutedHandler
 	uploadTmp string
@@ -75,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/media/entries/{id}", s.canUpload(s.handleUpdateEntry))
 	mux.HandleFunc("DELETE /api/media/entries/{id}", s.canUpload(s.handleDeleteEntry))
 	mux.HandleFunc("GET /api/media/entries/{id}/cover", s.authed(s.handleEntryCover))
+	mux.HandleFunc("GET /api/media/entries/{id}/lyrics", s.authed(s.handleEntryLyrics))
 	mux.HandleFunc("GET /api/media/entries/{id}/stream", s.authed(s.handleEntryStream))
 	mux.HandleFunc("POST /api/media/uploads", s.canUpload(s.handleTusPost))
 	mux.HandleFunc("HEAD /api/media/uploads/{id}", s.authed(s.handleTusHead))
@@ -83,6 +84,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/media/uploads/{id}/result", s.authed(s.handleUploadResult))
 
 	mux.HandleFunc("GET /api/me", s.authed(s.handleGetMe))
+	mux.HandleFunc("POST /api/me/history", s.authed(s.handleRecordHistory))
+	mux.HandleFunc("GET /api/me/history", s.authed(s.handleListHistory))
+	mux.HandleFunc("DELETE /api/me/history", s.authed(s.handleClearHistory))
+	mux.HandleFunc("DELETE /api/me/history/{entryId}", s.authed(s.handleDeleteHistoryItem))
 	mux.HandleFunc("PATCH /api/me", s.authed(s.handleUpdateMe))
 
 	mux.HandleFunc("GET /api/users", s.adminOnly(s.handleListUsers))
@@ -99,7 +104,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/maintenance/gc", s.adminOnly(s.handleTriggerGC))
 
 	// 管理后台静态资源（Admin/dist），存在才挂载；生产由 Nginx 托管亦可。
-	s.mountAdminUI(mux)
+	s.mountStatic(mux)
 
 	return s.recover(s.logRequest(s.cors(mux)))
 }
@@ -184,6 +189,13 @@ func claimsFrom(r *http.Request) *auth.Claims {
 func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, duplicated := bearerToken(r)
+		if token == "" {
+			// <audio src> / <img src> / 新窗口打开无法自定义请求头，
+			// 媒体类只读接口额外接受 ?access_token= 查询参数。
+			if isMediaReadPath(r.URL.Path) {
+				token = strings.TrimSpace(r.URL.Query().Get("access_token"))
+			}
+		}
 		if duplicated {
 			s.log.Warn("Authorization 头重复，已取最后一个令牌", "path", r.URL.Path, "method", r.Method)
 		}
@@ -241,6 +253,13 @@ func (s *Server) revoked(ctx context.Context, jti string) (string, bool) {
 	return v, true
 }
 
+// isMediaReadPath 判断是否是需要支持 query token 的媒体只读路径。
+func isMediaReadPath(path string) bool {
+	return strings.HasSuffix(path, "/stream") ||
+		strings.HasSuffix(path, "/cover") ||
+		strings.HasSuffix(path, "/lyrics")
+}
+
 // bearerToken 取访问令牌。某些客户端（如 tus-js-client 同时用 headers 选项与
 // onBeforeRequest 设置认证头）会把多个值合并成一个头："Bearer a, Bearer b"。
 // 这里按逗号拆分并取最后一个，兼容这种不规范但有实际发生的情况。
@@ -264,10 +283,10 @@ func bearerToken(r *http.Request) (token string, duplicated bool) {
 // ---------------------------------------------------------------- 响应
 
 type problemBody struct {
-	Type   string    `json:"type"`
-	Title  string    `json:"title"`
-	Status int       `json:"status"`
-	Detail string    `json:"detail,omitempty"`
+	Type   string     `json:"type"`
+	Title  string     `json:"title"`
+	Status int        `json:"status"`
+	Detail string     `json:"detail,omitempty"`
 	Errors []fieldErr `json:"errors,omitempty"`
 }
 
@@ -285,7 +304,7 @@ func writeProblemFields(w http.ResponseWriter, status int, title, detail string,
 	w.Header().Set("Content-Type", "application/problem+json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(problemBody{
-		Type: "https://mymusicwebsite.local/problems/" + strings.ToLower(strings.ReplaceAll(title, " ", "-")),
+		Type:  "https://mymusicwebsite.local/problems/" + strings.ToLower(strings.ReplaceAll(title, " ", "-")),
 		Title: title, Status: status, Detail: detail, Errors: fields,
 	})
 }
@@ -335,16 +354,25 @@ func queryInt(r *http.Request, key string, def int) int {
 	return n
 }
 
-// mountAdminUI 在存在 Admin/dist 时提供管理后台静态页面。
-// SPA 深链接（如 /admin/users）必须回落到 index.html，否则刷新即 404。
-func (s *Server) mountAdminUI(mux *http.ServeMux) {
-	dist := s.cfg.AdminDist
+// mountStatic 托管两个前端：
+//   - 主站 PWA（Web/dist）挂在根路径，未命中的路由回落到 index.html
+//   - 管理后台（Admin/dist）挂在 /admin/，同样支持深链接回落
+// 任一个不存在就跳过，方便只跑后端做接口调试。
+func (s *Server) mountStatic(mux *http.ServeMux) {
+	s.mountSPA(mux, "/admin", s.cfg.AdminDist)
+	s.mountSPA(mux, "", s.cfg.WebDist)
+}
+
+// mountSPA 把目录 dist 挂到 prefix（"" 表示根路径），并为 SPA 深链接回落 index.html。
+func (s *Server) mountSPA(mux *http.ServeMux, prefix, dist string) {
+	if dist == "" {
+		return
+	}
 	index := filepath.Join(dist, "index.html")
 	if _, err := os.Stat(index); err != nil {
 		return
 	}
 
-	// serveFile 命中真实文件才返回 true；用 Clean("/"+rel) 兜住路径穿越。
 	serveFile := func(w http.ResponseWriter, r *http.Request, rel string) bool {
 		candidate := filepath.Join(dist, filepath.Clean("/"+rel))
 		if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
@@ -354,25 +382,30 @@ func (s *Server) mountAdminUI(mux *http.ServeMux) {
 		return false
 	}
 
-	mux.HandleFunc("GET /admin/{rest...}", func(w http.ResponseWriter, r *http.Request) {
-		if serveFile(w, r, strings.TrimPrefix(r.URL.Path, "/admin/")) {
-			return
+	if prefix == "" {
+		// 根路径：静态资源直出，其余（前端路由）回落到 index.html
+		root := func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/admin") {
+				http.NotFound(w, r)
+				return
+			}
+			if serveFile(w, r, r.URL.Path) {
+				return
+			}
+			http.ServeFile(w, r, index)
 		}
-		http.ServeFile(w, r, index)
-	})
-	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/admin/", http.StatusFound)
-	})
+		mux.HandleFunc("GET /{$}", root)
+		mux.HandleFunc("GET /{path...}", root)
+		return
+	}
 
-	// 顶层兜底：静态资源（/assets/*）直出，其余（主站 SPA 路由）交给 index.html。
-	mux.HandleFunc("GET /{path...}", func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			http.NotFound(w, r)
-			return
-		}
-		if serveFile(w, r, r.URL.Path) {
+	mux.HandleFunc("GET "+prefix+"/{rest...}", func(w http.ResponseWriter, r *http.Request) {
+		if serveFile(w, r, strings.TrimPrefix(r.URL.Path, prefix+"/")) {
 			return
 		}
 		http.ServeFile(w, r, index)
+	})
+	mux.HandleFunc("GET "+prefix, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, prefix+"/", http.StatusFound)
 	})
 }

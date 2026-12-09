@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.3.0
+  version: 2.4.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -886,6 +886,8 @@ paths:
       description: |
         支持 Range 请求以便拖动与边下边播。`quality` 缺省时取主音轨；
         请求不可用的音质档位会自动向下回退并在 `X-Quality-Used` 响应头说明。
+        `<audio>` / `<video>` 无法自定义请求头，因此除 Authorization 外也接受
+        `?access_token=<访问令牌>` 查询参数；两者有一个有效即可。
       operationId: streamMedia
       parameters:
         - name: quality
@@ -923,6 +925,7 @@ paths:
       tags: [Media]
       summary: 获取封面
       operationId: getCover
+      description: 同样支持 `?access_token=` 查询参数，便于直接用作 `<img src>`。
       parameters:
         - name: size
           in: query
@@ -948,6 +951,7 @@ paths:
       tags: [Media]
       summary: 获取歌词文本
       operationId: getLyrics
+      description: 返回歌词原文（LRC 或纯文本），支持 `?access_token=` 查询参数。
       responses:
         '200':
           description: 歌词原文（LRC 或纯文本）
@@ -1508,6 +1512,12 @@ components:
       in: path
       required: true
       schema: {type: string, format: uuid}
+    AccessTokenParam:
+      name: access_token
+      in: query
+      required: false
+      description: 媒体类只读接口（stream/cover/lyrics）可用查询参数传访问令牌，方便直接用于 audio/img 标签
+      schema: {type: string}
     PlaylistIdParam:
       name: playlistId
       in: path
@@ -1892,6 +1902,10 @@ components:
     UpdateMediaEntryRequest:
       type: object
       properties:
+        owner_id:
+          type: string
+          format: uuid
+          description: 仅管理员可改：把条目转移给指定用户（配合 visibility=private 即分配给某人私有）
         title: {type: string}
         artist: {type: string}
         album: {type: string}

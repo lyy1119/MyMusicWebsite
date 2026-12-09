@@ -129,13 +129,13 @@ func (s *Store) GetEntry(ctx context.Context, id string) (Entry, error) {
 }
 
 type EntryFilter struct {
-	Query    string
-	Kind     string
+	Query      string
+	Kind       string
 	Visibility string
-	OwnerID  string
-	Sort     string
-	Page     int
-	PageSize int
+	OwnerID    string
+	Sort       string
+	Page       int
+	PageSize   int
 	// ViewerID / ViewerIsAdmin 用于可见性过滤：非管理员只能看自己的 + shared/global。
 	ViewerID      string
 	ViewerIsAdmin bool
@@ -287,6 +287,7 @@ func (s *Store) relationsFor(ctx context.Context, entryIDs []string) (map[string
 }
 
 type EntryPatch struct {
+	OwnerID     *string
 	Title       *string
 	Artist      *string
 	Album       *string
@@ -301,6 +302,10 @@ type EntryPatch struct {
 func (s *Store) UpdateEntry(ctx context.Context, id string, p EntryPatch) (Entry, error) {
 	sets := []string{"updated_at = unixepoch()"}
 	args := []any{}
+	if p.OwnerID != nil {
+		sets = append(sets, "owner_id = ?")
+		args = append(args, *p.OwnerID)
+	}
 	if p.Title != nil {
 		sets = append(sets, "title = ?")
 		args = append(args, *p.Title)

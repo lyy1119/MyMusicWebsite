@@ -7,6 +7,8 @@ mymusicwebsite
 mymusicwebsite-*
 Admin/node_modules
 Admin/dist
+Web/node_modules
+Web/dist
 *.log
 .env
 *.db

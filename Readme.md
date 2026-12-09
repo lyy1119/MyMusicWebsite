@@ -202,6 +202,7 @@ make admin-build        # 产物 Admin/dist，后端会自动托管在 /admin/
 * 上传但尚未挂到媒资条目的文件 `ref_count = 0`，不会立刻被 GC（只有引用计数从正数降到 0 才会标记 `orphaned_at`）。
 
 管理台已内置上传页（`/admin/upload`）：小文件直传、大文件自动切到 tus 分片并支持暂停 / 继续 / 取消，完成后显示秒传结果与 `file_id`。
+上传成功后默认**自动创建媒资条目**（页面上有开关），省去手动点一次的步骤。
 
 #### 4.5 Docker 本地编译部署
 
@@ -230,6 +231,37 @@ docker compose up -d --build
 | 音视频分离 | 上传 MV 且环境有 ffmpeg 时，自动抽出 AAC 192k 音轨，与视频一起挂在同一条目下（`source=extracted`） |
 | 歌词 | 建条目时可同时关联一个歌词文件 |
 
+归属与私有：条目的 `owner_id` 决定「私有」的可见范围——私有条目只有归属人（与管理员）能看见。
+管理台可以在编辑弹窗里把条目**转移给指定用户**（`PATCH /api/media/entries/{id}` 的 `owner_id`，仅管理员可用），
+配合 `visibility=private` 就是「分配给某人私有」。
+
 接口：`POST /api/media/entries/preview` 只识别不落库（前端用来预填表单），`POST /api/media/entries` 创建条目。管理台「媒资库」页提供手动建条目与编辑，上传完成后也可直接对刚上传的文件建条目。
 
 依赖说明：标签解析用 `github.com/dhowden/tag`，缩放用 `golang.org/x/image/draw`（CatmullRom）；ffmpeg/ffprobe 可用 `FFMPEG_PATH` / `FFPROBE_PATH` 指定路径，Docker 镜像里已内置。
+
+#### 4.7 主站 PWA（Web/）
+
+面向听众/使用者的主站前端，React + Vite + TypeScript，**可安装为 PWA**（manifest + service worker），
+与「控制台」是两个独立应用：
+
+| 应用 | 目录 | 访问路径 | 定位 |
+| --- | --- | --- | --- |
+| 主站 PWA | `Web/` | `/`（根路径） | 产品本体：资料库、播放、历史、上传、个人设置 |
+| 管理控制台 | `Admin/` | `/admin/` | 管理员工具：用户、配额、审计、设置；上传/媒资页也主要作调试用 |
+
+两者都由 Go 服务托管（检测到 `Web/dist`、`Admin/dist` 即挂载），也可交给 Nginx。
+
+页面：`/login` 登录（验证码/密码）、`/` 资料库（搜索、类型、排序、封面卡片）、`/play/:id` 播放页
+（进度拖动、上下首、LRC 歌词高亮滚动、MV 音视频切换、每 15 秒上报历史）、`/history` 最近收听与续播、
+`/upload` 上传并自动建条目、`/me` 资料与主题（浅/深/跟随系统）。
+
+PWA 细节：`createSW` 预缓存应用外壳，封面/歌词走 NetworkFirst，**音频流与大文件不缓存**（NetworkOnly）；
+安装后离线可打开已缓存页面。
+
+```bash
+make web-install && make web-build     # 产物 Web/dist
+make frontend-build                    # 管理台 + 主站一起构建
+```
+
+媒体地址说明：`<audio>` / `<img>` 无法自定义请求头，因此 `stream`、`cover`、`lyrics` 三个只读接口
+额外接受 `?access_token=` 查询参数，其余接口仍只认 `Authorization`。

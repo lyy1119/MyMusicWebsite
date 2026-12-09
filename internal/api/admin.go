@@ -49,13 +49,13 @@ func (s *Server) handlePublicConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	regOpen, _ := settings["registration_open"].(bool)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"site_name":            siteName,
-		"registration_open":    regOpen,
-		"max_upload_bytes":     -1,
+		"site_name":         siteName,
+		"registration_open": regOpen,
+		"max_upload_bytes":  -1,
 		"upload": map[string]any{
-			"single_shot_max_bytes":    singleShotMaxBytes,
-			"recommended_chunk_bytes":  8 << 20,
-			"chunked": map[string]any{"enabled": true, "protocol": "tus", "version": "1.0.0"},
+			"single_shot_max_bytes":   singleShotMaxBytes,
+			"recommended_chunk_bytes": 8 << 20,
+			"chunked":                 map[string]any{"enabled": true, "protocol": "tus", "version": "1.0.0"},
 		},
 		"themes": map[string]any{
 			"builtin":        []string{"light", "dark"},

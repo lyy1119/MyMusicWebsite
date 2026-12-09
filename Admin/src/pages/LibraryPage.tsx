@@ -24,6 +24,7 @@ import {
 } from 'antd';
 import { CustomerServiceOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { deleteEntry, getEntry, listEntries, updateEntry } from '../api/entries';
+import { listUsers } from '../api/users';
 import type {
   MediaEntry,
   MediaEntrySummary,
@@ -79,6 +80,7 @@ function CoverThumb({
 }
 
 interface EditFormValues {
+  owner_id?: string;
   title: string;
   artist?: string;
   album?: string;
@@ -115,6 +117,9 @@ export function LibraryPage() {
 
   // 编辑
   const [editing, setEditing] = useState<MediaEntry | null>(null);
+  // 管理员可把条目分配给指定用户；这里缓存一份用户列表供下拉选择
+  const [ownerOptions, setOwnerOptions] = useState<{ label: string; value: string }[]>([]);
+  const [ownerLoading, setOwnerLoading] = useState(false);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [editForm] = Form.useForm<EditFormValues>();
 
@@ -183,6 +188,7 @@ export function LibraryPage() {
   useEffect(() => {
     if (!editing) return;
     editForm.setFieldsValue({
+      owner_id: editing.owner_id,
       title: editing.title,
       artist: editing.artist ?? '',
       album: editing.album ?? '',
@@ -200,10 +206,29 @@ export function LibraryPage() {
     setDetail(null);
   };
 
+  const loadOwnerOptions = useCallback(async () => {
+    if (!isAdmin || ownerOptions.length > 0) return;
+    setOwnerLoading(true);
+    try {
+      const data = await listUsers({ page: 1, page_size: 100 });
+      setOwnerOptions(
+        data.items.map((u) => ({
+          label: `${u.handle}${u.display_name ? `（${u.display_name}）` : ''} · ${u.role}`,
+          value: u.id,
+        })),
+      );
+    } catch {
+      // 下拉加载失败不阻塞编辑，保持为空即可
+    } finally {
+      setOwnerLoading(false);
+    }
+  }, [isAdmin, ownerOptions.length]);
+
   const openEdit = async (record: MediaEntrySummary) => {
     try {
       const full = await getEntry(record.id);
       setEditing(full);
+      void loadOwnerOptions();
     } catch (err) {
       message.error(getErrorMessage(err, '条目详情加载失败'));
     }
@@ -249,6 +274,11 @@ export function LibraryPage() {
 
     const adminNote = values.admin_note?.trim() ?? '';
     if (adminNote !== (editing.admin_note ?? '')) patch.admin_note = adminNote;
+
+    // 归属转移只对管理员开放
+    if (isAdmin && values.owner_id && values.owner_id !== editing.owner_id) {
+      patch.owner_id = values.owner_id;
+    }
 
     if (Object.keys(patch).length === 0) {
       message.info('没有需要保存的修改');
@@ -710,6 +740,23 @@ export function LibraryPage() {
               </Form.Item>
             </Col>
           </Row>
+
+          {isAdmin && (
+            <Form.Item
+              name="owner_id"
+              label="归属用户"
+              extra="私有条目只有归属人（和管理员）可见；转移后原归属人将看不到该条目。"
+            >
+              <Select
+                allowClear={false}
+                showSearch
+                loading={ownerLoading}
+                options={ownerOptions}
+                optionFilterProp="label"
+                placeholder="选择条目归属的用户"
+              />
+            </Form.Item>
+          )}
 
           <Form.Item name="description" label="简介">
             <Input.TextArea rows={2} maxLength={2000} showCount />

@@ -9,6 +9,7 @@ import {
   Flex,
   Progress,
   Space,
+  Switch,
   Table,
   Tag,
   Typography,
@@ -28,6 +29,7 @@ import {
 import type { FileRef, Problem, StorageKind, UploadResponse } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { refreshSession } from '../api/client';
+import { createEntry } from '../api/entries';
 import { EntryCreateModal } from '../components/EntryCreateModal';
 import { formatBytes, formatDateTime, formatDuration } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
@@ -265,6 +267,8 @@ export function UploadPage() {
   // 上传完成后点「创建条目」时带入的文件 ID；与上传任务状态互不影响。
   const [createEntryOpen, setCreateEntryOpen] = useState(false);
   const [createEntryFileId, setCreateEntryFileId] = useState<string | null>(null);
+  // 上传成功后是否自动创建媒资条目（管理端调试用，默认开启）
+  const [autoCreate, setAutoCreate] = useState(true);
 
   const uploadRef = useRef<TusUpload | null>(null);
   // 分片上传遇到 401 时只自动续传一次，避免死循环
@@ -342,6 +346,21 @@ export function UploadPage() {
     void fetchFiles(page, pageSize);
   }, [canUpload, fetchFiles, page, pageSize]);
 
+  // autoCreateEntry 在上传成功后自动建条目；失败只提示，不影响上传结果。
+  const autoCreateEntry = useCallback(
+    async (file: FileRef) => {
+      try {
+        const entry = await createEntry({ file_id: file.id });
+        message.success(`已自动创建条目：${entry.title}`);
+        void fetchFiles(1, pageSizeRef.current);
+        setPage(1);
+      } catch (err) {
+        message.warning(`文件已上传，但自动建条目失败：${getErrorMessage(err, '未知错误')}`);
+      }
+    },
+    [message, fetchFiles],
+  );
+
   const refreshAfterUpload = useCallback(() => {
     if (pageRef.current === 1) {
       void fetchFiles(1, pageSizeRef.current);
@@ -414,6 +433,7 @@ export function UploadPage() {
           );
           message.success(data.deduplicated ? '上传处理完成（秒传命中）' : '上传处理完成');
           refreshAfterUpload();
+          if (autoCreate) void autoCreateEntry(data.file);
           return;
         }
 
@@ -520,6 +540,7 @@ export function UploadPage() {
         );
         message.success(data.deduplicated ? '上传完成（秒传命中）' : '上传完成');
         refreshAfterUpload();
+        if (autoCreate) void autoCreateEntry(data.file);
       })
       .catch((err) => {
         if (sessionRef.current !== session || axios.isCancel(err)) return;
@@ -828,7 +849,15 @@ export function UploadPage() {
         />
       )}
 
-      <Card title="上传文件">
+      <Card
+        title="上传文件"
+        extra={
+          <Space size={8}>
+            <span style={{ color: '#8c8c8c' }}>上传后自动创建条目</span>
+            <Switch checked={autoCreate} onChange={setAutoCreate} disabled={!canUpload} />
+          </Space>
+        }
+      >
         <Dragger
           className="upload-dragger"
           multiple={false}
@@ -847,7 +876,7 @@ export function UploadPage() {
           </p>
           <p className="ant-upload-hint">
             单文件不超过 {formatBytes(SMALL_UPLOAD_LIMIT)} 时走单次上传，超过时自动切换为 8 MB
-            分片断点续传；一次仅支持一个文件。
+            分片断点续传；一次仅支持一个文件。上传成功后会自动创建媒资条目，也可关闭开关手动创建。
           </p>
         </Dragger>
       </Card>

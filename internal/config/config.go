@@ -18,6 +18,7 @@ type Config struct {
 	AdminOrigins []string
 	DevMode      bool
 	AdminDist    string
+	WebDist      string
 	SMTP         SMTPConfig
 }
 
@@ -42,6 +43,7 @@ func Load() Config {
 		AdminOrigins: splitCSV(env("ADMIN_ORIGINS", "http://localhost:5174,http://127.0.0.1:5174")),
 		DevMode:      envBool("DEV_MODE", true),
 		AdminDist:    env("ADMIN_DIST", "./Admin/dist"),
+		WebDist:      env("WEB_DIST", "./Web/dist"),
 		SMTP: SMTPConfig{
 			Host: env("SMTP_HOST", ""),
 			Port: envInt("SMTP_PORT", 465),

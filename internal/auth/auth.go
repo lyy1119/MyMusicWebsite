@@ -185,13 +185,13 @@ type TokenPair struct {
 }
 
 type sessionRecord struct {
-	UserID       string `json:"user_id"`
-	Role         string `json:"role"`
-	Method       string `json:"method"`
-	RefreshHash  string `json:"refresh_hash"`
-	UserAgent    string `json:"ua"`
-	IP           string `json:"ip"`
-	CreatedAt    int64  `json:"created_at"`
+	UserID      string `json:"user_id"`
+	Role        string `json:"role"`
+	Method      string `json:"method"`
+	RefreshHash string `json:"refresh_hash"`
+	UserAgent   string `json:"ua"`
+	IP          string `json:"ip"`
+	CreatedAt   int64  `json:"created_at"`
 }
 
 // Issue 为指定用户签发一对令牌，并把会话写入缓存。

@@ -434,6 +434,7 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
+		OwnerID     *string `json:"owner_id"`
 		Title       *string `json:"title"`
 		Artist      *string `json:"artist"`
 		Album       *string `json:"album"`
@@ -456,9 +457,21 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusForbidden, "无权限", "管理员备注仅管理员可改")
 		return
 	}
+	// 把条目分配给某个用户（转移归属）只有管理员可以做
+	if body.OwnerID != nil {
+		if user.Role != "admin" {
+			writeProblem(w, http.StatusForbidden, "无权限", "只有管理员可以转移条目归属")
+			return
+		}
+		if _, err := s.store.GetUser(r.Context(), *body.OwnerID); err != nil {
+			writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "目标用户不存在")
+			return
+		}
+	}
 
 	updated, err := s.store.UpdateEntry(r.Context(), id, store.EntryPatch{
-		Title: body.Title, Artist: body.Artist, Album: body.Album, Genre: body.Genre,
+		OwnerID: body.OwnerID,
+		Title:   body.Title, Artist: body.Artist, Album: body.Album, Genre: body.Genre,
 		Description: body.Description, AdminNote: body.AdminNote, Visibility: body.Visibility,
 		TrackNo: body.TrackNo, ReleaseYear: body.ReleaseYear,
 	})
@@ -466,7 +479,12 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "更新失败", err.Error())
 		return
 	}
-	s.store.InsertAudit(r.Context(), user.ID, "media.update", "media_entry", id, nil, clientIP(r), r.UserAgent())
+	detail := map[string]any{}
+	if body.OwnerID != nil {
+		detail["owner_from"] = current.OwnerID
+		detail["owner_to"] = *body.OwnerID
+	}
+	s.store.InsertAudit(r.Context(), user.ID, "media.update", "media_entry", id, detail, clientIP(r), r.UserAgent())
 	writeJSON(w, http.StatusOK, s.entryView(updated))
 }
 

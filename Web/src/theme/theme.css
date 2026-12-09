@@ -1,0 +1,45 @@
+/* =========================================================
+   主题变量（light / dark）
+   由 src/theme/theme.ts 写入 <html data-theme="light|dark">，
+   localStorage key：pmusic_web_theme
+   ========================================================= */
+
+:root {
+  color-scheme: light;
+  --bg: #f7f5ff;
+  --surface: #ffffff;
+  --surface-2: #f1edff;
+  --text: #191524;
+  --text-2: #5d5675;
+  --muted: #8b85a0;
+  --line: #e3ddf2;
+  --line-soft: #ece8f7;
+  --accent: #6b4cff;
+  --accent-strong: #5636f0;
+  --accent-soft: #ece7ff;
+  --ok: #0f9d6b;
+  --danger: #cf3349;
+  --shadow: 0 12px 32px rgba(46, 20, 110, 0.09);
+  --radius: 16px;
+  --nav-h: 58px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0f0f17;
+  --surface: #16161f;
+  --surface-2: #1e1b2c;
+  --text: #f2effc;
+  --text-2: #b4aec8;
+  --muted: #8983a0;
+  --line: #2a2739;
+  --line-soft: #221f2f;
+  --accent: #9b85ff;
+  --accent-strong: #b3a1ff;
+  --accent-soft: #241f3d;
+  --ok: #3ddc97;
+  --danger: #ff6b81;
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}

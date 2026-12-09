@@ -345,6 +345,8 @@ export interface CreateMediaEntryRequest {
 }
 
 export interface UpdateMediaEntryRequest {
+  /** 仅管理员可改：把条目转移给指定用户 */
+  owner_id?: string;
   title?: string;
   artist?: string;
   album?: string;

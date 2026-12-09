@@ -1,0 +1,236 @@
+/** 后端契约类型：与 /api 的请求/响应一一对应。 */
+
+export type Role = 'admin' | 'user' | 'audience';
+export type ColorScheme = 'light' | 'dark' | 'auto';
+export type Quality = 'fluent' | 'hq' | 'lossless' | 'hires';
+export type EntryKind = 'song' | 'mv';
+export type Visibility = 'private' | 'shared' | 'global';
+export type EntryStatus = 'processing' | 'ready' | 'failed' | 'deleted';
+export type RelationRole = 'audio' | 'video' | 'lyrics' | 'cover_large' | 'cover_small';
+export type RelationSource = 'upload' | 'transcoded' | 'extracted' | 'replaced';
+export type FileKind = 'audio' | 'video' | 'lyrics' | 'image' | 'other';
+export type HistorySource = 'playlist' | 'share' | 'global' | 'direct';
+export type HistoryFilter = 'all' | 'in_progress' | 'completed';
+export type SortOption = '-created_at' | 'created_at' | '-play_count' | 'title';
+export type UploadState = 'uploading' | 'finalizing' | 'completed' | 'failed' | 'expired';
+
+/* ------------------------------- 认证 ------------------------------- */
+
+export interface LoginPayload {
+  type: 'email_code' | 'password';
+  identity: string;
+  credential: string;
+}
+
+export interface RequestCodePayload {
+  email: string;
+  purpose: 'login' | 'change_password' | 'delete_password' | 'bind_totp' | 'unbind_totp';
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  refresh_token: string;
+  refresh_expires_in: number;
+  user: User;
+}
+
+/* ------------------------------- 用户 ------------------------------- */
+
+export interface User {
+  id: string;
+  handle: string;
+  email: string;
+  display_name: string;
+  role: Role;
+  status: string;
+  upload_limit_bytes: number;
+  upload_used_bytes: number;
+  has_password: boolean;
+  totp_enabled: boolean;
+  /** 时间戳可能是 RFC3339 字符串或 Unix 秒/毫秒整数，展示层统一格式化 */
+  last_login_at: string | number | null;
+  created_at: string | number;
+  updated_at: string | number;
+}
+
+export interface Preferences {
+  color_scheme: ColorScheme;
+  locale: string;
+}
+
+export interface Quota {
+  limit_bytes: number;
+  used_bytes: number;
+}
+
+/** GET/PATCH /api/me：user + preferences + quota */
+export interface Me extends User {
+  preferences: Preferences;
+  quota: Quota;
+}
+
+export interface UpdateMePayload {
+  display_name?: string;
+  handle?: string;
+  color_scheme?: ColorScheme;
+  locale?: string;
+}
+
+/* ------------------------------- 媒体 ------------------------------- */
+
+export interface QualitySet {
+  qualities: Quality[];
+}
+
+export interface MediaEntrySummary {
+  id: string;
+  kind: EntryKind;
+  title: string;
+  artist: string | null;
+  album: string | null;
+  duration_ms: number | null;
+  status: EntryStatus;
+  visibility: Visibility;
+  owner_id: string;
+  play_count: number;
+  qualities: Quality[];
+  has_mv: boolean;
+  cover_url: string | null;
+  created_at: string | number;
+}
+
+export interface FileRef {
+  id: string;
+  sha256: string;
+  size_bytes: number;
+  mime_type: string;
+  kind: FileKind;
+  original_name?: string | null;
+  duration_ms?: number | null;
+  bitrate_kbps?: number | null;
+  codec?: string | null;
+}
+
+export interface MediaRelation {
+  id: string;
+  role: RelationRole;
+  quality: Quality | null;
+  is_primary: boolean;
+  source: RelationSource;
+  file: FileRef;
+  created_at?: number;
+}
+
+export interface MediaEntry extends MediaEntrySummary {
+  description: string | null;
+  admin_note: string | null;
+  track_no: number | null;
+  release_year: number | null;
+  genre: string | null;
+  relations: MediaRelation[];
+  updated_at: string | number;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export type MediaEntryPage = Page<MediaEntrySummary>;
+
+export interface ListEntriesQuery {
+  page?: number;
+  page_size?: number;
+  q?: string;
+  kind?: EntryKind | '';
+  sort?: SortOption;
+}
+
+/* ------------------------------- 上传 ------------------------------- */
+
+export interface UploadResponse {
+  file: FileRef;
+  deduplicated: boolean;
+}
+
+export interface UploadResult {
+  upload_id: string;
+  state: UploadState;
+  file?: FileRef;
+  deduplicated?: boolean;
+  received_bytes?: number;
+  error?: string | null;
+}
+
+/* ------------------------------- 历史 ------------------------------- */
+
+/** 历史里的精简条目（后端只回必要字段） */
+export interface HistoryEntryRef {
+  id: string;
+  title: string;
+  artist: string | null;
+  kind: EntryKind;
+  duration_ms: number | null;
+  cover_url: string | null;
+}
+
+export interface HistoryItem {
+  entry_id: string;
+  entry: HistoryEntryRef;
+  last_played_at: string | number;
+  position_ms: number;
+  duration_ms?: number | null;
+  play_count: number;
+  completed: boolean;
+  /** 0..1 的进度比例 */
+  progress: number;
+  source: HistorySource;
+}
+
+export type HistoryPage = Page<HistoryItem>;
+
+export interface RecordHistoryPayload {
+  entry_id: string;
+  position_ms: number;
+  duration_ms: number;
+  source: HistorySource;
+  playlist_id?: string;
+}
+
+/* ------------------------------- 播放队列 ------------------------------- */
+
+/** 播放页队列项：从资料库摘要或历史条目归一化而来。 */
+export interface PlayQueueItem {
+  id: string;
+  title: string;
+  artist: string | null;
+  kind: EntryKind;
+  cover_url: string | null;
+  duration_ms: number | null;
+}
+
+/** 播放页通过 location.state 接收的上下文（刷新后丢失，回退为单曲循环）。 */
+export interface PlayLocationState {
+  queue?: PlayQueueItem[];
+  index?: number;
+  source?: HistorySource;
+  playlist_id?: string;
+}
+
+/* ------------------------------- 错误 ------------------------------- */
+
+export interface ProblemFieldError {
+  field?: string;
+  message?: string;
+}
+
+export interface Problem {
+  title?: string;
+  detail?: string;
+  status?: number;
+  errors?: ProblemFieldError[];
+}

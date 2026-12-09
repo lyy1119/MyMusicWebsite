@@ -9,6 +9,14 @@ RUN npm ci --no-audit --no-fund
 COPY Admin/ ./
 RUN npm run build
 
+# ---------- 1b. 主站 PWA 静态资源 ----------
+FROM node:22-alpine AS web
+WORKDIR /src/Web
+COPY Web/package.json Web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY Web/ ./
+RUN npm run build
+
 # ---------- 2. Go 静态编译（CGO 关闭，产物不依赖 libc）----------
 FROM golang:1.27-alpine AS build
 WORKDIR /src
@@ -24,11 +32,13 @@ RUN apk add --no-cache ffmpeg ca-certificates tzdata && addgroup -S app && addus
 WORKDIR /app
 COPY --from=build /out/mymusicwebsite /usr/local/bin/mymusicwebsite
 COPY --from=admin /src/Admin/dist /app/Admin/dist
+COPY --from=web /src/Web/dist /app/Web/dist
 
 ENV ADDR=:8080 \
     DB_PATH=/data/app.db \
     MEDIA_ROOT=/data/media \
     ADMIN_DIST=/app/Admin/dist \
+    WEB_DIST=/app/Web/dist \
     TZ=Asia/Shanghai
 
 RUN mkdir -p /data && chown -R app:app /data /app
