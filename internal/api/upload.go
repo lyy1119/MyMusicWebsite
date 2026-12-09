@@ -283,10 +283,21 @@ func (s *Server) handleSmallUpload(w http.ResponseWriter, r *http.Request) {
 	// 外层限流留 1 MB 余量给 multipart 边界与头部；真正的文件大小由 header.Size 严格限制在 32 MB。
 	r.Body = http.MaxBytesReader(w, r.Body, singleShotMaxBytes+(1<<20))
 
+	// 先明确拒绝非 multipart 请求：客户端若把 FormData 序列化成 JSON，
+	// 以前会落到下面的 413，提示「太大了请分片」，非常误导。
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "multipart/form-data") {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误",
+			"单次上传必须使用 multipart/form-data，字段名为 file；大文件请走 /api/media/uploads 分片上传")
+		return
+	}
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		writeProblem(w, http.StatusRequestEntityTooLarge, "文件过大或格式错误",
 			fmt.Sprintf("单次上传上限 %d MB，更大的文件请走分片上传", singleShotMaxBytes>>20))
 		return
+	}
+	// 大于 8 MB 的部分会被 Go 落到临时文件，处理完必须清理。
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll() //nolint:errcheck
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {

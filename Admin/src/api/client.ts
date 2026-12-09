@@ -9,12 +9,15 @@ const normalizedBase = rawBase ? rawBase.replace(/\/+$/, '') : '';
 /** API 根路径，默认 /api；可通过 VITE_API_BASE 覆盖。 */
 export const API_BASE = normalizedBase || '/api';
 
+// 注意：这里不要设置默认 Content-Type。
+// axios v1 的 transformRequest 看到 Content-Type 含 application/json 时，
+// 会把 FormData 序列化成 JSON（formDataToJSON），导致 multipart 上传失败。
+// 普通对象请求 axios 会自动补 application/json；FormData 则交给浏览器补 boundary。
 export const api = axios.create({
   baseURL: API_BASE,
   timeout: 20_000,
   headers: {
     Accept: 'application/json',
-    'Content-Type': 'application/json',
   },
 });
 
