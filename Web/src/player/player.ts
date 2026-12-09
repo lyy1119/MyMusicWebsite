@@ -23,6 +23,44 @@ import { coverUrl, streamUrl } from '../utils/media';
 /** 播放模式：audio 用全局 <audio>，video 用全局 <video>。 */
 export type PlayMode = 'audio' | 'video';
 
+/**
+ * 循环方式（顺序与「播放范围」相关）：
+ *   single  单曲播放：当前这首播完就停，不自动下一首
+ *   all     列表循环：按队列顺序播完最后一首后回到第一首
+ *   shuffle 随机播放：自动切歌时随机挑一首（不与当前重复）
+ *   one     单曲循环：当前这首反复播放
+ */
+export type RepeatMode = 'single' | 'all' | 'shuffle' | 'one';
+
+export const REPEAT_MODES: RepeatMode[] = ['single', 'all', 'shuffle', 'one'];
+
+export const REPEAT_LABELS: Record<RepeatMode, string> = {
+  single: '单曲播放',
+  all: '列表循环',
+  shuffle: '随机播放',
+  one: '单曲循环',
+};
+
+const REPEAT_STORAGE_KEY = 'pmusic_repeat_mode';
+
+function loadRepeatMode(): RepeatMode {
+  try {
+    const saved = localStorage.getItem(REPEAT_STORAGE_KEY);
+    if (saved && (REPEAT_MODES as string[]).includes(saved)) return saved as RepeatMode;
+  } catch {
+    // 隐私模式下 localStorage 不可用，用默认值
+  }
+  return 'all';
+}
+
+function persistRepeatMode(mode: RepeatMode): void {
+  try {
+    localStorage.setItem(REPEAT_STORAGE_KEY, mode);
+  } catch {
+    // 忽略
+  }
+}
+
 export interface PlayerTrack {
   id: string;
   title: string;
@@ -50,6 +88,8 @@ export interface PlayerSnapshot {
   miniVideoOpen: boolean;
   /** 当前码率/清晰度；null 表示自动（音频走 AAC 兜底，视频走网页通用版） */
   quality: string | null;
+  /** 循环方式 */
+  repeatMode: RepeatMode;
 }
 
 /** 目标位置贴着开头就不必 seek。 */
@@ -169,6 +209,7 @@ let snapshot: PlayerSnapshot = {
   index: -1,
   miniVideoOpen: true,
   quality: null,
+  repeatMode: loadRepeatMode(),
 };
 
 /** 下一首元素拿到元数据后要跳到的位置（原始值，加载时再 clamp）。 */
@@ -414,6 +455,21 @@ export function setQuality(quality: string | null): void {
   if (wasPlaying) void media.play().catch(() => update({ playing: false }));
 }
 
+/** 设置循环方式并持久化。 */
+export function setRepeatMode(mode: RepeatMode): void {
+  if (snapshot.repeatMode === mode) return;
+  persistRepeatMode(mode);
+  update({ repeatMode: mode });
+}
+
+/** 按 单曲播放 → 列表循环 → 随机 → 单曲循环 的顺序循环切换。 */
+export function cycleRepeatMode(): RepeatMode {
+  const current = snapshot.repeatMode;
+  const nextMode = REPEAT_MODES[(REPEAT_MODES.indexOf(current) + 1) % REPEAT_MODES.length];
+  setRepeatMode(nextMode);
+  return nextMode;
+}
+
 /** 当前曲目可切换的码率/清晰度选项；空数组表示没得选。 */
 export function qualityOptions(
   track: PlayerTrack | null,
@@ -474,6 +530,16 @@ export function seek(seconds: number): void {
     return;
   }
   update({ currentSec: target });
+}
+
+/** 随机挑一个与当前不同的下标；队列只有一首时返回 0。 */
+function pickShuffleIndex(currentIndex: number, length: number): number {
+  if (length <= 1) return 0;
+  let candidate = currentIndex;
+  while (candidate === currentIndex) {
+    candidate = Math.floor(Math.random() * length);
+  }
+  return candidate;
 }
 
 export function goToIndex(nextIndex: number): void {
@@ -600,12 +666,34 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
     // 兜底守卫：进度明显没到结尾却收到 ended，多半是切档 seek 引起的误触发
     if (duration > 0 && media.currentTime < duration - ENDED_GUARD_SEC) return;
     report({ force: true });
-    const { queue, index } = snapshot;
+    const { queue, index, repeatMode } = snapshot;
+
+    // 单曲播放：播完就停，并把进度归零，方便再点播放时从头开始
+    if (repeatMode === 'single') {
+      try {
+        media.currentTime = 0;
+      } catch {
+        // 忽略
+      }
+      update({ playing: false, currentSec: 0 });
+      return;
+    }
+    // 单曲循环：重头再来
+    if (repeatMode === 'one') {
+      media.currentTime = 0;
+      update({ currentSec: 0 });
+      void media.play().catch(() => undefined);
+      return;
+    }
     if (queue.length > 1 && index >= 0 && index < queue.length) {
+      if (repeatMode === 'shuffle') {
+        goToIndex(pickShuffleIndex(index, queue.length));
+        return;
+      }
       goToIndex((index + 1) % queue.length);
       return;
     }
-    // 只有一首：单曲循环
+    // 队列只有一首时的列表循环 / 随机，等价于单曲循环
     media.currentTime = 0;
     update({ currentSec: 0 });
     void media.play().catch(() => undefined);

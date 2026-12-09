@@ -2404,3 +2404,146 @@ img {
   border-color: var(--accent);
   color: var(--text);
 }
+
+/* 播放列表与循环方式 */
+.queue {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.queue__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.queue__count {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.repeat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.repeat-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.queue__hint {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.queue__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.queue__row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.queue__row:hover {
+  background: color-mix(in srgb, var(--surface-strong, var(--surface)) 70%, transparent);
+}
+
+.queue__row.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.queue__row.is-active .queue__title {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.queue__index {
+  flex: 0 0 22px;
+  color: var(--text-soft);
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.queue__title,
+.queue__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue__title {
+  font-size: 14px;
+}
+
+.queue__sub {
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.queue__dur {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-player__repeat {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.mini-player__repeat:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}

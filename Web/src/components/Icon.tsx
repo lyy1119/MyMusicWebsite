@@ -18,7 +18,11 @@ export type IconName =
   | 'trash'
   | 'up'
   | 'down'
-  | 'video';
+  | 'video'
+  | 'repeat'
+  | 'repeat-one'
+  | 'shuffle'
+  | 'single-play';
 
 interface IconProps {
   name: IconName;
@@ -180,6 +184,44 @@ export function Icon({ name, size = 22, className, filled }: IconProps) {
         <svg {...common} {...stroke}>
           <path d="M12 5v14" />
           <path d="M6 13l6 6 6-6" />
+        </svg>
+      );
+    case 'repeat':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M17 2l4 4-4 4" />
+          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+          <path d="M7 22l-4-4 4-4" />
+          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+        </svg>
+      );
+    case 'repeat-one':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M17 2l4 4-4 4" />
+          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+          <path d="M7 22l-4-4 4-4" />
+          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+          <text x="12" y="15.5" textAnchor="middle" fontSize="8" fill="currentColor" stroke="none">
+            1
+          </text>
+        </svg>
+      );
+    case 'shuffle':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M16 3h5v5" />
+          <path d="M4 20L21 3" />
+          <path d="M21 16v5h-5" />
+          <path d="M15 15l6 6" />
+          <path d="M4 4l5 5" />
+        </svg>
+      );
+    case 'single-play':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M8 5v14l11-7z" fill="currentColor" stroke="none" />
+          <path d="M19 4v16" />
         </svg>
       );
     case 'video':

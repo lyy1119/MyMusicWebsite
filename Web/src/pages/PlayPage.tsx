@@ -18,6 +18,8 @@ import {
   playerTrackFromEntry,
   resume as resumePlayback,
   qualityOptions,
+  cycleRepeatMode,
+  REPEAT_LABELS,
   seek,
   setContext as setPlayerContext,
   setQuality,
@@ -30,13 +32,24 @@ import {
 } from '../player';
 import { findActiveLine, parseLrc, type LrcLine } from '../utils/lrc';
 import { hasVideoRelation } from '../utils/media';
-import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
+import { formatDuration, formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 
 const BLANK_DURATION = 0.1;
 
 /** 播放页：曲目信息、歌词、进度拖动、上下首、加入歌单。 */
+const REPEAT_ICONS = {
+  single: 'single-play',
+  all: 'repeat',
+  shuffle: 'shuffle',
+  one: 'repeat-one',
+} as const;
+
+function repeatIconName(mode: keyof typeof REPEAT_ICONS) {
+  return REPEAT_ICONS[mode];
+}
+
 export function PlayPage() {
   const { id = '' } = useParams();
   const location = useLocation();
@@ -428,6 +441,72 @@ export function PlayPage() {
 
         {mediaError && <p className="form__error">{mediaError}</p>}
       </div>
+
+      <section className="panel queue" aria-label="播放列表">
+        <div className="queue__head">
+          <h2 className="panel__title">
+            播放列表
+            <span className="muted queue__count">{player.queue.length} 首</span>
+          </h2>
+          <button
+            type="button"
+            className="repeat-btn"
+            aria-label={`循环方式：${REPEAT_LABELS[player.repeatMode]}，点击切换`}
+            onClick={() => {
+              cycleRepeatMode(); // 按钮文案与图标会随状态更新
+            }}
+          >
+            <Icon name={repeatIconName(player.repeatMode)} size={16} />
+            {REPEAT_LABELS[player.repeatMode]}
+          </button>
+        </div>
+        {player.queue.length === 0 ? (
+          <ol className="queue__list">
+            <li>
+              <button type="button" className="queue__row is-active" aria-current="true">
+                <span className="queue__index">1</span>
+                <span className="queue__text">
+                  <span className="queue__title">{entry.title}</span>
+                  <span className="queue__sub">
+                    {entry.artist || '未知艺术家'}
+                    {entry.kind === 'mv' ? ' · MV' : ''}
+                  </span>
+                </span>
+                <span className="queue__dur">{formatDuration(entry.duration_ms)}</span>
+              </button>
+            </li>
+          </ol>
+        ) : (
+          <ol className="queue__list">
+            {player.queue.map((item, itemIndex) => (
+              <li key={`${item.id}-${itemIndex}`}>
+                <button
+                  type="button"
+                  className={`queue__row${itemIndex === player.index ? ' is-active' : ''}`}
+                  aria-current={itemIndex === player.index ? 'true' : undefined}
+                  onClick={() => {
+                    if (itemIndex === player.index) {
+                      if (!player.playing) resumePlayback();
+                      return;
+                    }
+                    advanceTo(itemIndex);
+                  }}
+                >
+                  <span className="queue__index">{itemIndex + 1}</span>
+                  <span className="queue__text">
+                    <span className="queue__title">{item.title}</span>
+                    <span className="queue__sub">
+                      {item.artist || '未知艺术家'}
+                      {item.kind === 'mv' ? ' · MV' : ''}
+                    </span>
+                  </span>
+                  <span className="queue__dur">{formatDuration(item.duration_ms)}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
 
       <section className="lyrics" aria-label="歌词">
         <h2 className="panel__title">歌词</h2>

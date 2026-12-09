@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  REPEAT_LABELS,
   closeMiniVideo,
+  cycleRepeatMode,
   pause,
   qualityOptions,
   resume,
@@ -21,10 +23,27 @@ import { Icon } from './Icon';
  *   点小窗回播放页，右上角可关掉小窗继续保留控制条。
  * 层级低于 .tabbar，不遮挡底部导航。
  */
+const REPEAT_ICONS = {
+  single: 'single-play',
+  all: 'repeat',
+  shuffle: 'shuffle',
+  one: 'repeat-one',
+} as const;
+
 export function MiniPlayer() {
   const visible = useMiniPlayerVisible();
-  const { current, mode, playing, currentSec, duration, queue, index, miniVideoOpen, quality } =
-    usePlayer();
+  const {
+    current,
+    mode,
+    playing,
+    currentSec,
+    duration,
+    queue,
+    index,
+    miniVideoOpen,
+    quality,
+    repeatMode,
+  } = usePlayer();
   const videoMode = mode === 'video';
   const showVideo = visible && videoMode && miniVideoOpen;
   const videoSlotRef = useVideoSlot(showVideo);
@@ -67,6 +86,15 @@ export function MiniPlayer() {
             {current.artist || '未知艺术家'} · {formatSeconds(currentSec)}
           </span>
         </div>
+        <button
+          type="button"
+          className="mini-player__repeat"
+          aria-label={`循环方式：${REPEAT_LABELS[repeatMode]}，点击切换`}
+          title={REPEAT_LABELS[repeatMode]}
+          onClick={() => cycleRepeatMode()}
+        >
+          <Icon name={REPEAT_ICONS[repeatMode]} size={16} />
+        </button>
         {videoQualityOptions.length > 1 && (
           <button
             type="button"
@@ -120,6 +148,15 @@ export function MiniPlayer() {
           </span>
         </span>
       </Link>
+      <button
+        type="button"
+        className="mini-player__repeat"
+        aria-label={`循环方式：${REPEAT_LABELS[repeatMode]}，点击切换`}
+        title={REPEAT_LABELS[repeatMode]}
+        onClick={() => cycleRepeatMode()}
+      >
+        <Icon name={REPEAT_ICONS[repeatMode]} size={16} />
+      </button>
       {videoQualityOptions.length > 1 && (
         <button
           type="button"
