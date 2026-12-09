@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.0.0
+  version: 3.1.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1588,6 +1588,23 @@ paths:
                   queued: {type: integer}
         '503': {$ref: '#/components/responses/NotImplemented'}
 
+  /api/admin/maintenance/covers:
+    post:
+      tags: [Admin]
+      summary: 批量补齐 MV 首帧封面
+      description: 给「有视频但没有封面」的历史条目排入后台任务，取首帧生成 1:1 封面；立即返回排队数量。
+      operationId: backfillCovers
+      x-roles: [admin]
+      responses:
+        '202':
+          description: 已入队
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queued: {type: integer}
+
   /api/admin/maintenance/gc:
     post:
       tags: [Admin]
@@ -2013,6 +2030,9 @@ components:
         has_web_audio:
           type: boolean
           description: 无损/Hi-Res 音频是否已转出 AAC 兜底版本
+        has_cover:
+          type: boolean
+          description: 是否已有封面（可用于封面选择器筛选）
         linked_mv_id:
           type: [string, 'null']
           description: 歌曲关联的 MV 条目 id（播放页据此显示「看 MV」）
@@ -2092,6 +2112,11 @@ components:
           description: |
             封面：传已上传图片的 file id 表示替换（会重新渲染大图/小图并按 sha256 去重入库）；
             传空串表示移除封面
+        cover_from_entry_id:
+          type: string
+          description: |
+            封面：取用另一个「你看得见」的条目的封面。服务端直接复用同一份文件（引用计数 +1，
+            不复制、不占额外空间），因此只要能看到某作品的封面，就能把它设为自己条目的封面
         title: {type: string}
         artist: {type: string}
         album: {type: string}

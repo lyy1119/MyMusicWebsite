@@ -3013,3 +3013,51 @@ body.player-fullscreen .mini-player {
   opacity: 0.7;
   pointer-events: none;
 }
+
+/* ------------------------------ 封面选择器 ------------------------------ */
+
+.cover-picker {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.cover-picker__item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: center;
+}
+
+.cover-picker__item:hover,
+.cover-picker__item:focus-visible {
+  border-color: var(--accent);
+}
+
+.cover-picker__item img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-strong, var(--surface)) 80%, transparent);
+}
+
+.cover-picker__title {
+  font-size: 12px;
+  color: var(--text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

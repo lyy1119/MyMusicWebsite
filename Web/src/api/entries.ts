@@ -36,3 +36,9 @@ export async function updateEntry(id: string, payload: UpdateEntryPayload): Prom
 export async function deleteEntry(id: string): Promise<void> {
   await api.delete(`/media/entries/${encodeURIComponent(id)}`);
 }
+
+/** 手动用视频首帧重新生成封面（owner 或管理员）。 */
+export async function regenerateCover(id: string): Promise<MediaEntry> {
+  const { data } = await api.post<MediaEntry>(`/media/entries/${encodeURIComponent(id)}/cover/regenerate`);
+  return data;
+}

@@ -101,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/media/entries/{id}", s.canUpload(s.handleDeleteEntry))
 	mux.HandleFunc("GET /api/media/entries/{id}/cover", s.authed(s.handleEntryCover))
 	mux.HandleFunc("GET /api/media/entries/{id}/lyrics", s.authed(s.handleEntryLyrics))
+	mux.HandleFunc("POST /api/media/entries/{id}/cover/regenerate", s.authed(s.handleRegenerateCover))
 	mux.HandleFunc("GET /api/media/entries/{id}/stream", s.authed(s.handleEntryStream))
 	mux.HandleFunc("POST /api/media/uploads", s.canUpload(s.handleTusPost))
 	mux.HandleFunc("HEAD /api/media/uploads/{id}", s.authed(s.handleTusHead))
@@ -136,6 +137,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/stats", s.adminOnly(s.handleStats))
 	mux.HandleFunc("GET /api/admin/jobs", s.adminOnly(s.handleListJobs))
 	mux.HandleFunc("POST /api/admin/maintenance/gc", s.adminOnly(s.handleTriggerGC))
+	mux.HandleFunc("POST /api/admin/maintenance/covers", s.adminOnly(s.handleBackfillCovers))
 	mux.HandleFunc("POST /api/admin/maintenance/transcode", s.adminOnly(s.handleTranscodeMissing))
 
 	// 管理后台静态资源（Admin/dist），存在才挂载；生产由 Nginx 托管亦可。

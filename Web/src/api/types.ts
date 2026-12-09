@@ -106,6 +106,7 @@ export interface MediaEntrySummary {
   has_mv: boolean;
   /** 是否已经生成浏览器通用视频（video_web 关联）；false 时 MV 仍可能无法在浏览器里播放 */
   has_web_video: boolean;
+  has_cover?: boolean;
   has_web_video_low?: boolean;
   /** 是否已经转出网页兜底音频（transcoded AAC）；false 时无损/Hi-Res 只能直接播原始文件 */
   has_web_audio: boolean;
@@ -188,6 +189,8 @@ export interface UpdateEntryPayload {
   linked_entry_id?: string;
   /** 封面：传图片文件 id 表示替换；传空串表示移除封面 */
   cover_file_id?: string;
+  /** 封面：取用某个可见条目的封面（服务端直接复用同一份文件，不复制） */
+  cover_from_entry_id?: string;
 }
 
 /**

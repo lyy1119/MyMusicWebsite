@@ -496,19 +496,20 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		OwnerID       *string `json:"owner_id"`
-		Title         *string `json:"title"`
-		Artist        *string `json:"artist"`
-		Album         *string `json:"album"`
-		Genre         *string `json:"genre"`
-		Description   *string `json:"description"`
-		AdminNote     *string `json:"admin_note"`
-		Visibility    *string `json:"visibility"`
-		TrackNo       *int64  `json:"track_no"`
-		ReleaseYear   *int64  `json:"release_year"`
-		LyricsID      *string `json:"lyrics_id"`
-		LinkedEntryID *string `json:"linked_entry_id"`
-		CoverFileID   *string `json:"cover_file_id"`
+		OwnerID          *string `json:"owner_id"`
+		Title            *string `json:"title"`
+		Artist           *string `json:"artist"`
+		Album            *string `json:"album"`
+		Genre            *string `json:"genre"`
+		Description      *string `json:"description"`
+		AdminNote        *string `json:"admin_note"`
+		Visibility       *string `json:"visibility"`
+		TrackNo          *int64  `json:"track_no"`
+		ReleaseYear      *int64  `json:"release_year"`
+		LyricsID         *string `json:"lyrics_id"`
+		LinkedEntryID    *string `json:"linked_entry_id"`
+		CoverFileID      *string `json:"cover_file_id"`
+		CoverFromEntryID *string `json:"cover_from_entry_id"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -530,6 +531,14 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := s.store.GetUser(r.Context(), *body.OwnerID); err != nil {
 			writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "目标用户不存在")
+			return
+		}
+	}
+
+	// 封面：取用另一个可见条目的封面（不复制文件，直接复用同一份，引用计数 +1）
+	if body.CoverFromEntryID != nil {
+		if err := s.adoptCoverFromEntry(r, id, *body.CoverFromEntryID, userFrom(r)); err != nil {
+			writeProblem(w, http.StatusUnprocessableEntity, "封面设置失败", err.Error())
 			return
 		}
 	}
@@ -805,6 +814,7 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 	hasWebVideo := false
 	hasWebVideoLow := false
 	hasWebAudio := false
+	hasCover := false
 	var lyricsFileID any
 	for _, rel := range e.Relations {
 		switch rel.Role {
@@ -814,6 +824,9 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 			hasWebVideoLow = true
 		case "lyrics":
 			lyricsFileID = rel.File.ID
+		case "cover_large":
+			hasCover = true
+			coverPath = rel.File.StoragePath
 		case "audio":
 			if rel.Source == "transcoded" {
 				hasWebAudio = true
@@ -823,8 +836,6 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 			}
 		case "video":
 			hasMV = true
-		case "cover_large":
-			coverPath = rel.File.StoragePath
 		}
 	}
 	var coverURL any
@@ -841,8 +852,8 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"has_web_video": hasWebVideo, "has_web_video_low": hasWebVideoLow,
 		"has_web_audio": hasWebAudio,
 		"linked_mv_id":  e.LinkedMVEntryID, "linked_audio_id": e.LinkedAudioEntryID,
-		"lyrics_file_id": lyricsFileID,
-		"cover_url":      coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
+		"lyrics_file_id": lyricsFileID, "has_cover": hasCover,
+		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
 	}
 }
@@ -1208,4 +1219,114 @@ func (s *Server) replaceCover(r *http.Request, entryID, ownerID, imageFileID str
 		}
 	}
 	return nil
+}
+
+// adoptCoverFromEntry 把「某个用户可见的条目」的封面设为当前条目的封面。
+// 权限标准就是「看得见」：能访问到对方条目（自己 / 管理员 / shared / global）即可取用。
+// 不复制图片文件，直接复用同一份 files 记录，引用计数 +1，所以不会额外占用空间。
+func (s *Server) adoptCoverFromEntry(r *http.Request, targetID, sourceID string, user *store.User) error {
+	source, err := s.store.GetEntry(r.Context(), sourceID)
+	if err != nil {
+		return fmt.Errorf("来源作品不存在")
+	}
+	if err := s.canSeeEntry(user, source); err != nil {
+		return fmt.Errorf("看不到该作品的封面")
+	}
+
+	var large, small *store.Relation
+	for i := range source.Relations {
+		switch source.Relations[i].Role {
+		case "cover_large":
+			large = &source.Relations[i]
+		case "cover_small":
+			small = &source.Relations[i]
+		}
+	}
+	if large == nil {
+		return fmt.Errorf("来源作品没有封面")
+	}
+
+	if err := s.store.DeleteEntryRelationsByRole(r.Context(), targetID, "cover_large"); err != nil {
+		return err
+	}
+	if err := s.store.DeleteEntryRelationsByRole(r.Context(), targetID, "cover_small"); err != nil {
+		return err
+	}
+	if err := s.store.AddRelation(r.Context(), targetID, store.NewRelation{
+		FileID: large.File.ID, Role: "cover_large", Source: "replaced",
+	}); err != nil {
+		return err
+	}
+	if small != nil {
+		if err := s.store.AddRelation(r.Context(), targetID, store.NewRelation{
+			FileID: small.File.ID, Role: "cover_small", Source: "replaced",
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// regenerateVideoCover 用条目对应视频的首帧重新生成封面（手动触发 / 批量补齐共用）。
+func (s *Server) regenerateVideoCover(ctx context.Context, entryID, ownerID string) error {
+	entry, err := s.store.GetEntry(ctx, entryID)
+	if err != nil {
+		return err
+	}
+	var video *store.File
+	for i := range entry.Relations {
+		if entry.Relations[i].Role == "video" {
+			video = &entry.Relations[i].File
+			break
+		}
+	}
+	if video == nil {
+		return fmt.Errorf("该条目没有视频，无法生成首帧封面")
+	}
+	rels, err := s.videoCoverRelations(ctx, ownerID, *video)
+	if err != nil {
+		return err
+	}
+	if err := s.store.DeleteEntryRelationsByRole(ctx, entryID, "cover_large"); err != nil {
+		return err
+	}
+	if err := s.store.DeleteEntryRelationsByRole(ctx, entryID, "cover_small"); err != nil {
+		return err
+	}
+	for _, rel := range rels {
+		if err := s.store.AddRelation(ctx, entryID, rel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// handleRegenerateCover 手动触发：用视频首帧重新生成封面。
+func (s *Server) handleRegenerateCover(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	entry, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, "条目不存在", "")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	if entry.OwnerID != user.ID && user.Role != "admin" {
+		writeProblem(w, http.StatusForbidden, "无权限", "只能修改自己的条目")
+		return
+	}
+	if err := s.regenerateVideoCover(r.Context(), entry.ID, entry.OwnerID); err != nil {
+		writeProblem(w, http.StatusUnprocessableEntity, "生成封面失败", err.Error())
+		return
+	}
+	updated, err := s.store.GetEntry(r.Context(), entry.ID)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	s.store.InsertAudit(r.Context(), user.ID, "media.cover_regenerate", "media_entry", entry.ID, nil,
+		clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusOK, s.entryView(updated))
 }

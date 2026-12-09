@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { getEntry, listEntries, updateEntry } from '../api/entries';
+import { getEntry, listEntries, regenerateCover, updateEntry } from '../api/entries';
 import { listLyrics } from '../api/lyrics';
+import { CoverPickerDialog } from './CoverPickerDialog';
 import { uploadDirect } from '../api/upload';
 import type {
   EntryKind,
@@ -70,6 +71,9 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
   const [coverRemoved, setCoverRemoved] = useState(false);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [coverBusy, setCoverBusy] = useState(false);
+  const [coverFromEntryId, setCoverFromEntryId] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
   const initialLyricsRef = useRef('');
   const initialLinkedRef = useRef('');
   const initialCoverRef = useRef(false);
@@ -109,6 +113,7 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
         setCoverFileId(null);
         setCoverPreview(hasCover ? coverUrl(detail.id) : null);
         initialCoverRef.current = hasCover;
+        setCoverFromEntryId(null);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -151,6 +156,8 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
   }, [entry.id, linkKind, ownerForOptions]);
 
   /** 当前挂着的歌词若不在候选里（例如别人转公开的），补进下拉才能显示与保留。 */
+  const hasVideo = entry.kind === 'mv';
+
   const lyricChoices = useMemo(() => {
     if (!currentLyric) return lyricOptions;
     if (lyricOptions.some((lyric) => lyric.id === currentLyric.id)) return lyricOptions;
@@ -179,6 +186,24 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
     }
   }
 
+  async function handleRegenerate() {
+    if (regenerating) return;
+    setRegenerating(true);
+    setError(null);
+    try {
+      await regenerateCover(entry.id);
+      setCoverFileId(null);
+      setCoverFromEntryId(null);
+      setCoverRemoved(false);
+      // 加时间戳避免浏览器缓存旧图
+      setCoverPreview(`${coverUrl(entry.id)}?v=${Date.now()}`);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '生成封面失败'));
+    } finally {
+      setRegenerating(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
@@ -204,7 +229,8 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
     // 歌词 / 关联条目只在改动时提交；空串表示解除
     if (lyricsId !== initialLyricsRef.current) payload.lyrics_id = lyricsId;
     if (linkedId !== initialLinkedRef.current) payload.linked_entry_id = linkedId;
-    if (coverFileId) payload.cover_file_id = coverFileId;
+    if (coverFromEntryId) payload.cover_from_entry_id = coverFromEntryId;
+    else if (coverFileId) payload.cover_file_id = coverFileId;
     else if (coverRemoved && initialCoverRef.current) payload.cover_file_id = '';
 
     setSaving(true);
@@ -372,12 +398,31 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
                     disabled={coverBusy || saving}
                   />
                 </label>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => setPickerOpen(true)}
+                  disabled={saving}
+                >
+                  从其他作品选择
+                </button>
+                {hasVideo && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => void handleRegenerate()}
+                    disabled={saving || regenerating}
+                  >
+                    {regenerating ? '生成中…' : '用视频首帧重新生成'}
+                  </button>
+                )}
                 {coverPreview && (
                   <button
                     type="button"
                     className="link-btn"
                     onClick={() => {
                       setCoverFileId(null);
+                      setCoverFromEntryId(null);
                       setCoverPreview(null);
                       setCoverRemoved(true);
                     }}
@@ -443,6 +488,20 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
 
           {error && <p className="form__error">{error}</p>}
         </form>
+      )}
+
+      {pickerOpen && (
+        <CoverPickerDialog
+          excludeId={entry.id}
+          onClose={() => setPickerOpen(false)}
+          onPick={(picked) => {
+            setCoverFromEntryId(picked.id);
+            setCoverFileId(null);
+            setCoverRemoved(false);
+            setCoverPreview(`/api/media/entries/${encodeURIComponent(picked.id)}/cover?size=large`);
+            setPickerOpen(false);
+          }}
+        />
       )}
     </Modal>
   );

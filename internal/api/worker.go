@@ -76,6 +76,22 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", "任务参数解析失败")
 		return
 	}
+	// 封面任务：取视频首帧生成 1:1 封面（批量补齐历史 MV 用）
+	if payload.Variant == "cover" {
+		if !media.FFmpegAvailable() {
+			_ = s.store.FinishJob(ctx, job.ID, "canceled", "环境没有 ffmpeg")
+			return
+		}
+		if err := s.regenerateVideoCover(ctx, payload.EntryID, s.generatedOwner(payload.EntryID)); err != nil {
+			_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
+			s.log.Warn("生成封面失败", "entry", payload.EntryID, "err", err)
+			return
+		}
+		_ = s.store.FinishJob(ctx, job.ID, "succeeded", "")
+		s.log.Info("已生成首帧封面", "entry", payload.EntryID)
+		return
+	}
+
 	target, ok := transcodeTargets[payload.Variant]
 	if !ok {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", "未知的转码变体: "+payload.Variant)

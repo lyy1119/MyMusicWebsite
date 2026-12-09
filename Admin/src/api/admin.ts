@@ -44,3 +44,9 @@ export async function triggerTranscode(): Promise<{ queued: number }> {
   const { data } = await api.post<{ queued: number }>('/admin/maintenance/transcode');
   return data;
 }
+
+/** 给「有视频但没封面」的历史条目批量补首帧封面（后台任务队列）。 */
+export async function backfillCovers(): Promise<{ queued: number }> {
+  const { data } = await api.post<{ queued: number }>('/admin/maintenance/covers');
+  return data;
+}
