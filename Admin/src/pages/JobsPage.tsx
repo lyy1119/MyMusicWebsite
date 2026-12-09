@@ -1,0 +1,247 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  App,
+  Button,
+  Card,
+  Empty,
+  Flex,
+  Progress,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+  type TableProps,
+} from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
+import { listJobs } from '../api/admin';
+import type { Job, JobStatus, JobType } from '../api/types';
+import { formatDateTime } from '../utils/format';
+import { getErrorMessage } from '../utils/problem';
+
+const JOB_TYPE_LABELS: Record<JobType, string> = {
+  probe: '探测',
+  transcode: '转码',
+  extract_audio: '提取音频',
+  extract_cover: '提取封面',
+  extract_lyrics: '提取歌词',
+  gc_file: '文件回收',
+  rehash: '重算哈希',
+};
+
+const JOB_STATUS_LABELS: Record<JobStatus, string> = {
+  queued: '排队中',
+  running: '运行中',
+  succeeded: '成功',
+  failed: '失败',
+  canceled: '已取消',
+};
+
+const JOB_STATUS_COLORS: Record<JobStatus, string> = {
+  queued: 'gold',
+  running: 'processing',
+  succeeded: 'success',
+  failed: 'error',
+  canceled: 'default',
+};
+
+const QUALITY_LABELS: Record<string, string> = {
+  fluent: '流畅',
+  hq: '高品质',
+  lossless: '无损',
+  hires: '高解析',
+};
+
+const JOB_STATUS_OPTIONS = (Object.keys(JOB_STATUS_LABELS) as JobStatus[]).map((status) => ({
+  value: status,
+  label: JOB_STATUS_LABELS[status],
+}));
+
+const JOB_TYPE_OPTIONS = (Object.keys(JOB_TYPE_LABELS) as JobType[]).map((type) => ({
+  value: type,
+  label: JOB_TYPE_LABELS[type],
+}));
+
+export function JobsPage() {
+  const { message } = App.useApp();
+
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [status, setStatus] = useState<JobStatus | undefined>();
+  const [jobType, setJobType] = useState<JobType | undefined>();
+
+  const fetchJobs = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await listJobs({
+        page,
+        page_size: pageSize,
+        status,
+        job_type: jobType,
+      });
+      setJobs(Array.isArray(data.items) ? data.items : []);
+      setTotal(typeof data.total === 'number' ? data.total : 0);
+    } catch (err) {
+      setJobs([]);
+      setTotal(0);
+      message.error(getErrorMessage(err, '任务列表加载失败'));
+    } finally {
+      setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, pageSize, status, jobType]);
+
+  useEffect(() => {
+    void fetchJobs();
+  }, [fetchJobs]);
+
+  const columns: TableProps<Job>['columns'] = [
+    {
+      title: '类型',
+      dataIndex: 'job_type',
+      key: 'job_type',
+      width: 120,
+      render: (value: JobType) => <Tag color="geekblue">{JOB_TYPE_LABELS[value] ?? value}</Tag>,
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      key: 'status',
+      width: 120,
+      render: (_, record) => (
+        <Space direction="vertical" size={2}>
+          <Tag color={JOB_STATUS_COLORS[record.status]}>
+            {JOB_STATUS_LABELS[record.status] ?? record.status}
+          </Tag>
+          {record.status === 'running' ? (
+            <Progress
+              percent={Math.max(0, Math.min(100, record.progress ?? 0))}
+              size="small"
+              showInfo={false}
+              style={{ width: 92 }}
+            />
+          ) : null}
+        </Space>
+      ),
+    },
+    {
+      title: '目标音质',
+      dataIndex: 'target_quality',
+      key: 'target_quality',
+      width: 110,
+      render: (value: string | null) =>
+        value ? QUALITY_LABELS[value] ?? value : <Typography.Text type="secondary">—</Typography.Text>,
+    },
+    {
+      title: '尝试次数',
+      key: 'attempts',
+      width: 110,
+      render: (_, record) => (
+        <Typography.Text type={record.attempts >= record.max_attempts ? 'danger' : undefined}>
+          {record.attempts ?? 0} / {record.max_attempts ?? 0}
+        </Typography.Text>
+      ),
+    },
+    {
+      title: '最近错误',
+      dataIndex: 'last_error',
+      key: 'last_error',
+      width: 280,
+      render: (value: string | null) =>
+        value ? (
+          <Tooltip title={value}>
+            <Typography.Text type="danger" ellipsis className="ellipsis-cell">
+              {value}
+            </Typography.Text>
+          </Tooltip>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+    {
+      title: '创建时间',
+      dataIndex: 'created_at',
+      key: 'created_at',
+      width: 160,
+      render: (value: number) => formatDateTime(value),
+    },
+    {
+      title: '开始时间',
+      dataIndex: 'started_at',
+      key: 'started_at',
+      width: 160,
+      render: (value: number | null) => formatDateTime(value),
+    },
+    {
+      title: '结束时间',
+      dataIndex: 'finished_at',
+      key: 'finished_at',
+      width: 160,
+      render: (value: number | null) => formatDateTime(value),
+    },
+  ];
+
+  return (
+    <Card title="任务队列">
+      <Flex justify="space-between" align="center" wrap="wrap" gap={12} className="table-toolbar">
+        <Space wrap>
+          <Select<JobStatus>
+            allowClear
+            placeholder="全部状态"
+            style={{ width: 130 }}
+            value={status}
+            options={JOB_STATUS_OPTIONS}
+            onChange={(value) => {
+              setStatus(value);
+              setPage(1);
+            }}
+          />
+          <Select<JobType>
+            allowClear
+            placeholder="全部类型"
+            style={{ width: 150 }}
+            value={jobType}
+            options={JOB_TYPE_OPTIONS}
+            onChange={(value) => {
+              setJobType(value);
+              setPage(1);
+            }}
+          />
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void fetchJobs()}>
+            刷新
+          </Button>
+        </Space>
+        <Typography.Text type="secondary">共 {total} 个任务</Typography.Text>
+      </Flex>
+
+      <Table<Job>
+        rowKey="id"
+        columns={columns}
+        dataSource={jobs}
+        loading={loading}
+        scroll={{ x: 1300 }}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无任务" /> }}
+        pagination={{
+          current: page,
+          pageSize,
+          total,
+          showSizeChanger: true,
+          pageSizeOptions: [10, 20, 50, 100],
+          showTotal: (count, range) => `第 ${range[0]}-${range[1]} 条 / 共 ${count} 条`,
+          onChange: (nextPage, nextPageSize) => {
+            if (nextPageSize !== pageSize) {
+              setPageSize(nextPageSize);
+              setPage(1);
+            } else {
+              setPage(nextPage);
+            }
+          },
+        }}
+      />
+    </Card>
+  );
+}

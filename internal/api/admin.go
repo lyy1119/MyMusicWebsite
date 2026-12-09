@@ -1,0 +1,245 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/lyy1119/MyMusicWebsite/internal/store"
+)
+
+const singleShotMaxBytes int64 = 32 << 20 // 32 MB，超过走 tus 分片
+
+// handleHealth 探活：顺带报告 SQLite 与缓存（Redis/内存）的可用性。
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	sqliteState := "ok"
+	if err := s.store.Ping(r.Context()); err != nil {
+		sqliteState = "down"
+	}
+	cacheState := "degraded"
+	if s.cfg.RedisURL != "" {
+		cacheState = "ok"
+		if err := s.kv.Set(r.Context(), "health:probe", "1", 5*time.Second); err != nil {
+			cacheState = "down"
+		}
+	}
+	status := "ok"
+	if sqliteState != "ok" {
+		status = "error"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":         status,
+		"version":        "2.1.0",
+		"uptime_seconds": int64(time.Since(s.started).Seconds()),
+		"dependencies": map[string]string{
+			"sqlite": sqliteState,
+			"redis":  cacheState,
+			"ffmpeg": "missing",
+		},
+	})
+}
+
+// handlePublicConfig 前端启动读取的公开配置，不含任何敏感项。
+func (s *Server) handlePublicConfig(w http.ResponseWriter, r *http.Request) {
+	settings, _ := s.store.GetSettings(r.Context())
+	siteName, _ := settings["site_name"].(string)
+	if siteName == "" {
+		siteName = "MyMusicWebsite"
+	}
+	regOpen, _ := settings["registration_open"].(bool)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"site_name":            siteName,
+		"registration_open":    regOpen,
+		"max_upload_bytes":     -1,
+		"upload": map[string]any{
+			"single_shot_max_bytes":    singleShotMaxBytes,
+			"recommended_chunk_bytes":  8 << 20,
+			"chunked": map[string]any{"enabled": true, "protocol": "tus", "version": "1.0.0"},
+		},
+		"themes": map[string]any{
+			"builtin":        []string{"light", "dark"},
+			"custom_enabled": false,
+		},
+		"features": map[string]bool{
+			"totp":           false,
+			"custom_themes":  false,
+			"video":          true,
+			"listen_history": true,
+		},
+	})
+}
+
+// ---------------------------------------------------------------- 站点设置
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.store.GetSettings(r.Context())
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "读取设置失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+// handleUpdateSettings 只接受白名单键，避免管理端写入任意配置。
+func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var body map[string]any
+	if err := decodeJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+		return
+	}
+	if len(body) == 0 {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "没有要更新的设置项")
+		return
+	}
+
+	fields := []fieldErr{}
+	clean := map[string]any{}
+	for k, v := range body {
+		switch k {
+		case "site_name":
+			str, ok := v.(string)
+			if !ok || str == "" || len(str) > 64 {
+				fields = append(fields, fieldErr{Field: "site_name", Code: "invalid", Message: "需为 1-64 字符的字符串"})
+				continue
+			}
+			clean[k] = str
+		case "registration_open":
+			b, ok := v.(bool)
+			if !ok {
+				fields = append(fields, fieldErr{Field: "registration_open", Code: "invalid", Message: "需为布尔值"})
+				continue
+			}
+			clean[k] = b
+		case "default_upload_limit_bytes":
+			n, ok := asInt(v)
+			if !ok || n < -1 {
+				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: "需为不小于 -1 的整数"})
+				continue
+			}
+			clean[k] = n
+		case "gc_retention_hours":
+			n, ok := asInt(v)
+			if !ok || n < 0 || n > 24*365 {
+				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: "需为 0-8760 的整数"})
+				continue
+			}
+			clean[k] = n
+		default:
+			// 前端会把 GET 拿到的整个设置对象回传，未知键直接忽略，
+			// 避免新增内部配置项后管理页保存失败。
+			s.log.Warn("忽略未知的设置项", "key", k)
+		}
+	}
+	if len(fields) > 0 {
+		writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "请检查配置项", fields)
+		return
+	}
+
+	actor := userFrom(r)
+	settings, err := s.store.UpdateSettings(r.Context(), clean, actor.ID)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "保存失败", err.Error())
+		return
+	}
+	s.store.InsertAudit(r.Context(), actor.ID, "settings.update", "settings", "", clean, clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusOK, settings)
+}
+
+// ---------------------------------------------------------------- 审计与统计
+
+type auditPage struct {
+	Items    []store.AuditLog `json:"items"`
+	Total    int64            `json:"total"`
+	Page     int              `json:"page"`
+	PageSize int              `json:"page_size"`
+}
+
+func (s *Server) handleListAuditLogs(w http.ResponseWriter, r *http.Request) {
+	page, size := pagination(r, 20)
+	q := r.URL.Query()
+	items, total, err := s.store.ListAuditLogs(r.Context(), store.AuditFilter{
+		Action:     q.Get("action"),
+		TargetType: q.Get("target_type"),
+		Page:       page,
+		PageSize:   size,
+	})
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, auditPage{Items: items, Total: total, Page: page, PageSize: size})
+}
+
+func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
+	stats, err := s.store.Stats(r.Context())
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "统计失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
+}
+
+// ---------------------------------------------------------------- 任务与运维
+
+type jobPage struct {
+	Items    []store.Job `json:"items"`
+	Total    int64       `json:"total"`
+	Page     int         `json:"page"`
+	PageSize int         `json:"page_size"`
+}
+
+func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
+	page, size := pagination(r, 20)
+	q := r.URL.Query()
+	items, total, err := s.store.ListJobs(r.Context(), store.JobFilter{
+		Status:   q.Get("status"),
+		JobType:  q.Get("job_type"),
+		Page:     page,
+		PageSize: size,
+	})
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, jobPage{Items: items, Total: total, Page: page, PageSize: size})
+}
+
+func (s *Server) handleTriggerGC(w http.ResponseWriter, r *http.Request) {
+	retention := 24
+	if settings, err := s.store.GetSettings(r.Context()); err == nil {
+		if n, ok := asInt(settings["gc_retention_hours"]); ok {
+			retention = int(n)
+		}
+	}
+	queued, err := s.store.EnqueueGCOrphans(r.Context(), retention)
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, "无可清理文件", "")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "触发回收失败", err.Error())
+		return
+	}
+	actor := userFrom(r)
+	s.store.InsertAudit(r.Context(), actor.ID, "maintenance.gc", "file", "",
+		map[string]any{"queued": queued, "retention_hours": retention}, clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued})
+}
+
+// asInt 兼容 JSON 解出的 float64 与整数。
+func asInt(v any) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int64(n), n == float64(int64(n))
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
+	default:
+		return 0, false
+	}
+}

@@ -1,0 +1,157 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/lyy1119/MyMusicWebsite/internal/api"
+	"github.com/lyy1119/MyMusicWebsite/internal/auth"
+	"github.com/lyy1119/MyMusicWebsite/internal/cache"
+	"github.com/lyy1119/MyMusicWebsite/internal/config"
+	"github.com/lyy1119/MyMusicWebsite/internal/mail"
+	"github.com/lyy1119/MyMusicWebsite/internal/store"
+)
+
+func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
+	cfg := config.Load()
+
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		logger.Error("打开数据库失败", "path", cfg.DBPath, "err", err)
+		os.Exit(1)
+	}
+	defer st.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := st.Migrate(ctx, schemaSQL); err != nil {
+		logger.Error("初始化数据库结构失败", "err", err)
+		os.Exit(1)
+	}
+
+	kv, err := cache.New(cfg.RedisURL)
+	if err != nil {
+		logger.Error("初始化缓存失败", "err", err)
+		os.Exit(1)
+	}
+	defer kv.Close()
+	if cfg.RedisURL == "" {
+		logger.Warn("未配置 REDIS_URL，验证码与会话使用进程内存储（仅适合本地开发）")
+	}
+
+	authSvc := auth.New(kv, cfg.JWTSecret, !cfg.SMTPEnabled())
+	sender := mail.New(cfg.SMTP.Host, cfg.SMTP.Port, cfg.SMTP.User, cfg.SMTP.Pass, cfg.SMTP.From)
+	if !sender.Enabled() {
+		logger.Warn("SMTP 未配置，验证码将打印到日志而非发送邮件")
+	}
+
+	if err := seedAdmin(ctx, st, logger, cfg.DBPath); err != nil {
+		logger.Error("初始化管理员失败", "err", err)
+		os.Exit(1)
+	}
+
+	srv := api.New(cfg, st, kv, authSvc, sender, logger)
+	httpServer := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	go func() {
+		logger.Info("HTTP 服务已启动", "addr", cfg.Addr, "admin_dist", cfg.AdminDist)
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("服务异常退出", "err", err)
+			os.Exit(1)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	<-stop
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		logger.Error("优雅关闭失败", "err", err)
+	}
+	logger.Info("服务已停止")
+}
+
+// seedAdmin 首次部署时随机生成管理员 ID 与密码（Readme 1.1 要求），并落盘一份到 data/。
+func seedAdmin(ctx context.Context, st *store.Store, logger *slog.Logger, dbPath string) error {
+	n, err := st.CountAdmins(ctx)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+
+	handle := "admin_" + randHex(3)
+	password := randPassword(16)
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	user, err := st.CreateUser(ctx, store.User{
+		ID:               uuid.NewString(),
+		Handle:           handle,
+		Email:            handle + "@local.invalid",
+		Role:             "admin",
+		Status:           "active",
+		UploadLimitBytes: -1,
+	}, hash)
+	if err != nil {
+		return err
+	}
+
+	credPath := filepath.Join(filepath.Dir(dbPath), "admin_credentials.txt")
+	credText := fmt.Sprintf("初始管理员凭证（首次启动自动生成，请登录后立即修改）\n\n用户ID: %s\n邮箱:   %s\n密码:   %s\n生成时间: %s\n",
+		user.Handle, user.Email, password, time.Now().Format(time.RFC3339))
+	if err := os.MkdirAll(filepath.Dir(credPath), 0o755); err == nil {
+		_ = os.WriteFile(credPath, []byte(credText), 0o600)
+	}
+
+	logger.Warn("已生成初始管理员账号，请立即登录并修改密码",
+		"handle", user.Handle, "password", password, "saved_to", credPath)
+	return nil
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+func randPassword(n int) string {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = alphabet[int(b[i])%len(alphabet)]
+	}
+	return string(out)
+}

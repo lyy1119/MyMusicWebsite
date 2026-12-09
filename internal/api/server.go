@@ -1,0 +1,323 @@
+// Package api 暴露 HTTP 接口（管理后台为主，后续扩展媒资与歌单）。
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/lyy1119/MyMusicWebsite/internal/auth"
+	"github.com/lyy1119/MyMusicWebsite/internal/cache"
+	"github.com/lyy1119/MyMusicWebsite/internal/config"
+	"github.com/lyy1119/MyMusicWebsite/internal/mail"
+	"github.com/lyy1119/MyMusicWebsite/internal/store"
+)
+
+type Server struct {
+	cfg      config.Config
+	store    *store.Store
+	auth     *auth.Service
+	mail     *mail.Sender
+	kv       cache.KV
+	log      *slog.Logger
+	started  time.Time
+}
+
+func New(cfg config.Config, st *store.Store, kv cache.KV, a *auth.Service, m *mail.Sender, log *slog.Logger) *Server {
+	return &Server{cfg: cfg, store: st, kv: kv, auth: a, mail: m, log: log, started: time.Now()}
+}
+
+// Handler 组装路由与中间件。
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("GET /api/config", s.handlePublicConfig)
+
+	mux.HandleFunc("POST /api/auth/request-code", s.handleRequestCode)
+	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/auth/refresh", s.handleRefresh)
+	mux.HandleFunc("POST /api/auth/logout", s.authed(s.handleLogout))
+
+	mux.HandleFunc("GET /api/me", s.authed(s.handleGetMe))
+	mux.HandleFunc("PATCH /api/me", s.authed(s.handleUpdateMe))
+
+	mux.HandleFunc("GET /api/users", s.adminOnly(s.handleListUsers))
+	mux.HandleFunc("POST /api/users", s.adminOnly(s.handleCreateUser))
+	mux.HandleFunc("GET /api/users/{id}", s.adminOnly(s.handleGetUser))
+	mux.HandleFunc("PATCH /api/users/{id}", s.adminOnly(s.handleUpdateUser))
+	mux.HandleFunc("DELETE /api/users/{id}", s.adminOnly(s.handleDeleteUser))
+
+	mux.HandleFunc("GET /api/admin/settings", s.adminOnly(s.handleGetSettings))
+	mux.HandleFunc("PATCH /api/admin/settings", s.adminOnly(s.handleUpdateSettings))
+	mux.HandleFunc("GET /api/admin/audit-logs", s.adminOnly(s.handleListAuditLogs))
+	mux.HandleFunc("GET /api/admin/stats", s.adminOnly(s.handleStats))
+	mux.HandleFunc("GET /api/admin/jobs", s.adminOnly(s.handleListJobs))
+	mux.HandleFunc("POST /api/admin/maintenance/gc", s.adminOnly(s.handleTriggerGC))
+
+	// 管理后台静态资源（Admin/dist），存在才挂载；生产由 Nginx 托管亦可。
+	s.mountAdminUI(mux)
+
+	return s.recover(s.logRequest(s.cors(mux)))
+}
+
+// ---------------------------------------------------------------- 中间件
+
+func (s *Server) cors(next http.Handler) http.Handler {
+	allowed := map[string]bool{}
+	for _, o := range s.cfg.AdminOrigins {
+		allowed[strings.TrimRight(o, "/")] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && (allowed[origin] || strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:")) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization,Content-Type")
+			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) logRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		s.log.Info("request", "method", r.Method, "path", r.URL.Path,
+			"status", rec.status, "dur_ms", time.Since(start).Milliseconds())
+	})
+}
+
+func (s *Server) recover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				s.log.Error("panic", "value", v, "path", r.URL.Path)
+				writeProblem(w, http.StatusInternalServerError, "服务异常", "服务器内部错误，请稍后重试")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+type ctxKey int
+
+const (
+	ctxUser ctxKey = iota
+	ctxClaims
+)
+
+func userFrom(r *http.Request) *store.User {
+	u, _ := r.Context().Value(ctxUser).(*store.User)
+	return u
+}
+
+func claimsFrom(r *http.Request) *auth.Claims {
+	c, _ := r.Context().Value(ctxClaims).(*auth.Claims)
+	return c
+}
+
+// authed 校验访问令牌并把最新用户写入上下文。
+func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := bearerToken(r)
+		if token == "" {
+			writeProblem(w, http.StatusUnauthorized, "未登录", "缺少访问令牌")
+			return
+		}
+		claims, err := s.auth.ParseAccess(r.Context(), token)
+		if err != nil {
+			writeProblem(w, http.StatusUnauthorized, "登录已失效", "请重新登录")
+			return
+		}
+		if _, revoked := s.revoked(r.Context(), claims.ID); revoked {
+			writeProblem(w, http.StatusUnauthorized, "登录已失效", "会话已注销")
+			return
+		}
+		u, err := s.store.GetUser(r.Context(), claims.UserID)
+		if errors.Is(err, store.ErrNotFound) {
+			writeProblem(w, http.StatusUnauthorized, "账号不存在", "该账号已被删除")
+			return
+		}
+		if err != nil {
+			writeProblem(w, http.StatusInternalServerError, "服务异常", err.Error())
+			return
+		}
+		if u.Status == "suspended" {
+			writeProblem(w, http.StatusForbidden, "账号已停用", "请联系管理员")
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxUser, &u)
+		ctx = context.WithValue(ctx, ctxClaims, claims)
+		next(w, r.WithContext(ctx))
+	}
+}
+
+func (s *Server) adminOnly(next http.HandlerFunc) http.HandlerFunc {
+	return s.authed(func(w http.ResponseWriter, r *http.Request) {
+		if u := userFrom(r); u == nil || u.Role != "admin" {
+			writeProblem(w, http.StatusForbidden, "无权限", "该操作仅限管理员")
+			return
+		}
+		next(w, r)
+	})
+}
+
+func (s *Server) revoked(ctx context.Context, jti string) (string, bool) {
+	if jti == "" {
+		return "", false
+	}
+	v, err := s.kv.Get(ctx, "auth:revoked:"+jti)
+	if err != nil {
+		return "", false
+	}
+	return v, true
+}
+
+func bearerToken(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------- 响应
+
+type problemBody struct {
+	Type   string    `json:"type"`
+	Title  string    `json:"title"`
+	Status int       `json:"status"`
+	Detail string    `json:"detail,omitempty"`
+	Errors []fieldErr `json:"errors,omitempty"`
+}
+
+type fieldErr struct {
+	Field   string `json:"field"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeProblem(w http.ResponseWriter, status int, title, detail string) {
+	writeProblemFields(w, status, title, detail, nil)
+}
+
+func writeProblemFields(w http.ResponseWriter, status int, title, detail string, fields []fieldErr) {
+	w.Header().Set("Content-Type", "application/problem+json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(problemBody{
+		Type: "https://mymusicwebsite.local/problems/" + strings.ToLower(strings.ReplaceAll(title, " ", "-")),
+		Title: title, Status: status, Detail: detail, Errors: fields,
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if v != nil {
+		_ = json.NewEncoder(w).Encode(v)
+	}
+}
+
+func decodeJSON(r *http.Request, dst any) error {
+	defer r.Body.Close()
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	return nil
+}
+
+func pagination(r *http.Request, defSize int) (page, size int) {
+	page = queryInt(r, "page", 1)
+	size = queryInt(r, "page_size", defSize)
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 || size > 200 {
+		size = defSize
+	}
+	return page, size
+}
+
+func queryInt(r *http.Request, key string, def int) int {
+	v := strings.TrimSpace(r.URL.Query().Get(key))
+	if v == "" {
+		return def
+	}
+	var n int
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return def
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// mountAdminUI 在存在 Admin/dist 时提供管理后台静态页面。
+// SPA 深链接（如 /admin/users）必须回落到 index.html，否则刷新即 404。
+func (s *Server) mountAdminUI(mux *http.ServeMux) {
+	dist := s.cfg.AdminDist
+	index := filepath.Join(dist, "index.html")
+	if _, err := os.Stat(index); err != nil {
+		return
+	}
+
+	// serveFile 命中真实文件才返回 true；用 Clean("/"+rel) 兜住路径穿越。
+	serveFile := func(w http.ResponseWriter, r *http.Request, rel string) bool {
+		candidate := filepath.Join(dist, filepath.Clean("/"+rel))
+		if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
+			http.ServeFile(w, r, candidate)
+			return true
+		}
+		return false
+	}
+
+	mux.HandleFunc("GET /admin/{rest...}", func(w http.ResponseWriter, r *http.Request) {
+		if serveFile(w, r, strings.TrimPrefix(r.URL.Path, "/admin/")) {
+			return
+		}
+		http.ServeFile(w, r, index)
+	})
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/", http.StatusFound)
+	})
+
+	// 顶层兜底：静态资源（/assets/*）直出，其余（主站 SPA 路由）交给 index.html。
+	mux.HandleFunc("GET /{path...}", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
+		if serveFile(w, r, r.URL.Path) {
+			return
+		}
+		http.ServeFile(w, r, index)
+	})
+}

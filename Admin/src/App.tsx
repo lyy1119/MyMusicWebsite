@@ -1,0 +1,38 @@
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { detectBasename } from './utils/basePath';
+import { AppLayout } from './components/AppLayout';
+import { RequireAuth } from './components/RequireAuth';
+import { AuditLogsPage } from './pages/AuditLogsPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { JobsPage } from './pages/JobsPage';
+import { LoginPage } from './pages/LoginPage';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { UsersPage } from './pages/UsersPage';
+
+const router = createBrowserRouter(
+  [
+    { path: '/login', element: <LoginPage /> },
+    {
+      element: <RequireAuth />,
+      children: [
+        {
+          element: <AppLayout />,
+          children: [
+            { index: true, element: <DashboardPage /> },
+            { path: 'users', element: <UsersPage /> },
+            { path: 'settings', element: <SettingsPage /> },
+            { path: 'audit', element: <AuditLogsPage /> },
+            { path: 'jobs', element: <JobsPage /> },
+          ],
+        },
+      ],
+    },
+    { path: '*', element: <NotFoundPage /> },
+  ],
+  { basename: detectBasename() || '/' },
+);
+
+export default function App() {
+  return <RouterProvider router={router} />;
+}

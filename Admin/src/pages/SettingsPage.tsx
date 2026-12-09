@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Flex,
+  Form,
+  Input,
+  InputNumber,
+  Skeleton,
+  Space,
+  Switch,
+  Typography,
+} from 'antd';
+import { ReloadOutlined, SaveOutlined } from '@ant-design/icons';
+import { getSettings, updateSettings } from '../api/admin';
+import type { SiteSettings } from '../api/types';
+import { formatBytes } from '../utils/format';
+import { getErrorMessage } from '../utils/problem';
+
+interface SettingsFormValues {
+  site_name: string;
+  registration_open: boolean;
+  default_upload_limit_bytes: number | null;
+  gc_retention_hours: number | null;
+}
+
+const KNOWN_KEYS = [
+  'site_name',
+  'registration_open',
+  'default_upload_limit_bytes',
+  'gc_retention_hours',
+];
+
+function toFormValues(settings: SiteSettings): SettingsFormValues {
+  return {
+    site_name: typeof settings.site_name === 'string' ? settings.site_name : '',
+    registration_open: settings.registration_open === true,
+    default_upload_limit_bytes:
+      typeof settings.default_upload_limit_bytes === 'number'
+        ? settings.default_upload_limit_bytes
+        : -1,
+    gc_retention_hours:
+      typeof settings.gc_retention_hours === 'number' ? settings.gc_retention_hours : 24,
+  };
+}
+
+export function SettingsPage() {
+  const { message } = App.useApp();
+  const [form] = Form.useForm<SettingsFormValues>();
+  const [settings, setSettings] = useState<SiteSettings>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const limitValue = Form.useWatch('default_upload_limit_bytes', form);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getSettings();
+      setSettings(data);
+      form.setFieldsValue(toFormValues(data));
+    } catch (err) {
+      setError(getErrorMessage(err, '站点设置加载失败'));
+    } finally {
+      setLoading(false);
+    }
+  }, [form]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleFinish = async (values: SettingsFormValues) => {
+    // 关键：以原始对象为基底，保留后端返回但页面不认识的设置项。
+    const payload: SiteSettings = {
+      ...settings,
+      site_name: values.site_name.trim(),
+      registration_open: values.registration_open,
+      default_upload_limit_bytes: values.default_upload_limit_bytes ?? -1,
+      gc_retention_hours: values.gc_retention_hours ?? 0,
+    };
+
+    setSaving(true);
+    try {
+      const updated = await updateSettings(payload);
+      setSettings(updated);
+      form.setFieldsValue(toFormValues(updated));
+      message.success('站点设置已保存');
+    } catch (err) {
+      message.error(getErrorMessage(err, '保存站点设置失败'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const extraKeys = Object.keys(settings).filter((key) => !KNOWN_KEYS.includes(key));
+
+  if (loading && Object.keys(settings).length === 0) {
+    return (
+      <Card>
+        <Skeleton active paragraph={{ rows: 6 }} />
+      </Card>
+    );
+  }
+
+  return (
+    <Flex vertical gap={16}>
+      {error ? (
+        <Alert
+          type="error"
+          showIcon
+          message="站点设置加载失败"
+          description={error}
+          action={
+            <Button size="small" onClick={() => void load()}>
+              重试
+            </Button>
+          }
+        />
+      ) : null}
+
+      <Card
+        title="站点设置"
+        extra={
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+            重新加载
+          </Button>
+        }
+      >
+        <Form<SettingsFormValues>
+          form={form}
+          layout="vertical"
+          requiredMark={false}
+          className="settings-form"
+          onFinish={(values) => {
+            void handleFinish(values);
+          }}
+        >
+          <Form.Item
+            name="site_name"
+            label="站点名称"
+            rules={[
+              { required: true, message: '请输入站点名称' },
+              { max: 64, message: '站点名称不能超过 64 个字符' },
+            ]}
+            extra="显示在站点标题、邮件与公开配置中。"
+          >
+            <Input placeholder="MyMusicWebsite" maxLength={64} />
+          </Form.Item>
+
+          <Form.Item
+            name="registration_open"
+            label="开放注册"
+            valuePropName="checked"
+            extra="关闭后新账号只能由管理员在用户管理中创建。"
+          >
+            <Switch checkedChildren="开放" unCheckedChildren="关闭" />
+          </Form.Item>
+
+          <Form.Item
+            name="default_upload_limit_bytes"
+            label="默认上传配额"
+            rules={[{ required: true, message: '请输入默认上传配额' }]}
+            extra={`单位：字节；-1 表示无限制。当前约为 ${
+              typeof limitValue === 'number' ? formatBytes(limitValue) : '—'
+            }。`}
+          >
+            <InputNumber
+              min={-1}
+              precision={0}
+              step={1024 * 1024}
+              style={{ width: 260 }}
+              placeholder="默认 -1（无限制）"
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="gc_retention_hours"
+            label="孤儿文件保留时长"
+            rules={[{ required: true, message: '请输入保留小时数' }]}
+            extra="单位：小时；超过该时长且未被引用的物理文件会进入 GC 队列。"
+          >
+            <InputNumber min={0} precision={0} style={{ width: 260 }} placeholder="例如 24" />
+          </Form.Item>
+
+          <Form.Item>
+            <Space>
+              <Button
+                type="primary"
+                htmlType="submit"
+                icon={<SaveOutlined />}
+                loading={saving}
+              >
+                保存设置
+              </Button>
+              <Button disabled={saving} onClick={() => void load()}>
+                放弃修改
+              </Button>
+            </Space>
+          </Form.Item>
+        </Form>
+
+        {extraKeys.length > 0 ? (
+          <Alert
+            type="info"
+            showIcon
+            message="保留的其它设置项"
+            description={
+              <Typography.Text>
+                以下键不在本页编辑范围内，保存时会原样回传：
+                <Typography.Text code>{extraKeys.join('、')}</Typography.Text>
+              </Typography.Text>
+            }
+          />
+        ) : null}
+      </Card>
+    </Flex>
+  );
+}

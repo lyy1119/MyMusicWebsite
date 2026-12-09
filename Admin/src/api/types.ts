@@ -1,0 +1,204 @@
+// 与后端 openapi.yaml（v2.1.0）保持一致的响应/请求类型。
+// 约定：所有时间字段均为 Unix 秒；容量字段均为字节，-1 表示无限制。
+
+export type Role = 'admin' | 'user' | 'audience';
+export type UserStatus = 'pending' | 'active' | 'suspended';
+export type JobType =
+  | 'probe'
+  | 'transcode'
+  | 'extract_audio'
+  | 'extract_cover'
+  | 'extract_lyrics'
+  | 'gc_file'
+  | 'rehash';
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled';
+export type StorageKind = 'audio' | 'video' | 'image' | 'lyrics' | 'other';
+
+export interface User {
+  id: string;
+  handle: string;
+  email: string;
+  display_name: string | null;
+  role: Role;
+  status: UserStatus;
+  upload_limit_bytes: number;
+  upload_used_bytes: number;
+  has_password: boolean;
+  totp_enabled: boolean;
+  last_login_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface MePreferences {
+  color_scheme?: 'light' | 'dark' | 'auto';
+  locale?: string;
+}
+
+export interface MeQuota {
+  limit_bytes: number;
+  used_bytes: number;
+}
+
+export interface Me extends User {
+  preferences?: MePreferences;
+  quota?: MeQuota;
+}
+
+export interface LoginRequest {
+  type: 'email_code' | 'password';
+  identity: string;
+  credential: string;
+  remember?: boolean;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: 'Bearer';
+  expires_in: number;
+  refresh_token: string;
+  refresh_expires_in: number;
+  user: User;
+}
+
+export interface RequestCodeRequest {
+  email: string;
+  purpose: 'login';
+}
+
+export interface UpdateMeRequest {
+  display_name?: string;
+  handle?: string;
+  color_scheme?: 'light' | 'dark' | 'auto';
+  locale?: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export type UserPage = Page<User>;
+
+export interface CreateUserRequest {
+  handle: string;
+  email: string;
+  role: Role;
+  display_name?: string;
+  upload_limit_bytes?: number;
+}
+
+export interface UpdateUserRequest {
+  display_name?: string;
+  role?: Role;
+  status?: 'active' | 'suspended';
+  upload_limit_bytes?: number;
+}
+
+export interface ListUsersParams {
+  page: number;
+  page_size: number;
+  q?: string;
+  role?: Role;
+  status?: UserStatus;
+}
+
+/** 站点设置为扁平键值对，除已知键外可能有其它键，需原样回传。 */
+export interface SiteSettings {
+  site_name?: string;
+  registration_open?: boolean;
+  default_upload_limit_bytes?: number;
+  gc_retention_hours?: number;
+  [key: string]: unknown;
+}
+
+export interface AuditLog {
+  id: number;
+  actor_id: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  detail_json: unknown;
+  client_ip: string | null;
+  user_agent: string | null;
+  created_at: number;
+}
+
+export type AuditLogPage = Page<AuditLog>;
+
+export interface ListAuditLogsParams {
+  page: number;
+  page_size: number;
+  action?: string;
+  target_type?: string;
+}
+
+export interface Stats {
+  users: {
+    total: number;
+    by_role: Partial<Record<Role, number>>;
+    pending: number;
+  };
+  media: {
+    entries: number;
+    songs: number;
+    mvs: number;
+  };
+  storage: {
+    total_bytes: number;
+    orphaned_bytes: number;
+    by_kind: Partial<Record<StorageKind, number>>;
+  };
+  jobs: {
+    queued: number;
+    running: number;
+    failed_24h: number;
+  };
+}
+
+export interface Job {
+  id: string;
+  job_type: JobType;
+  status: JobStatus;
+  entry_id: string | null;
+  file_id: string | null;
+  target_quality: string | null;
+  attempts: number;
+  max_attempts: number;
+  last_error: string | null;
+  progress: number;
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+}
+
+export type JobPage = Page<Job>;
+
+export interface ListJobsParams {
+  page: number;
+  page_size: number;
+  status?: JobStatus;
+  job_type?: JobType;
+}
+
+export interface GcResponse {
+  queued: number;
+}
+
+export interface ProblemFieldError {
+  field?: string;
+  code?: string;
+  message?: string;
+}
+
+/** RFC 9457 Problem Details（application/problem+json）。 */
+export interface Problem {
+  type?: string;
+  title: string;
+  status?: number;
+  detail?: string;
+  instance?: string;
+  errors?: ProblemFieldError[];
+}

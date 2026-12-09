@@ -151,3 +151,37 @@
 
 * 游客（未登录访客）访问分享**暂不实现**，与 1.4 节一致：`shares.allow_guest` 字段仅作为后续拓展的占位，当前所有分享内容都要求登录后访问。
 * 收听历史面向全部角色开放，听众（Audience）借此找回他人分享的内容；历史按「每人每曲一条」UPSERT 存储，不做逐次播放的流水记录。
+
+### 四、 本地开发与运行
+
+#### 4.1 后端（Go + SQLite，Redis 可选）
+
+```bash
+cp .env.example .env    # 按需填写 SMTP / REDIS_URL / JWT_SECRET
+make run                # 或 go run .
+```
+
+* 首次启动自动建库并执行 `schema.sql`，同时随机生成初始管理员（Readme 1.1 的要求），
+  凭证打印在标准输出并写入 `data/admin_credentials.txt`（已 gitignore，登录后请立即改密码）。
+* 未配置 SMTP 时验证码打印到日志；未配置 `REDIS_URL` 时退回进程内存储（仅限本地开发，
+  重启即丢失登录态）。
+* 数据库与媒体文件默认落在 `./data/`，可用 `DB_PATH` / `MEDIA_ROOT` 覆盖。
+
+#### 4.2 管理后台（React + Ant Design，非 PWA）
+
+```bash
+make admin-install
+make admin-dev          # http://localhost:5174，/api 由 Vite 代理到 :8080
+```
+
+管理后台是独立 SPA，不做 PWA（无 service worker / manifest），与面向听众的主站前端分离。
+
+#### 4.3 构建与部署
+
+```bash
+make build              # 单文件可执行程序 mymusicwebsite
+make admin-build        # 产物 Admin/dist，后端会自动托管在 /admin/
+```
+
+后端启动时若检测到 `Admin/dist`，会把它挂在 `/admin/` 下（`ADMIN_DIST` 可改路径），
+因此小规模部署可以只跑一个进程；生产环境仍推荐 Nginx 托管静态资源并反代 `/api`。
