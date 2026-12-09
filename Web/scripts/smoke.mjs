@@ -85,6 +85,8 @@ const SONG = {
   play_count: 12,
   qualities: ['hq', 'lossless'],
   has_mv: true,
+  has_web_video: false,
+  has_web_audio: true,
   cover_url: null,
   created_at: '2026-12-01T10:00:00Z',
 };
@@ -102,6 +104,8 @@ const MV = {
   play_count: 3,
   qualities: ['fluent', 'hq'],
   has_mv: true,
+  has_web_video: true,
+  has_web_audio: false,
   cover_url: null,
   created_at: 1733000000,
 };
@@ -338,7 +342,7 @@ await page.route(/\/api\//, handleApi);
 
 try {
   await step('未登录访问 / 会跳到 /login', async () => {
-    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/songs`, { waitUntil: 'networkidle' });
     await page.waitForURL('**/login', { timeout: 8000 });
     await page.getByRole('heading', { name: '个人音乐站' }).waitFor();
   });
@@ -355,20 +359,32 @@ try {
   await step('邮箱验证码登录成功并回到资料库', async () => {
     await page.getByPlaceholder('6 位验证码').fill('123456');
     await page.getByRole('button', { name: '登录', exact: true }).click();
-    await page.waitForURL(`${BASE}/`, { timeout: 8000 });
+    await page.waitForURL('**/songs', { timeout: 8000 });
     await page.getByRole('heading', { name: '资料库' }).waitFor({ timeout: 8000 });
     await page.locator('.entry-card').first().waitFor();
-    assert((await page.locator('.entry-card').count()) === 2, '卡片数量不是 2');
+    assert((await page.locator('.entry-card').count()) === 1, '歌曲列表应只有 1 条（MV 已拆到 /mv）');
     await shot('01-library-mobile');
     const stored = await page.evaluate(() => sessionStorage.getItem('pmusic_web_access_token'));
     assert(stored === 'access-1', 'access token 未写入 sessionStorage');
   });
 
-  await step('资料库：搜索筛选与横向不溢出', async () => {
+  await step('资料库：搜索、歌曲/MV 分类与横向不溢出', async () => {
     await page.getByRole('searchbox', { name: '搜索资料库' }).fill('夜航');
     await page.waitForFunction(() => document.querySelectorAll('.entry-card').length === 1, null, { timeout: 5000 });
     await page.getByRole('searchbox', { name: '搜索资料库' }).fill('');
-    await page.waitForFunction(() => document.querySelectorAll('.entry-card').length === 2, null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelectorAll('.entry-card').length === 1, null, { timeout: 5000 });
+    // 切到 MV 分类（/mv）
+    await page.getByRole('tab', { name: 'MV' }).click();
+    await page.waitForURL('**/mv', { timeout: 8000 });
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('.entry-card')].some((el) => el.textContent.includes('山海 MV')),
+      null,
+      { timeout: 5000 },
+    );
+    // 回到歌曲分类（/songs）
+    await page.getByRole('tab', { name: '歌曲' }).click();
+    await page.waitForURL('**/songs', { timeout: 8000 });
+    await page.waitForFunction(() => document.querySelectorAll('.entry-card').length === 1, null, { timeout: 5000 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert(overflow <= 1, `页面横向溢出 ${overflow}px`);
   });
@@ -456,7 +472,7 @@ try {
   });
 
   await step('历史页：列表 / 进度 / 继续播放带 ?t=', async () => {
-    await page.locator('.tabbar__link', { hasText: '历史' }).click();
+    await page.goto(`${BASE}/history`, { waitUntil: 'networkidle' });
     await page.waitForURL('**/history', { timeout: 8000 });
     await page.locator('.history-row').first().waitFor();
     const text = await page.locator('.history-row').first().innerText();
@@ -476,10 +492,19 @@ try {
   await shot('02-history-mobile');
 
   await step('MV 条目走 video 且无歌词提示', async () => {
-    await page.locator('.tabbar__link', { hasText: '资料库' }).click();
+    await page.goto(`${BASE}/mv`, { waitUntil: 'networkidle' });
     await page.locator('.entry-card', { hasText: '山海 MV' }).click();
     await page.waitForURL('**/play/e2', { timeout: 8000 });
-    await page.locator('video').waitFor({ timeout: 8000 });
+    // 全局 <video> 被搬进播放页的大画面容器，且拉的是 kind=video 流
+    await page.waitForFunction(
+      () => {
+        const video = document.querySelector('.player__stage video');
+        const src = video?.getAttribute('src') || '';
+        return !!video && src.includes('kind=video');
+      },
+      null,
+      { timeout: 8000 },
+    );
     await page.getByText('暂无歌词').waitFor({ timeout: 5000 });
   });
 
@@ -538,7 +563,7 @@ try {
 
   await step('桌面宽度下资料库为 3 列', async () => {
     await page.setViewportSize({ width: 1200, height: 900 });
-    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/songs`, { waitUntil: 'networkidle' });
     await page.locator('.card-grid').waitFor({ timeout: 8000 });
     const columns = await page.evaluate(() => {
       const grid = document.querySelector('.card-grid');

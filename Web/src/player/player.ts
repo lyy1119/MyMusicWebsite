@@ -1,9 +1,13 @@
 /**
- * 全局唯一播放器。
+ * 全局唯一播放器（音频 + 视频）。
  *
- * 模块级单例 `new Audio()`（不进 React 树）+ 订阅式 store：
- * 路由从 /play/:id 跳走后 <audio> 依然存活，音乐不会中断。
- * 播放页、MiniPlayer 都只是这个单例的视图。
+ * 两个模块级媒体元素，都不在 React 树里：
+ * - `<audio>`：挂 body，常驻、不可见；
+ * - `<video>`：挂 body，但由播放页 / MiniPlayer 通过 claimVideoSlot() 认领后
+ *   被搬进对应容器里显示（DOM 移动不会打断播放）。
+ *
+ * 同一时刻只有一个元素持有 src 并在播，切条目时另一个会被清空 src 并暂停，
+ * 避免同时出声。页面只是这个单例的视图。
  */
 import { recordHistory, recordHistoryKeepalive } from '../api/history';
 import type {
@@ -14,8 +18,10 @@ import type {
   Quality,
   RecordHistoryPayload,
 } from '../api/types';
-import { pickQuality } from '../utils/format';
 import { coverUrl, streamUrl } from '../utils/media';
+
+/** 播放模式：audio 用全局 <audio>，video 用全局 <video>。 */
+export type PlayMode = 'audio' | 'video';
 
 export interface PlayerTrack {
   id: string;
@@ -28,6 +34,7 @@ export interface PlayerTrack {
 
 export interface PlayerSnapshot {
   current: PlayerTrack | null;
+  mode: PlayMode;
   playing: boolean;
   /** 当前播放位置（秒） */
   currentSec: number;
@@ -36,6 +43,8 @@ export interface PlayerSnapshot {
   error: string | null;
   queue: PlayQueueItem[];
   index: number;
+  /** 离开播放页后的视频小窗是否展开（用户可以关掉它） */
+  miniVideoOpen: boolean;
 }
 
 /** 目标位置贴着开头就不必 seek。 */
@@ -61,26 +70,103 @@ export function clampSeekTarget(target: number | null | undefined, duration: num
   return target;
 }
 
-const element: HTMLAudioElement = new Audio();
-element.preload = 'metadata';
-element.className = 'global-audio';
+/* ------------------------------ 媒体元素 ------------------------------ */
+
+const audioEl: HTMLAudioElement = new Audio();
+audioEl.preload = 'metadata';
+audioEl.className = 'global-audio';
+
+const videoEl: HTMLVideoElement = document.createElement('video');
+videoEl.preload = 'metadata';
+videoEl.className = 'global-video';
+// 移动端 Safari 必须显式 playsinline，否则会抢全屏
+videoEl.setAttribute('playsinline', '');
+videoEl.setAttribute('webkit-playsinline', '');
+videoEl.playsInline = true;
+videoEl.controls = false;
+
 // 不进 React 树，但挂到 body 上：部分浏览器要求媒体元素在文档内才能稳定后台播放
-if (typeof document !== 'undefined' && document.body) document.body.appendChild(element);
+if (typeof document !== 'undefined' && document.body) {
+  document.body.appendChild(audioEl);
+  document.body.appendChild(videoEl);
+}
+
+function activeEl(): HTMLMediaElement {
+  return snapshot.mode === 'video' ? videoEl : audioEl;
+}
+
+function inactiveEl(): HTMLMediaElement {
+  return snapshot.mode === 'video' ? audioEl : videoEl;
+}
+
+/** 停掉并卸载某个元素（清 src 才能真正止住声音与下载）。 */
+function teardown(el: HTMLMediaElement): void {
+  el.pause();
+  el.removeAttribute('src');
+  el.load();
+}
+
+/* ------------------------------ 视频挂载点 ------------------------------ */
+
+let videoSlotHost: HTMLElement | null = null;
+let videoSlotOwner: object | null = null;
+
+/** 把全局 <video> 搬进指定容器（播放页大画面 / MiniPlayer 小窗）。 */
+export function claimVideoSlot(owner: object, host: HTMLElement): void {
+  videoSlotOwner = owner;
+  videoSlotHost = host;
+  syncVideoSlot();
+  applyVideoAspect();
+  // 少数浏览器在移动 DOM 节点时会中断解码：正在播就续上
+  if (snapshot.mode === 'video' && snapshot.playing && videoEl.paused) {
+    void videoEl.play().catch(() => undefined);
+  }
+}
+
+/** 容器卸载时调用；只有当前认领者才真正释放，避免互相踩。 */
+export function releaseVideoSlot(owner: object): void {
+  if (videoSlotOwner !== owner) return;
+  videoSlotOwner = null;
+  videoSlotHost = null;
+  syncVideoSlot();
+}
+
+/** 按视频真实比例调整大画面容器（竖屏 MV 也不会被强行压成 16:9）。 */
+function applyVideoAspect(): void {
+  if (!videoSlotHost) return;
+  const width = videoEl.videoWidth;
+  const height = videoEl.videoHeight;
+  if (width > 0 && height > 0) {
+    videoSlotHost.style.setProperty('--video-aspect', `${width} / ${height}`);
+  }
+}
+
+function syncVideoSlot(): void {
+  if (videoSlotHost) {
+    if (videoEl.parentElement !== videoSlotHost) videoSlotHost.appendChild(videoEl);
+    videoEl.classList.add('is-visible');
+    return;
+  }
+  if (videoEl.parentElement !== document.body) document.body.appendChild(videoEl);
+  videoEl.classList.remove('is-visible');
+}
+
+/* ------------------------------ 状态 ------------------------------ */
 
 let snapshot: PlayerSnapshot = {
   current: null,
+  mode: 'audio',
   playing: false,
   currentSec: 0,
   duration: 0,
   error: null,
   queue: [],
   index: -1,
+  miniVideoOpen: true,
 };
 
 /** 下一首元素拿到元数据后要跳到的位置（原始值，加载时再 clamp）。 */
 let pendingSeekSec: number | null = null;
-/** 播放页正处在 MV 视频模式：全局音频让位给页面内的 <video>。 */
-let videoMode = false;
 /** 进度上报上下文（source / playlist_id 由播放入口决定）。 */
 let reportContext: { source: HistorySource; playlistId?: string } = { source: 'direct' };
 let lastReport = { posMs: -1, at: 0 };
@@ -142,14 +228,20 @@ export function playerTrackFromQueueItem(item: PlayQueueItem): PlayerTrack {
   };
 }
 
+/** 条目默认播放模式：MV 放视频，歌曲放音频。 */
+export function defaultMode(kind: EntryKind): PlayMode {
+  return kind === 'mv' ? 'video' : 'audio';
+}
+
 /* ------------------------------ 进度上报 ------------------------------ */
 
 function report(opts?: { keepalive?: boolean; force?: boolean }): void {
   const track = snapshot.current;
   if (!track) return;
-  const positionMs = Math.round(element.currentTime * 1000);
+  const media = activeEl();
+  const positionMs = Math.round(media.currentTime * 1000);
   if (!Number.isFinite(positionMs) || positionMs <= 0) return;
-  const liveDuration = Number.isFinite(element.duration) ? element.duration : 0;
+  const liveDuration = Number.isFinite(media.duration) ? media.duration : 0;
   const durationMs = Math.round(
     (liveDuration > 0 ? liveDuration : (track.durationMs ?? 0) / 1000) * 1000,
   );
@@ -202,13 +294,14 @@ function updateMediaSession(track: PlayerTrack): void {
 
 function syncPositionState(): void {
   if (!('mediaSession' in navigator)) return;
-  const duration = Number.isFinite(element.duration) ? element.duration : 0;
+  const media = activeEl();
+  const duration = Number.isFinite(media.duration) ? media.duration : 0;
   if (duration <= 0) return;
   try {
     navigator.mediaSession.setPositionState({
       duration,
       playbackRate: 1,
-      position: Math.min(Math.max(0, element.currentTime), duration),
+      position: Math.min(Math.max(0, media.currentTime), duration),
     });
   } catch {
     // 位置越界等情况下浏览器会抛错，忽略即可
@@ -228,10 +321,10 @@ function initMediaSession(): void {
   safeAction('play', () => resume());
   safeAction('pause', () => pause());
   safeAction('seekbackward', (details) => {
-    seek(element.currentTime - (details.seekOffset ?? 10));
+    seek(activeEl().currentTime - (details.seekOffset ?? 10));
   });
   safeAction('seekforward', (details) => {
-    seek(element.currentTime + (details.seekOffset ?? 10));
+    seek(activeEl().currentTime + (details.seekOffset ?? 10));
   });
   safeAction('nexttrack', () => next());
   safeAction('previoustrack', () => previous());
@@ -243,28 +336,43 @@ function initMediaSession(): void {
 /* ------------------------------ 播放动作 ------------------------------ */
 
 /**
- * 切到指定曲目并起播（videoMode 为真时只装载不播，让位给页面内的 <video>）。
+ * 切到指定曲目并起播。
+ * mode 缺省按条目类型决定（MV 走视频）；opts.mode 用于老数据「听音频 / 看 MV」切换。
  * seekTo 传原始目标位置，真正落到元素上之前会用 clampSeekTarget 收敛。
  */
-export function playTrack(track: PlayerTrack, opts?: { seekTo?: number | null }): void {
+export function playTrack(
+  track: PlayerTrack,
+  opts?: { seekTo?: number | null; mode?: PlayMode },
+): void {
   const previous = snapshot.current;
   if (previous && previous.id !== track.id) report({ force: true });
 
+  const mode = opts?.mode ?? defaultMode(track.kind);
   pendingSeekSec =
     opts?.seekTo != null && Number.isFinite(opts.seekTo) ? (opts.seekTo as number) : null;
   lastReport = { posMs: -1, at: 0 };
 
   update({
     current: track,
+    mode,
     playing: false,
     currentSec: 0,
     duration: Math.max(0, (track.durationMs ?? 0) / 1000),
     error: null,
+    miniVideoOpen: true,
   });
 
-  element.src = streamUrl(track.id, 'audio', pickQuality(track.qualities));
-  element.load();
-  if (!videoMode) void element.play().catch(() => undefined);
+  // 先让另一个元素彻底停下，避免两个元素同时出声
+  teardown(inactiveEl());
+
+  const media = activeEl();
+  media.src =
+    mode === 'video'
+      ? streamUrl(track.id, 'video')
+      : // 不指定 quality：让后端给网页兜底版本（AAC），原始 FLAC 交给显式档位
+        streamUrl(track.id, 'audio');
+  media.load();
+  void media.play().catch(() => update({ playing: false }));
 
   updateMediaSession(track);
   if (!previous || previous.id !== track.id) emitTrackChange(track);
@@ -272,30 +380,33 @@ export function playTrack(track: PlayerTrack, opts?: { seekTo?: number | null })
 
 export function resume(): void {
   if (!snapshot.current) return;
-  // 主动恢复音频播放 ⇒ 退出视频模式
-  videoMode = false;
-  if (element.paused) {
-    void element.play().catch(() => update({ playing: false }));
+  // 视频模式下点播放：把小窗重新展开（用户可能刚把它关掉）
+  if (snapshot.mode === 'video' && !snapshot.miniVideoOpen) update({ miniVideoOpen: true });
+  const media = activeEl();
+  if (media.paused) {
+    void media.play().catch(() => update({ playing: false }));
   }
 }
 
 export function pause(): void {
-  if (!element.paused) element.pause();
+  const media = activeEl();
+  if (!media.paused) media.pause();
 }
 
 export function toggle(): void {
-  if (element.paused) resume();
+  if (activeEl().paused) resume();
   else pause();
 }
 
 /** 手动 seek（进度条 / 点歌词）：只夹到 [0, duration-0.2]，不改变“从头播”的语义。 */
 export function seek(seconds: number): void {
-  const duration = Number.isFinite(element.duration) ? element.duration : 0;
+  const media = activeEl();
+  const duration = Number.isFinite(media.duration) ? media.duration : 0;
   const raw = Number.isFinite(seconds) ? seconds : 0;
   const limit = duration > 0 ? Math.max(0, duration - 0.2) : Math.max(0, raw);
   const target = Math.max(0, Math.min(raw, limit));
   try {
-    element.currentTime = target;
+    media.currentTime = target;
   } catch {
     return;
   }
@@ -324,19 +435,19 @@ export function previous(): void {
 
 export function stop(): void {
   report({ force: true });
-  element.pause();
-  element.removeAttribute('src');
-  element.load();
+  teardown(audioEl);
+  teardown(videoEl);
   pendingSeekSec = null;
-  videoMode = false;
   update({
     current: null,
+    mode: 'audio',
     playing: false,
     currentSec: 0,
     duration: 0,
     error: null,
     queue: [],
     index: -1,
+    miniVideoOpen: true,
   });
   if ('mediaSession' in navigator) {
     try {
@@ -359,14 +470,11 @@ export function setContext(next: { source: HistorySource; playlistId?: string })
   reportContext = { source: next.source, playlistId: next.playlistId };
 }
 
-/** 播放页进入/退出 MV 视频模式：进入时全局音频让位（不销毁，仅暂停）。 */
-export function setVideoMode(enabled: boolean): void {
-  videoMode = enabled;
-  if (enabled) pause();
-}
-
-export function isVideoMode(): boolean {
-  return videoMode;
+/** 关掉离开播放页后的视频小窗（暂停画面，迷你条仍在，可再展开）。 */
+export function closeMiniVideo(): void {
+  if (snapshot.mode !== 'video') return;
+  pause();
+  update({ miniVideoOpen: false });
 }
 
 /** 页面隐藏/卸载前的补报（供 PlayPage 之外的场景复用）。 */
@@ -376,68 +484,90 @@ export function flushProgress(): void {
 
 /* ------------------------------ 元素事件 ------------------------------ */
 
-element.addEventListener('loadedmetadata', () => {
-  const duration = Number.isFinite(element.duration) ? element.duration : 0;
-  const target = pendingSeekSec;
-  pendingSeekSec = null;
-  const applied = clampSeekTarget(target, duration);
-  if (applied > 0) {
-    try {
-      element.currentTime = applied;
-    } catch {
-      // 忽略 seek 失败，从 0 播
+/** 两个元素共用同一套事件处理；用 mode 守卫，非当前元素的噪声事件全部忽略。 */
+function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
+  const isActive = () => snapshot.mode === mode;
+
+  media.addEventListener('loadedmetadata', () => {
+    if (!isActive()) return;
+    const duration = Number.isFinite(media.duration) ? media.duration : 0;
+    const target = pendingSeekSec;
+    pendingSeekSec = null;
+    const applied = clampSeekTarget(target, duration);
+    if (applied > 0) {
+      try {
+        media.currentTime = applied;
+      } catch {
+        // 忽略 seek 失败，从 0 播
+      }
     }
-  }
-  update({ duration, currentSec: applied > 0 ? applied : element.currentTime });
-  syncPositionState();
-  if (!videoMode && element.paused) void element.play().catch(() => undefined);
-});
-
-element.addEventListener('durationchange', () => {
-  const duration = Number.isFinite(element.duration) ? element.duration : 0;
-  if (duration > 0 && Math.abs(duration - snapshot.duration) > 0.5) update({ duration });
-});
-
-element.addEventListener('timeupdate', () => {
-  update({ currentSec: element.currentTime });
-  syncPositionState();
-});
-
-element.addEventListener('play', () => update({ playing: true }));
-
-element.addEventListener('pause', () => {
-  if (!snapshot.playing) return;
-  update({ playing: false });
-  report();
-});
-
-element.addEventListener('ended', () => {
-  const duration = Number.isFinite(element.duration) ? element.duration : 0;
-  // 兜底守卫：进度明显没到结尾却收到 ended，多半是切档 seek 引起的误触发
-  if (duration > 0 && element.currentTime < duration - ENDED_GUARD_SEC) return;
-  report({ force: true });
-  const { queue, index } = snapshot;
-  if (queue.length > 1 && index >= 0 && index < queue.length) {
-    goToIndex((index + 1) % queue.length);
-    return;
-  }
-  // 只有一首：单曲循环
-  element.currentTime = 0;
-  update({ currentSec: 0 });
-  void element.play().catch(() => undefined);
-});
-
-element.addEventListener('error', () => {
-  if (!snapshot.current) return;
-  const code = element.error?.code;
-  update({
-    playing: false,
-    error:
-      code === MEDIA_ERR_SRC_NOT_SUPPORTED
-        ? '音频格式不受浏览器支持，可能是音质档位不可用'
-        : '音频加载失败，可能该音质档位不可用',
+    update({ duration, currentSec: applied > 0 ? applied : media.currentTime });
+    if (mode === 'video') applyVideoAspect();
+    syncPositionState();
+    if (media.paused) void media.play().catch(() => undefined);
   });
-});
+
+  media.addEventListener('durationchange', () => {
+    if (!isActive()) return;
+    const duration = Number.isFinite(media.duration) ? media.duration : 0;
+    if (duration > 0 && Math.abs(duration - snapshot.duration) > 0.5) update({ duration });
+  });
+
+  media.addEventListener('timeupdate', () => {
+    if (!isActive()) return;
+    update({ currentSec: media.currentTime });
+    syncPositionState();
+  });
+
+  media.addEventListener('play', () => {
+    if (!isActive()) return;
+    update({ playing: true });
+  });
+
+  media.addEventListener('pause', () => {
+    if (!isActive()) return;
+    if (!snapshot.playing) return;
+    update({ playing: false });
+    report();
+  });
+
+  media.addEventListener('ended', () => {
+    if (!isActive()) return;
+    const duration = Number.isFinite(media.duration) ? media.duration : 0;
+    // 兜底守卫：进度明显没到结尾却收到 ended，多半是切档 seek 引起的误触发
+    if (duration > 0 && media.currentTime < duration - ENDED_GUARD_SEC) return;
+    report({ force: true });
+    const { queue, index } = snapshot;
+    if (queue.length > 1 && index >= 0 && index < queue.length) {
+      goToIndex((index + 1) % queue.length);
+      return;
+    }
+    // 只有一首：单曲循环
+    media.currentTime = 0;
+    update({ currentSec: 0 });
+    void media.play().catch(() => undefined);
+  });
+
+  media.addEventListener('error', () => {
+    if (!isActive()) return;
+    if (!snapshot.current) return;
+    const code = media.error?.code;
+    update({
+      playing: false,
+      error:
+        mode === 'video'
+          ? code === MEDIA_ERR_SRC_NOT_SUPPORTED
+            ? '视频编码不受浏览器支持，可能仍在转码为通用格式'
+            : '视频加载失败，可能是文件缺失或网络异常'
+          : code === MEDIA_ERR_SRC_NOT_SUPPORTED
+            ? '音频格式不受浏览器支持，可能是该条目还没有可播放的档位'
+            : '音频加载失败，可能该音质档位暂不可用',
+    });
+  });
+}
+
+bindMediaEvents(audioEl, 'audio');
+bindMediaEvents(videoEl, 'video');
 
 /* ------------------------------ 全局副作用 ------------------------------ */
 

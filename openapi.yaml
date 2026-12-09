@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 2.5.0
+  version: 2.6.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -782,10 +782,12 @@ paths:
             schema: {$ref: '#/components/schemas/CreateMediaEntryRequest'}
       responses:
         '201':
-          description: 条目已创建（异步处理中）
+          description: |
+            条目已创建。上传视频时会同时抽出一条独立歌曲条目（两者互不关联），
+            在响应体的 `audio_entry` 里返回；音频文件为非浏览器通用格式时后台还会补一档 AAC。
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/MediaEntry'}
+              schema: {$ref: '#/components/schemas/CreateMediaEntryResponse'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/UnprocessableEntity'}
 
@@ -826,7 +828,10 @@ paths:
     delete:
       tags: [Media]
       summary: 删除媒资条目
-      description: 软删除；关联解除后物理文件引用计数归零，由 GC 延迟清理。
+      description: |
+        软删除；关联解除后物理文件的引用计数归零，进入回收站。
+        超过站点设置 `gc_retention_hours`（默认 24 小时）后由 GC 任务真正删除物理文件；
+        期间若有其它条目重新引用同一文件则自动取消回收。
       operationId: deleteMediaEntry
       x-roles: [admin, user]
       responses:
@@ -888,6 +893,8 @@ paths:
         请求不可用的音质档位会自动向下回退并在 `X-Quality-Used` 响应头说明。
         `<audio>` / `<video>` 无法自定义请求头，因此除 Authorization 外也接受
         `?access_token=<访问令牌>` 查询参数；两者有一个有效即可。
+        音频未指定 `quality` 时优先返回转码后的 AAC 兜底版本（Chrome 对 24bit/96k FLAC 支持不稳），
+        显式传 `quality` 才按档位返回原文件。
       operationId: streamMedia
       parameters:
         - name: quality
@@ -1812,6 +1819,15 @@ components:
           type: boolean
           description: true 表示命中已有文件（秒传），未重复占用空间
 
+    CreateMediaEntryResponse:
+      allOf:
+        - $ref: '#/components/schemas/MediaEntry'
+        - type: object
+          properties:
+            audio_entry:
+              allOf: [{$ref: '#/components/schemas/MediaEntry'}]
+              description: 从视频抽出的独立歌曲条目（不属于本 MV 的关联，可各自归属与加入歌单）
+
     DetectedMeta:
       type: object
       description: 从内嵌标签/文件名/ffprobe 推断出的建议元数据
@@ -1873,6 +1889,9 @@ components:
         has_web_video:
           type: boolean
           description: 是否已有浏览器通用版本（video_web）；MV 刚上传时可能仍在后台转码
+        has_web_audio:
+          type: boolean
+          description: 无损/Hi-Res 音频是否已转出 AAC 兜底版本
         cover_url: {type: [string, 'null'], description: 512 封面地址}
         created_at: {type: integer}
 

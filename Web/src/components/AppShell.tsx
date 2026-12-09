@@ -1,22 +1,23 @@
-import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
-import { useMiniPlayerVisible } from '../player';
-import { Icon } from './Icon';
+import { useMiniPlayerVisible, usePlayer } from '../player';
+import { Icon, type IconName } from './Icon';
 import { MiniPlayer } from './MiniPlayer';
 
 interface NavItem {
   to: string;
   label: string;
-  icon: 'library' | 'history' | 'upload' | 'user';
-  end?: boolean;
+  icon: IconName;
+  /** 命中这些前缀就算当前 Tab（/ 会重定向到 /songs） */
+  matches: string[];
   uploadOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: '资料库', icon: 'library', end: true },
-  { to: '/history', label: '历史', icon: 'history' },
-  { to: '/upload', label: '上传', icon: 'upload', uploadOnly: true },
-  { to: '/me', label: '我的', icon: 'user' },
+  { to: '/songs', label: '资料库', icon: 'library', matches: ['/songs', '/mv', '/'] },
+  { to: '/playlists', label: '歌单', icon: 'playlist', matches: ['/playlists'] },
+  { to: '/upload', label: '上传', icon: 'upload', matches: ['/upload'], uploadOnly: true },
+  { to: '/me', label: '我的', icon: 'user', matches: ['/me', '/mine', '/history'] },
 ];
 
 /** 登录后的应用外壳：顶部品牌栏 + 导航（移动端固定底部 Tab）+ 全局迷你播放器。 */
@@ -27,11 +28,24 @@ export function AppShell() {
   // 播放页有自己的返回栏，隐藏全局品牌栏让内容更聚焦
   const immersive = location.pathname.startsWith('/play/');
   const miniPlayer = useMiniPlayerVisible();
+  const { current, mode, miniVideoOpen } = usePlayer();
+  // 视频小窗比音频条高，外壳要相应加大底部留白
+  const miniVideo = miniPlayer && current != null && mode === 'video' && miniVideoOpen;
+  const rootClass = ['app', miniPlayer ? 'app--mini' : '', miniVideo ? 'app--mini-video' : '']
+    .filter(Boolean)
+    .join(' ');
+
+  const isActive = (item: NavItem) =>
+    item.matches.some((prefix) =>
+      prefix === '/'
+        ? location.pathname === '/'
+        : location.pathname === prefix || location.pathname.startsWith(`${prefix}/`),
+    );
 
   return (
-    <div className={miniPlayer ? 'app app--mini' : 'app'}>
+    <div className={rootClass}>
       <header className={immersive ? 'topbar topbar--hidden' : 'topbar'}>
-        <Link to="/" className="brand" aria-label="回到资料库">
+        <Link to="/songs" className="brand" aria-label="回到资料库">
           <span className="brand__mark" aria-hidden="true">
             ♫
           </span>
@@ -52,8 +66,8 @@ export function AppShell() {
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.end}
-            className={({ isActive }) => `tabbar__link${isActive ? ' is-active' : ''}`}
+            className={`tabbar__link${isActive(item) ? ' is-active' : ''}`}
+            aria-current={isActive(item) ? 'page' : undefined}
           >
             <Icon name={item.icon} size={21} />
             <span>{item.label}</span>

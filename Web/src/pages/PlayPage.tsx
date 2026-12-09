@@ -1,52 +1,40 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import axios from 'axios';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { getEntry } from '../api/entries';
 import { fetchResumePositions } from '../api/history';
 import type { HistorySource, MediaEntry, PlayLocationState } from '../api/types';
+import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import {
   clampSeekTarget,
+  defaultMode,
   getSnapshot as getPlayerSnapshot,
   goToIndex,
-  isVideoMode,
   playTrack,
   playerTrackFromEntry,
-  resume as resumeAudio,
-  seek as seekAudio,
+  resume as resumePlayback,
+  seek,
   setContext as setPlayerContext,
   setQueue as setPlayerQueue,
-  setVideoMode,
   subscribeTrackChange,
-  toggle as toggleAudio,
+  toggle as togglePlayback,
   usePlayer,
+  useVideoSlot,
+  type PlayMode,
 } from '../player';
 import { findActiveLine, parseLrc, type LrcLine } from '../utils/lrc';
-import { coverUrl, hasVideoRelation, streamUrl } from '../utils/media';
+import { hasVideoRelation } from '../utils/media';
 import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 
-type MediaKind = 'audio' | 'video';
+const BLANK_DURATION = 0.1;
 
-/** <video> 的 MEDIA_ERR_SRC_NOT_SUPPORTED（lib.dom 把常量放在实例上，这里直接比对数值）。 */
-const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
-
-/**
- * 播放页：曲目信息、歌词、进度拖动、上下首。
- * 音频由全局播放器（src/player）负责，本组件只操作它，不持有 <audio>；
- * MV 的视频模式仍然用页面内的 <video>，进入视频模式时让全局音频让位。
- */
+/** 播放页：曲目信息、歌词、进度拖动、上下首、加入歌单。 */
 export function PlayPage() {
   const { id = '' } = useParams();
   const location = useLocation();
@@ -63,21 +51,22 @@ export function PlayPage() {
   const [entry, setEntry] = useState<MediaEntry | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [mediaError, setMediaError] = useState<string | null>(null);
-  const [mediaKind, setMediaKind] = useState<MediaKind>('audio');
-
-  const [videoPlaying, setVideoPlaying] = useState(false);
-  const [videoSec, setVideoSec] = useState(0);
-  const [videoDuration, setVideoDuration] = useState(0);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const videoSeekRef = useRef<number | null>(null);
-
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  const [addingToPlaylist, setAddingToPlaylist] = useState(false);
 
   const [lyrics, setLyrics] = useState<LrcLine[]>([]);
   const [lyricsStatus, setLyricsStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
   const lyricsBoxRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
+
+  const storeActive = entry != null && player.current?.id === entry.id;
+  const mode: PlayMode = storeActive
+    ? player.mode
+    : entry
+      ? defaultMode(entry.kind)
+      : 'audio';
+  const videoMode = mode === 'video';
+  const videoSlotRef = useVideoSlot(videoMode && storeActive);
 
   /* ---------------------- 载入条目 / 队列 ---------------------- */
 
@@ -87,12 +76,7 @@ export function PlayPage() {
 
     setLoading(true);
     setError(null);
-    setMediaError(null);
-    setVideoPlaying(false);
-    setVideoSec(0);
-    setVideoDuration(0);
     setSeekDraft(null);
-    videoSeekRef.current = null;
 
     const locState = (location.state as PlayLocationState | null) ?? null;
 
@@ -123,32 +107,22 @@ export function PlayPage() {
         const explicitSeek = Number.isFinite(queryTarget) && queryTarget > 0 ? queryTarget : null;
         const resumeMs = resumeMap.get(data.id) ?? 0;
 
-        // 播放器已经在放这一首（续播/自动切歌）时保持音频模式，避免把正在放的音乐抢去视频
+        // 播放器已经在放这一首（续播/自动切歌）时不重放，避免打断正在播的媒体
         const alreadyCurrent = getPlayerSnapshot().current?.id === data.id;
-        const wantVideo =
-          data.kind === 'mv' &&
-          hasVideoRelation(data.relations) &&
-          (!alreadyCurrent || autoAdvanceRef.current);
-        setMediaKind(wantVideo ? 'video' : 'audio');
-        setVideoMode(wantVideo);
+        const wantMode: PlayMode = data.kind === 'mv' && hasVideoRelation(data.relations) ? 'video' : 'audio';
 
         if (!alreadyCurrent) {
           playTrack(playerTrackFromEntry(data), {
             seekTo: explicitSeek ?? (resumeMs > 0 ? resumeMs / 1000 : null),
+            mode: wantMode,
           });
-        } else {
+        } else if (explicitSeek != null) {
           // 同一首已在播放器里：显式 ?t=（例如历史页「继续播放」）仍然生效
-          if (explicitSeek != null) {
-            if (wantVideo) {
-              videoSeekRef.current = explicitSeek;
-            } else {
-              seekAudio(clampSeekTarget(explicitSeek, getPlayerSnapshot().duration));
-              resumeAudio();
-            }
-          } else if (autoAdvanceRef.current && !wantVideo) {
-            // 队列切歌后落到音频条目：接着放（视频模式下切歌时全局音频是暂停的）
-            resumeAudio();
-          }
+          seek(clampSeekTarget(explicitSeek, getPlayerSnapshot().duration));
+          resumePlayback();
+        } else if (autoAdvanceRef.current) {
+          // 队列切歌后落到新条目：接着放（切歌时全局播放器已经装载好了）
+          resumePlayback();
         }
         autoAdvanceRef.current = false;
 
@@ -167,9 +141,6 @@ export function PlayPage() {
       cancelled = true;
     };
   }, [id, location.state]);
-
-  // 离开播放页不暂停音频（播放器是全局的）；只把视频模式标记复位
-  useEffect(() => () => setVideoMode(false), []);
 
   /* ---------------------- 路由跟随全局播放器的换曲 ---------------------- */
 
@@ -234,91 +205,10 @@ export function PlayPage() {
     };
   }, [id]);
 
-  /* ---------------------- 视频（MV 模式） ---------------------- */
-
-  function handleVideoLoadedMetadata() {
-    const el = videoRef.current;
-    if (!el) return;
-    const duration = Number.isFinite(el.duration) ? el.duration : 0;
-    setVideoDuration(duration);
-    const target = videoSeekRef.current;
-    videoSeekRef.current = null;
-    // 拿不到时长（NaN/0）时清 clampSeekTarget 会返回 0，绝不 seek 到“末尾”
-    const applied = clampSeekTarget(target, duration);
-    if (applied > 0) {
-      try {
-        el.currentTime = applied;
-      } catch {
-        // 忽略：从 0 播
-      }
-    }
-    setVideoSec(applied);
-    if (isVideoMode()) void el.play().catch(() => undefined);
-  }
-
-  function handleVideoDurationChange() {
-    const el = videoRef.current;
-    if (!el) return;
-    setVideoDuration(Number.isFinite(el.duration) ? el.duration : 0);
-  }
-
-  function handleVideoError() {
-    const el = videoRef.current;
-    const code = el?.error?.code;
-    setVideoPlaying(false);
-    if (entry && entry.has_web_video === false) {
-      setMediaError(
-        '该 MV 还在转码为浏览器通用格式，稍后刷新即可正常播放；当前原始格式可能无法被浏览器解码。',
-      );
-      return;
-    }
-    if (code === MEDIA_ERR_SRC_NOT_SUPPORTED) {
-      setMediaError('视频编码不受浏览器支持，可点击「听音频」继续收听。');
-      return;
-    }
-    setMediaError('视频加载失败，可点击「听音频」继续收听。');
-  }
-
-  function handleVideoEnded() {
-    const snap = getPlayerSnapshot();
-    if (snap.queue.length > 1 && snap.index >= 0 && snap.index < snap.queue.length) {
-      advanceTo((snap.index + 1) % snap.queue.length);
-      return;
-    }
-    const el = videoRef.current;
-    if (!el) return;
-    el.currentTime = 0;
-    setVideoSec(0);
-    void el.play().catch(() => undefined);
-  }
-
   /* ---------------------- 播放控制 ---------------------- */
 
-  function togglePlay() {
-    if (mediaKind === 'video') {
-      const el = videoRef.current;
-      if (!el) return;
-      if (el.paused) void el.play().catch(() => undefined);
-      else el.pause();
-      return;
-    }
-    toggleAudio();
-  }
-
   function commitSeek(value: number) {
-    if (mediaKind === 'video') {
-      const el = videoRef.current;
-      if (!el) return;
-      const limit = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : videoDuration;
-      try {
-        el.currentTime = Math.max(0, Math.min(value, Math.max(0, limit - 0.2)));
-        setVideoSec(el.currentTime);
-      } catch {
-        // 元数据未就绪时忽略这次 seek
-      }
-    } else {
-      seekAudio(value);
-    }
+    seek(value);
     setSeekDraft(null);
   }
 
@@ -327,44 +217,30 @@ export function PlayPage() {
     goToIndex(nextIndex);
   }, []);
 
-  function toggleKind() {
+  /**
+   * 老数据可能同时带 audio 与 video 关联：只有这时才保留「听音频 / 看 MV」切换。
+   * 新一轮上传的 MV 会拆成独立条目，MV 本身不再有 audio 关联。
+   */
+  function switchMode() {
     if (!entry) return;
-    setMediaError(null);
-    if (mediaKind === 'video') {
-      // 看视频 → 听音频：把视频当前进度交给全局播放器，播放器加载时会 clamp
-      const position = videoRef.current?.currentTime ?? videoSec;
-      videoRef.current?.pause();
-      setVideoPlaying(false);
-      setMediaKind('audio');
-      setVideoMode(false);
-      playTrack(playerTrackFromEntry(entry), { seekTo: position });
-      return;
-    }
-    // 听音频 → 看视频：全局音频让位，视频从同一位置继续（加载时 clamp）
-    const snap = getPlayerSnapshot();
-    const position = snap.current?.id === entry.id ? snap.currentSec : 0;
-    setVideoMode(true);
-    videoSeekRef.current = position > 0.5 ? position : null;
-    setVideoSec(position);
-    setMediaKind('video');
+    const target: PlayMode = mode === 'video' ? 'audio' : 'video';
+    const position = getPlayerSnapshot().currentSec;
+    playTrack(playerTrackFromEntry(entry), {
+      seekTo: position > 0.5 ? position : null,
+      mode: target,
+    });
   }
 
   /* ---------------------- 派生值 ---------------------- */
 
   const qualities = entry?.qualities ?? [];
   const quality = pickQuality(qualities);
-  const audioMode = mediaKind === 'audio';
-  const storeActive = player.current?.id === entry?.id;
 
-  const durationSec = audioMode
-    ? storeActive
-      ? player.duration
-      : 0
-    : videoDuration;
-  const playing = audioMode ? (storeActive ? player.playing : false) : videoPlaying;
+  const durationSec = storeActive ? player.duration : 0;
+  const liveSec = storeActive ? player.currentSec : 0;
   const displayDuration = durationSec > 0 ? durationSec : (entry?.duration_ms ?? 0) / 1000;
-  const liveSec = audioMode ? (storeActive ? player.currentSec : 0) : videoSec;
   const shownPosition = seekDraft ?? liveSec;
+  const playing = storeActive ? player.playing : false;
   const progressPercent =
     displayDuration > 0 ? Math.min(100, Math.max(0, (shownPosition / displayDuration) * 100)) : 0;
   const activeIndex = useMemo(
@@ -375,13 +251,18 @@ export function PlayPage() {
   const hasAudioRelation = entry?.relations?.some((relation) => relation.role === 'audio') ?? false;
   const hasVideo = entry ? hasVideoRelation(entry.relations) : false;
   const canSwitchKind = hasAudioRelation && hasVideo;
-  /** 有原始 video 但还没有通用版本：后端正在转码 */
+  /** 有原始 video 但还没有浏览器通用版本：后端正在转码 */
   const transcoding = entry?.kind === 'mv' && hasVideo && entry.has_web_video === false;
+  /** 无损/Hi-Res 但兜底 AAC 还没转出来：个别浏览器可能放不了原始文件 */
+  const audioPending =
+    entry?.kind === 'song' &&
+    entry.has_web_audio === false &&
+    qualities.some((item) => item === 'lossless' || item === 'hires');
 
   const queueLength = player.queue.length;
   const queueIndex = player.index;
   const canSkip = queueLength > 1;
-  const audioError = audioMode ? player.error : null;
+  const mediaError = storeActive ? player.error : null;
 
   useEffect(() => {
     const box = lyricsBoxRef.current;
@@ -403,7 +284,7 @@ export function PlayPage() {
     return (
       <div className="page page--immersive">
         <div className="player__topbar">
-          <Link to="/" className="icon-btn" aria-label="返回资料库">
+          <Link to="/songs" className="icon-btn" aria-label="返回资料库">
             <Icon name="chevron-left" size={20} />
           </Link>
         </div>
@@ -412,7 +293,7 @@ export function PlayPage() {
           title="无法播放"
           description="作品可能已被删除，或你没有访问权限。"
           action={
-            <Link to="/" className="btn btn--primary">
+            <Link to="/songs" className="btn btn--primary">
               返回资料库
             </Link>
           }
@@ -424,10 +305,10 @@ export function PlayPage() {
   const rangeStyle = { '--progress': `${progressPercent}%` } as CSSProperties;
 
   return (
-    <div className="page page--immersive play">
+    <div className={`page page--immersive play${videoMode ? ' play--video' : ''}`}>
       <div className="player">
         <div className="player__topbar">
-          <Link to="/" className="icon-btn" aria-label="返回资料库">
+          <Link to={entry.kind === 'mv' ? '/mv' : '/songs'} className="icon-btn" aria-label="返回资料库">
             <Icon name="chevron-left" size={20} />
           </Link>
           <span className="player__counter">
@@ -438,30 +319,18 @@ export function PlayPage() {
           </span>
         </div>
 
-        {audioMode ? (
-          <Cover entryId={entry.id} title={entry.title} className="player__cover" eager />
+        {videoMode ? (
+          // 全局 <video> 会被搬进这个容器（大画面主体）
+          <div className="player__stage" ref={videoSlotRef} />
         ) : (
-          <video
-            key={`video-${entry.id}`}
-            ref={videoRef}
-            className="player__video"
-            src={streamUrl(entry.id, 'video')}
-            poster={coverUrl(entry.id, 'large')}
-            playsInline
-            preload="metadata"
-            onClick={togglePlay}
-            onLoadedMetadata={handleVideoLoadedMetadata}
-            onDurationChange={handleVideoDurationChange}
-            onTimeUpdate={() => setVideoSec(videoRef.current?.currentTime ?? 0)}
-            onPlay={() => setVideoPlaying(true)}
-            onPause={() => setVideoPlaying(false)}
-            onEnded={handleVideoEnded}
-            onError={handleVideoError}
-          />
+          <Cover entryId={entry.id} title={entry.title} className="player__cover" eager />
         )}
 
         {transcoding && (
           <p className="player__notice">正在转码为浏览器通用格式，稍后刷新可正常播放</p>
+        )}
+        {audioPending && (
+          <p className="player__notice">正在生成网页通用音频，个别浏览器可能暂时无法播放原始档位</p>
         )}
 
         <div className="player__info">
@@ -487,9 +356,9 @@ export function PlayPage() {
             className="player__range"
             type="range"
             min={0}
-            max={Math.max(displayDuration, 0.1)}
+            max={Math.max(displayDuration, BLANK_DURATION)}
             step={0.5}
-            value={Math.min(shownPosition, Math.max(displayDuration, 0.1))}
+            value={Math.min(shownPosition, Math.max(displayDuration, BLANK_DURATION))}
             style={rangeStyle}
             aria-label="播放进度"
             onChange={(event) => setSeekDraft(Number(event.target.value))}
@@ -517,7 +386,7 @@ export function PlayPage() {
             className="player__btn player__btn--main"
             aria-label={playing ? '暂停' : '播放'}
             aria-pressed={playing}
-            onClick={togglePlay}
+            onClick={togglePlayback}
           >
             <Icon name={playing ? 'pause' : 'play'} size={30} filled />
           </button>
@@ -533,15 +402,18 @@ export function PlayPage() {
           </button>
         </div>
 
-        {canSwitchKind && (
-          <button type="button" className="link-btn" onClick={toggleKind}>
-            {mediaKind === 'video' ? '听音频' : '看 MV'}
+        <div className="player__actions">
+          <button type="button" className="link-btn" onClick={() => setAddingToPlaylist(true)}>
+            <Icon name="plus" size={15} /> 加入歌单
           </button>
-        )}
+          {canSwitchKind && (
+            <button type="button" className="link-btn" onClick={switchMode}>
+              {videoMode ? '听音频' : '看 MV'}
+            </button>
+          )}
+        </div>
 
-        {(mediaError || audioError) && (
-          <p className="form__error">{mediaError ?? audioError}</p>
-        )}
+        {mediaError && <p className="form__error">{mediaError}</p>}
       </div>
 
       <section className="lyrics" aria-label="歌词">
@@ -566,6 +438,10 @@ export function PlayPage() {
           </div>
         )}
       </section>
+
+      {addingToPlaylist && (
+        <AddToPlaylistDialog entry={entry} onClose={() => setAddingToPlaylist(false)} />
+      )}
     </div>
   );
 }

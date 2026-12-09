@@ -228,8 +228,9 @@ docker compose up -d --build
 | 技术元数据 | ffprobe 提供时长、码率、编码、采样率、位深、声道与分辨率（未安装则跳过，不影响建条目） |
 | 音质推断 | FLAC/ALAC/APE/WAV 且位深 >16 或采样率 >48k → `hires`；无损 16bit/44.1k → `lossless`；有损 ≥192kbps → `hq`；其余 → `fluent` |
 | 封面 | 内嵌封面或单独上传的图片，中心裁切后自动生成 512×512（`cover_large`）与 64×64（`cover_small`）两份 PNG，按内容哈希去重入库 |
-| 音视频分离 | 上传 MV 且环境有 ffmpeg 时，自动抽出 AAC 192k（faststart）音轨，与视频一起挂在同一条目下（`source=extracted`） |
-| 浏览器兼容 | 源视频若是 H.265/mkv 等浏览器不支持的编码或容器，后台自动转成 H.264 + AAC MP4（`role=video_web`），播放时优先取它；已有 MV 可用 `POST /api/admin/maintenance/transcode` 批量补齐 |
+| 音视频分离 | 上传 MV 且环境有 ffmpeg 时，抽出 AAC 192k（faststart）音轨，**单独建成一个歌曲条目**，与 MV 互不关联：可以分别归属、分别加入歌单 |
+| 浏览器兼容 | 源视频若是 H.265/mkv 等浏览器不支持的编码或容器，后台自动转成 H.264 + AAC MP4（`role=video_web`），播放时优先取它；无损/Hi-Res 音频另转一档 AAC 320k 兜底（Chrome 对 24bit/96k FLAC 支持不稳），默认播放走兜底版本，显式指定音质才返回原始无损。已有内容可用 `POST /api/admin/maintenance/transcode` 批量补齐 |
+| 回收站 | 删除条目后关联解除、文件引用计数归零，进入回收站；超过 `gc_retention_hours`（默认 24 小时）后由后台 GC 协程真正删除物理文件，期间被重新引用则自动取消回收 |
 | 歌词 | 建条目时可同时关联一个歌词文件 |
 
 归属与私有：条目的 `owner_id` 决定「私有」的可见范围——私有条目只有归属人（与管理员）能看见。

@@ -106,6 +106,8 @@ export interface MediaEntrySummary {
   has_mv: boolean;
   /** 是否已经生成浏览器通用视频（video_web 关联）；false 时 MV 仍可能无法在浏览器里播放 */
   has_web_video: boolean;
+  /** 是否已经转出网页兜底音频（transcoded AAC）；false 时无损/Hi-Res 只能直接播原始文件 */
+  has_web_audio: boolean;
   cover_url: string | null;
   created_at: string | number;
 }
@@ -157,6 +159,28 @@ export interface ListEntriesQuery {
   q?: string;
   kind?: EntryKind | '';
   sort?: SortOption;
+  /** 只看某个用户创建的条目（「我的条目」用当前用户 id） */
+  owner_id?: string;
+}
+
+/** 条目编辑（owner 或管理员）：只提交要改的字段。 */
+export interface UpdateEntryPayload {
+  title?: string;
+  artist?: string;
+  album?: string;
+  genre?: string;
+  description?: string;
+  visibility?: Visibility;
+  track_no?: number;
+  release_year?: number;
+}
+
+/**
+ * 创建条目（POST /media/entries）的响应。
+ * 视频上传会额外抽出一条独立的歌曲条目，通过 audio_entry 返回。
+ */
+export interface MediaEntryCreated extends MediaEntry {
+  audio_entry?: MediaEntry;
 }
 
 /* ------------------------------- 上传 ------------------------------- */
@@ -228,6 +252,49 @@ export interface PlayLocationState {
   index?: number;
   source?: HistorySource;
   playlist_id?: string;
+}
+
+/* ------------------------------- 歌单 ------------------------------- */
+
+export type PlaylistKind = 'normal' | 'received';
+
+export interface Playlist {
+  id: string;
+  owner_id: string;
+  name: string;
+  description: string | null;
+  cover_entry_id: string | null;
+  kind: PlaylistKind;
+  item_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface PlaylistItem {
+  id: string;
+  /** 浮点排序位：越小越靠前 */
+  position: number;
+  added_at: number;
+  entry: MediaEntry;
+}
+
+export interface PlaylistDetail extends Omit<Playlist, 'item_count'> {
+  item_count: number;
+  items: PlaylistItem[];
+}
+
+export type PlaylistPage = Page<Playlist>;
+
+export interface CreatePlaylistPayload {
+  name: string;
+  description?: string;
+  cover_entry_id?: string;
+}
+
+export interface UpdatePlaylistPayload {
+  name?: string;
+  description?: string;
+  cover_entry_id?: string;
 }
 
 /* ------------------------------- 错误 ------------------------------- */

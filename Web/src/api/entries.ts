@@ -1,5 +1,10 @@
 import { api } from './client';
-import type { ListEntriesQuery, MediaEntry, MediaEntryPage } from './types';
+import type {
+  ListEntriesQuery,
+  MediaEntry,
+  MediaEntryPage,
+  UpdateEntryPayload,
+} from './types';
 
 /** 资料库分页列表。sort 默认 -created_at。 */
 export async function listEntries(query: ListEntriesQuery): Promise<MediaEntryPage> {
@@ -10,6 +15,7 @@ export async function listEntries(query: ListEntriesQuery): Promise<MediaEntryPa
       q: query.q?.trim() || undefined,
       kind: query.kind || undefined,
       sort: query.sort,
+      owner_id: query.owner_id || undefined,
     },
   });
   return data;
@@ -18,4 +24,15 @@ export async function listEntries(query: ListEntriesQuery): Promise<MediaEntryPa
 export async function getEntry(id: string): Promise<MediaEntry> {
   const { data } = await api.get<MediaEntry>(`/media/entries/${encodeURIComponent(id)}`);
   return data;
+}
+
+/** 编辑条目（owner 或管理员）。后端对缺省字段保持不变。 */
+export async function updateEntry(id: string, payload: UpdateEntryPayload): Promise<MediaEntry> {
+  const { data } = await api.patch<MediaEntry>(`/media/entries/${encodeURIComponent(id)}`, payload);
+  return data;
+}
+
+/** 删除条目（owner 或管理员）：文件引用归零后进回收站，按站点设置延后清理。 */
+export async function deleteEntry(id: string): Promise<void> {
+  await api.delete(`/media/entries/${encodeURIComponent(id)}`);
 }

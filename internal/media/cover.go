@@ -203,3 +203,32 @@ func H264Encoder() string {
 	})
 	return h264Encoder
 }
+
+// TranscodeAudio 把无损/高规格音频转成网页通用的 AAC（m4a，faststart）。
+// Chrome 等浏览器对 24bit/96k 级别的 FLAC 支持并不稳定，转一档 AAC 做兜底。
+func TranscodeAudio(ctx context.Context, srcPath, dstPath, bitrate string) error {
+	bin := ffmpegPath()
+	if bin == "" {
+		return ErrFFmpegUnavailable
+	}
+	if bitrate == "" {
+		bitrate = "320k"
+	}
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, bin,
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-i", srcPath,
+		"-vn", "-c:a", "aac", "-b:a", bitrate,
+		"-movflags", "+faststart",
+		dstPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg 音频转码失败: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}

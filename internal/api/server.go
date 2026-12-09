@@ -32,7 +32,12 @@ type Server struct {
 	started   time.Time
 	tus       *handler.UnroutedHandler
 	uploadTmp string
+	// gcTrigger 由 main 注入，手动触发回收时用来立即驱动 worker
+	gcTrigger func(ctx context.Context)
 }
+
+// SetGCTrigger 注入回收协程的立即执行钩子。
+func (s *Server) SetGCTrigger(fn func(ctx context.Context)) { s.gcTrigger = fn }
 
 func New(cfg config.Config, st *store.Store, kv cache.KV, a *auth.Service, m *mail.Sender, log *slog.Logger) (*Server, error) {
 	s := &Server{cfg: cfg, store: st, kv: kv, auth: a, mail: m, log: log, started: time.Now()}
@@ -40,6 +45,17 @@ func New(cfg config.Config, st *store.Store, kv cache.KV, a *auth.Service, m *ma
 		return nil, err
 	}
 	return s, nil
+}
+
+// canCreatePlaylist 听众不能自建歌单（只能接收他人分享）。
+func (s *Server) canCreatePlaylist(next http.HandlerFunc) http.HandlerFunc {
+	return s.authed(func(w http.ResponseWriter, r *http.Request) {
+		if u := userFrom(r); u.Role == "audience" {
+			writeProblem(w, http.StatusForbidden, "无权限", "听众角色不能创建歌单")
+			return
+		}
+		next(w, r)
+	})
 }
 
 // canUpload 要求登录且不是听众角色。
@@ -85,6 +101,15 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/me", s.authed(s.handleGetMe))
 	mux.HandleFunc("POST /api/me/history", s.authed(s.handleRecordHistory))
+	mux.HandleFunc("GET /api/playlists", s.authed(s.handleListPlaylists))
+	mux.HandleFunc("POST /api/playlists", s.canCreatePlaylist(s.handleCreatePlaylist))
+	mux.HandleFunc("GET /api/playlists/{id}", s.authed(s.handleGetPlaylist))
+	mux.HandleFunc("PATCH /api/playlists/{id}", s.authed(s.handleUpdatePlaylist))
+	mux.HandleFunc("DELETE /api/playlists/{id}", s.authed(s.handleDeletePlaylist))
+	mux.HandleFunc("POST /api/playlists/{id}/items", s.authed(s.handleAddPlaylistItem))
+	mux.HandleFunc("PATCH /api/playlists/{id}/items/{itemId}", s.authed(s.handleUpdatePlaylistItem))
+	mux.HandleFunc("DELETE /api/playlists/{id}/items/{itemId}", s.authed(s.handleRemovePlaylistItem))
+
 	mux.HandleFunc("GET /api/me/history", s.authed(s.handleListHistory))
 	mux.HandleFunc("DELETE /api/me/history", s.authed(s.handleClearHistory))
 	mux.HandleFunc("DELETE /api/me/history/{entryId}", s.authed(s.handleDeleteHistoryItem))

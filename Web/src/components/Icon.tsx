@@ -1,4 +1,4 @@
-type IconName =
+export type IconName =
   | 'library'
   | 'history'
   | 'upload'
@@ -11,7 +11,14 @@ type IconName =
   | 'close'
   | 'logout'
   | 'chevron-left'
-  | 'check';
+  | 'check'
+  | 'playlist'
+  | 'plus'
+  | 'edit'
+  | 'trash'
+  | 'up'
+  | 'down'
+  | 'video';
 
 interface IconProps {
   name: IconName;
@@ -129,6 +136,57 @@ export function Icon({ name, size = 22, className, filled }: IconProps) {
       return (
         <svg {...common} {...stroke}>
           <path d="M20 6L9 17l-5-5" />
+        </svg>
+      );
+    case 'playlist':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M3 6h11M3 12h11M3 18h7" />
+          <circle cx="18" cy="16" r="3" />
+          <path d="M21 16V8l-3-1" />
+        </svg>
+      );
+    case 'plus':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      );
+    case 'edit':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+        </svg>
+      );
+    case 'trash':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M3 6h18" />
+          <path d="M8 6V4h8v2" />
+          <path d="M19 6l-1 14H6L5 6" />
+          <path d="M10 11v5M14 11v5" />
+        </svg>
+      );
+    case 'up':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M12 19V5" />
+          <path d="M6 11l6-6 6 6" />
+        </svg>
+      );
+    case 'down':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M12 5v14" />
+          <path d="M6 13l6 6 6-6" />
+        </svg>
+      );
+    case 'video':
+      return (
+        <svg {...common} {...stroke}>
+          <rect x="2.5" y="6" width="13" height="12" rx="3" />
+          <path d="M15.5 11l6-3.5v9L15.5 13z" />
         </svg>
       );
     default:

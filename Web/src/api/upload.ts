@@ -1,7 +1,7 @@
 import { Upload as TusUpload, type HttpRequest } from 'tus-js-client';
 import { api, absoluteApiUrl } from './client';
 import { tokenStore } from '../auth/token';
-import type { FileRef, MediaEntry, UploadResponse, UploadResult } from './types';
+import type { FileRef, MediaEntryCreated, UploadResponse, UploadResult } from './types';
 
 /** 单次 multipart 上限（后端约定 32 MB）。 */
 export const DIRECT_UPLOAD_LIMIT = 32 * 1024 * 1024;
@@ -196,9 +196,9 @@ export function uploadWithTus(
   };
 }
 
-/** 文件就绪后创建条目（后端自动补标题/音质/封面）。 */
-export async function createEntryFromFile(fileId: string, title?: string): Promise<MediaEntry> {
-  const { data } = await api.post<MediaEntry>('/media/entries', {
+/** 文件就绪后创建条目（后端自动补标题/音质/封面）。视频条目会额外带 audio_entry。 */
+export async function createEntryFromFile(fileId: string, title?: string): Promise<MediaEntryCreated> {
+  const { data } = await api.post<MediaEntryCreated>('/media/entries', {
     file_id: fileId,
     ...(title?.trim() ? { title: title.trim() } : {}),
   });

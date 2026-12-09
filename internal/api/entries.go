@@ -198,13 +198,13 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		rels[0].Quality = quality
 	}
 
-	// 视频：抽音轨（需要 ffmpeg）
+	// 视频：抽出音频后**单独**建一个歌曲条目（两者互不关联），
+	// 抽出来的音频视作独立作品，可以各自归属、各自进歌单。
+	var splitAudioFile *store.File
 	if rels[0].Role == "video" && (body.ExtractAudio == nil || *body.ExtractAudio) {
 		if media.FFmpegAvailable() {
 			if audioFile, err := s.extractAudioFromVideo(r, file, user.ID); err == nil {
-				rels = append(rels, store.NewRelation{
-					FileID: audioFile.ID, Role: "audio", Quality: "hq", Source: "extracted",
-				})
+				splitAudioFile = &audioFile
 			} else {
 				s.log.Warn("视频抽音轨失败，仅入库 MV", "file", file.ID, "err", err)
 			}
@@ -238,15 +238,47 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "创建失败", err.Error())
 		return
 	}
+	// 无损 / Hi-Res 音频：后台转一档 AAC，供 Chrome 等浏览器稳定播放
+	if kind == "song" && rels[0].Role == "audio" && (quality == "lossless" || quality == "hires") && media.FFmpegAvailable() {
+		go s.transcodeAudioAsync(created.ID, file)
+	}
+
 	// 视频：源编码/容器浏览器可能不支持（如 HEVC、mkv），后台转出 H.264/AAC MP4
 	if kind == "mv" && media.FFmpegAvailable() {
 		go s.transcodeVideoAsync(created.ID, file)
 	}
 
+	// 把抽出的音频建成独立歌曲条目（封面/歌词复用同一批文件）
+	var audioEntry map[string]any
+	if splitAudioFile != nil {
+		songRels := []store.NewRelation{{FileID: splitAudioFile.ID, Role: "audio", Quality: "hq", IsPrimary: true, Source: "extracted"}}
+		songRels = append(songRels, coverImages...)
+		if body.LyricsFileID != "" {
+			for _, rel := range rels {
+				if rel.Role == "lyrics" {
+					songRels = append(songRels, rel)
+				}
+			}
+		}
+		songEntry := entry
+		songEntry.ID = uuid.NewString()
+		songEntry.Kind = "song"
+		if createdSong, err := s.store.CreateEntry(r.Context(), songEntry, songRels); err == nil {
+			audioEntry = s.entryView(createdSong)
+			go s.transcodeAudioAsync(createdSong.ID, *splitAudioFile)
+		} else {
+			s.log.Warn("拆分音频条目失败", "entry", created.ID, "err", err)
+		}
+	}
+
 	s.store.InsertAudit(r.Context(), user.ID, "media.create", "media_entry", created.ID,
 		map[string]any{"title": created.Title, "kind": created.Kind, "source": detected.Source},
 		clientIP(r), r.UserAgent())
-	writeJSON(w, http.StatusCreated, s.entryView(created))
+	resp := s.entryView(created)
+	if audioEntry != nil {
+		resp["audio_entry"] = audioEntry
+	}
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 // resolveCover 生成两种尺寸的封面文件并返回关联。
@@ -574,6 +606,23 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 音频：没指定音质时优先返回转码后的网页兜底版本（Chrome 对 24bit/96k FLAC 支持不稳），
+	// 指定了 quality 才按用户要求取对应档位（比如 Firefox 想要原始无损）。
+	if wantKind == "audio" && wantQuality == "" {
+		var webFallback *store.Relation
+		for i := range e.Relations {
+			rel := &e.Relations[i]
+			if rel.Role == "audio" && rel.Source == "transcoded" {
+				webFallback = rel
+				break
+			}
+		}
+		if webFallback != nil {
+			s.serveRelation(w, r, webFallback)
+			return
+		}
+	}
+
 	var chosen *store.Relation
 	var fallback *store.Relation
 	for i := range e.Relations {
@@ -606,7 +655,12 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path, err := s.absMediaPath(chosen.File.StoragePath)
+	s.serveRelation(w, r, chosen)
+}
+
+// serveRelation 以 Range 方式输出关联文件。
+func (s *Server) serveRelation(w http.ResponseWriter, r *http.Request, rel *store.Relation) {
+	path, err := s.absMediaPath(rel.File.StoragePath)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "文件路径异常", err.Error())
 		return
@@ -623,9 +677,9 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "读取失败", err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", chosen.File.MimeType)
-	if chosen.Quality != nil {
-		w.Header().Set("X-Quality-Used", *chosen.Quality)
+	w.Header().Set("Content-Type", rel.File.MimeType)
+	if rel.Quality != nil {
+		w.Header().Set("X-Quality-Used", *rel.Quality)
 	}
 	http.ServeContent(w, r, filepath.Base(path), stat.ModTime(), f)
 }
@@ -638,11 +692,15 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 	hasMV := false
 	var coverPath string
 	hasWebVideo := false
+	hasWebAudio := false
 	for _, rel := range e.Relations {
 		switch rel.Role {
 		case "video_web":
 			hasWebVideo = true
 		case "audio":
+			if rel.Source == "transcoded" {
+				hasWebAudio = true
+			}
 			if rel.Quality != nil {
 				qualities = append(qualities, *rel.Quality)
 			}
@@ -663,8 +721,8 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"description": e.Description, "admin_note": e.AdminNote,
 		"owner_id": e.OwnerID, "visibility": e.Visibility, "status": e.Status,
 		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV,
-		"has_web_video": hasWebVideo,
-		"cover_url":     coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
+		"has_web_video": hasWebVideo, "has_web_audio": hasWebAudio,
+		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
 	}
 }
@@ -830,4 +888,56 @@ func (s *Server) registerGeneratedPathCtx(ctx context.Context, ownerID, name, sr
 		f.Width, f.Height = probe.Width, probe.Height
 	}
 	return s.store.CreateFile(ctx, f)
+}
+
+// transcodeAudioAsync 给无损/Hi-Res 音频补一档 AAC（hq 320k），供浏览器稳定播放。
+func (s *Server) transcodeAudioAsync(entryID string, audio store.File) {
+	if !media.FFmpegAvailable() {
+		return
+	}
+	// 已经是 AAC/MP3 这类通用格式就不用转
+	codec := strings.ToLower(derefStr(audio.Codec))
+	if codec == "aac" || codec == "mp3" || codec == "opus" || codec == "vorbis" {
+		return
+	}
+	// 已经有转码版本就不重复
+	if e, err := s.store.GetEntry(context.Background(), entryID); err == nil {
+		for _, rel := range e.Relations {
+			if rel.Role == "audio" && rel.Source == "transcoded" {
+				return
+			}
+		}
+	}
+
+	ctx := context.Background()
+	src, err := s.absMediaPath(audio.StoragePath)
+	if err != nil {
+		s.log.Warn("音频转码：源路径异常", "entry", entryID, "err", err)
+		return
+	}
+	tmp, err := os.CreateTemp(s.uploadTmp, "webaudio-*.m4a")
+	if err != nil {
+		s.log.Warn("音频转码：创建临时文件失败", "err", err)
+		return
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+
+	if err := media.TranscodeAudio(ctx, src, tmpPath, "320k"); err != nil {
+		s.log.Warn("音频转码失败", "entry", entryID, "err", err)
+		return
+	}
+	file, err := s.registerGeneratedPathCtx(ctx, s.generatedOwner(entryID), "audio.m4a", tmpPath, "audio/mp4", "audio")
+	if err != nil {
+		s.log.Warn("音频转码：入库失败", "entry", entryID, "err", err)
+		return
+	}
+	if err := s.store.AddRelation(ctx, entryID, store.NewRelation{
+		FileID: file.ID, Role: "audio", Quality: "hq", Source: "transcoded",
+	}); err != nil && !errors.Is(err, store.ErrConflict) {
+		s.log.Warn("音频转码：写入关联失败", "entry", entryID, "err", err)
+		return
+	}
+	s.log.Info("音频转码完成", "entry", entryID, "size", file.SizeBytes)
 }

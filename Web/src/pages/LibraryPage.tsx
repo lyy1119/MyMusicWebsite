@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { listEntries } from '../api/entries';
 import type { EntryKind, MediaEntrySummary, SortOption } from '../api/types';
 import { useAuth } from '../auth/useAuth';
@@ -11,12 +11,6 @@ import { toPlayQueue } from '../utils/queue';
 
 const PAGE_SIZE = 24;
 
-const KIND_FILTERS: { value: '' | EntryKind; label: string }[] = [
-  { value: '', label: '全部' },
-  { value: 'song', label: '歌曲' },
-  { value: 'mv', label: 'MV' },
-];
-
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: '-created_at', label: '最近添加' },
   { value: 'created_at', label: '最早添加' },
@@ -24,12 +18,20 @@ const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: 'title', label: '标题排序' },
 ];
 
-/** 资料库：搜索 + 类型筛选 + 排序 + 卡片列表。 */
-export function LibraryPage() {
+const TABS: { value: EntryKind; label: string; to: string }[] = [
+  { value: 'song', label: '歌曲', to: '/songs' },
+  { value: 'mv', label: 'MV', to: '/mv' },
+];
+
+/**
+ * 资料库：歌曲 / MV 两个分类（路由 /songs 与 /mv 用同一个组件），
+ * 各自带搜索、排序、分页与卡片列表。
+ */
+export function LibraryPage({ kind }: { kind: EntryKind }) {
   const { canUpload } = useAuth();
+  const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
-  const [kind, setKind] = useState<'' | EntryKind>('');
   const [sort, setSort] = useState<SortOption>('-created_at');
 
   const [items, setItems] = useState<MediaEntrySummary[]>([]);
@@ -39,9 +41,11 @@ export function LibraryPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isVideo = kind === 'mv';
+
   useEffect(() => {
-    document.title = '资料库 · 个人音乐站';
-  }, []);
+    document.title = `${isVideo ? 'MV' : '歌曲'} · 资料库 · 个人音乐站`;
+  }, [isVideo]);
 
   // 输入防抖，避免每次按键都打接口
   useEffect(() => {
@@ -93,7 +97,7 @@ export function LibraryPage() {
   }
 
   const isEmpty = !loading && !error && items.length === 0;
-  const hasQuery = debouncedQ !== '' || kind !== '';
+  const hasQuery = debouncedQ !== '';
 
   return (
     <section className="page">
@@ -101,7 +105,13 @@ export function LibraryPage() {
         <div>
           <h1 className="page__title">资料库</h1>
           <p className="page__sub">
-            {loading ? '正在加载…' : total > 0 ? `共 ${total} 条` : '还没有内容'}
+            {loading
+              ? '正在加载…'
+              : total > 0
+                ? `共 ${total} ${isVideo ? '个 MV' : '首歌曲'}`
+                : isVideo
+                  ? '还没有 MV'
+                  : '还没有歌曲'}
           </p>
         </div>
         {canUpload && (
@@ -110,6 +120,21 @@ export function LibraryPage() {
           </Link>
         )}
       </header>
+
+      <div className="segmented segmented--wide" role="tablist" aria-label="资料库分类">
+        {TABS.map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            role="tab"
+            aria-selected={kind === tab.value}
+            className={`segmented__item${kind === tab.value ? ' is-active' : ''}`}
+            onClick={() => navigate(tab.to)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
       <div className="library-tools">
         <div className="search">
@@ -126,20 +151,6 @@ export function LibraryPage() {
         </div>
 
         <div className="library-tools__row">
-          <div className="chips" role="group" aria-label="类型筛选">
-            {KIND_FILTERS.map((filter) => (
-              <button
-                key={filter.value || 'all'}
-                type="button"
-                className={`chip${kind === filter.value ? ' is-active' : ''}`}
-                aria-pressed={kind === filter.value}
-                onClick={() => setKind(filter.value)}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
-
           <label className="select-field">
             <span className="sr-only">排序方式</span>
             <select
@@ -165,24 +176,25 @@ export function LibraryPage() {
         hasQuery ? (
           <EmptyState
             title="没有找到匹配的内容"
-            description="换个关键词，或切换筛选条件试试。"
+            description="换个关键词试试，或切到另一个分类。"
             action={
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={() => {
-                  setQ('');
-                  setKind('');
-                }}
-              >
-                清除筛选
+              <button type="button" className="btn btn--ghost" onClick={() => setQ('')}>
+                清除搜索
               </button>
             }
           />
         ) : (
           <EmptyState
-            title="资料库还是空的"
-            description={canUpload ? '上传第一首歌或 MV，之后就能在这里收听了。' : '等管理员或使用者分享内容后，这里会出现可收听的作品。'}
+            title={isVideo ? '还没有 MV' : '还没有歌曲'}
+            description={
+              isVideo
+                ? canUpload
+                  ? '上传一个视频文件，会自动转出浏览器通用格式，并额外拆出一条音频条目。'
+                  : '等管理员或使用者分享 MV 后，这里会出现可观看的作品。'
+                : canUpload
+                  ? '上传第一首歌，之后就能在这里收听，也可以加入歌单。'
+                  : '等管理员或使用者分享内容后，这里会出现可收听的歌曲。'
+            }
             action={
               canUpload ? (
                 <Link to="/upload" className="btn btn--primary">

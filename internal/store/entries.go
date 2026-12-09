@@ -430,3 +430,27 @@ func (s *Store) EntriesNeedingWebVideo(ctx context.Context) ([]Entry, error) {
 	}
 	return out, rows.Err()
 }
+
+// EntriesNeedingWebAudio 找出「无损/Hi-Res 但还没有 AAC 兜底版本」的歌曲条目。
+func (s *Store) EntriesNeedingWebAudio(ctx context.Context) ([]Entry, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+entryColumns+` FROM media_entries e
+		WHERE e.deleted_at IS NULL AND e.kind = 'song'
+		  AND EXISTS (SELECT 1 FROM media_relations r WHERE r.entry_id = e.id AND r.role = 'audio'
+		              AND r.quality IN ('lossless','hires') AND r.source <> 'transcoded')
+		  AND NOT EXISTS (SELECT 1 FROM media_relations r2 WHERE r2.entry_id = e.id AND r2.role = 'audio'
+		              AND r2.source = 'transcoded')
+		ORDER BY e.created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Entry
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

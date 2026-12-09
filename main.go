@@ -20,6 +20,7 @@ import (
 	"github.com/lyy1119/MyMusicWebsite/internal/auth"
 	"github.com/lyy1119/MyMusicWebsite/internal/cache"
 	"github.com/lyy1119/MyMusicWebsite/internal/config"
+	"github.com/lyy1119/MyMusicWebsite/internal/jobs"
 	"github.com/lyy1119/MyMusicWebsite/internal/mail"
 	"github.com/lyy1119/MyMusicWebsite/internal/media"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
@@ -84,11 +85,18 @@ func main() {
 		os.Exit(1)
 	}
 
+	// 后台回收协程：把引用计数归零且过了保留期的物理文件真正删掉
+	gcCtx, gcCancel := context.WithCancel(context.Background())
+	defer gcCancel()
+	gcWorker := jobs.NewGCWorker(st, cfg.MediaRoot, logger)
+	go gcWorker.Run(gcCtx)
+
 	srv, err := api.New(cfg, st, kv, authSvc, sender, logger)
 	if err != nil {
 		logger.Error("初始化 API 失败", "err", err)
 		os.Exit(1)
 	}
+	srv.SetGCTrigger(func(ctx context.Context) { gcWorker.Drain(ctx) })
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           srv.Handler(),

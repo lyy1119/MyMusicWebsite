@@ -153,7 +153,7 @@ export function HistoryPage() {
           title={filter === 'completed' ? '还没有听完的作品' : '还没有收听记录'}
           description="在资料库点开一首歌，听完或中途退出后，这里都会记录下来。"
           action={
-            <Link to="/" className="btn btn--primary">
+            <Link to="/songs" className="btn btn--primary">
               去资料库
             </Link>
           }

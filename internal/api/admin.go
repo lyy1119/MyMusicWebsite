@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -230,6 +231,9 @@ func (s *Server) handleTriggerGC(w http.ResponseWriter, r *http.Request) {
 	actor := userFrom(r)
 	s.store.InsertAudit(r.Context(), actor.ID, "maintenance.gc", "file", "",
 		map[string]any{"queued": queued, "retention_hours": retention}, clientIP(r), r.UserAgent())
+	if queued > 0 && s.gcTrigger != nil {
+		go s.gcTrigger(context.Background())
+	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued})
 }
 
@@ -246,10 +250,32 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 	}
 	queued := 0
 	for _, e := range entries {
-		for i := range e.Relations {
-			if e.Relations[i].Role == "video" {
-				video := e.Relations[i].File
-				go s.transcodeVideoAsync(e.ID, video)
+		full, err := s.store.GetEntry(r.Context(), e.ID)
+		if err != nil {
+			continue
+		}
+		for i := range full.Relations {
+			if full.Relations[i].Role == "video" {
+				go s.transcodeVideoAsync(e.ID, full.Relations[i].File)
+				queued++
+				break
+			}
+		}
+	}
+
+	// 无损/Hi-Res 歌曲补一档 AAC
+	audioEntries, err := s.store.EntriesNeedingWebAudio(r.Context())
+	if err != nil {
+		s.log.Warn("查询待转码音频失败", "err", err)
+	}
+	for _, e := range audioEntries {
+		full, err := s.store.GetEntry(r.Context(), e.ID)
+		if err != nil {
+			continue
+		}
+		for i := range full.Relations {
+			if full.Relations[i].Role == "audio" && full.Relations[i].Source != "transcoded" {
+				go s.transcodeAudioAsync(e.ID, full.Relations[i].File)
 				queued++
 				break
 			}

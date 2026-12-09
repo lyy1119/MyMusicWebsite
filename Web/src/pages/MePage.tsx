@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import type { ColorScheme } from '../api/types';
 import { ErrorBanner, Loading } from '../components/Feedback';
@@ -121,6 +122,36 @@ export function MePage() {
             <dd>{formatDateTime(me.created_at)}</dd>
           </div>
         </dl>
+      </article>
+
+      <article className="panel">
+        <h2 className="panel__title">内容管理</h2>
+        <div className="link-list">
+          <Link to="/mine" className="link-row">
+            <Icon name="library" size={19} />
+            <span className="link-row__text">
+              <span className="link-row__title">我的条目</span>
+              <span className="link-row__sub">编辑或删除自己上传的歌曲与 MV</span>
+            </span>
+            <Icon name="chevron-left" size={16} className="link-row__arrow" />
+          </Link>
+          <Link to="/playlists" className="link-row">
+            <Icon name="playlist" size={19} />
+            <span className="link-row__text">
+              <span className="link-row__title">我的歌单</span>
+              <span className="link-row__sub">新建歌单、调整顺序、播放全部</span>
+            </span>
+            <Icon name="chevron-left" size={16} className="link-row__arrow" />
+          </Link>
+          <Link to="/history" className="link-row">
+            <Icon name="history" size={19} />
+            <span className="link-row__text">
+              <span className="link-row__title">收听历史</span>
+              <span className="link-row__sub">最近播放记录与续播进度</span>
+            </span>
+            <Icon name="chevron-left" size={16} className="link-row__arrow" />
+          </Link>
+        </div>
       </article>
 
       <article className="panel">

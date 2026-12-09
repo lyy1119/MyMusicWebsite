@@ -192,3 +192,77 @@ func nullIntPtr(v *int64) any {
 	}
 	return *v
 }
+
+// ClaimGcJob 原子取一条待执行的 gc_file 任务并标记 running；没有则返回 ErrNotFound。
+func (s *Store) ClaimGcJob(ctx context.Context) (Job, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Job{}, err
+	}
+	defer tx.Rollback()
+
+	var j Job
+	var fileID sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT id, job_type, status, file_id, attempts, max_attempts, created_at
+		FROM media_jobs WHERE status = 'queued' AND job_type = 'gc_file'
+		ORDER BY created_at ASC LIMIT 1`).Scan(
+		&j.ID, &j.JobType, &j.Status, &fileID, &j.Attempts, &j.MaxAttempts, &j.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	j.FileID = strPtr(fileID)
+
+	if _, err := tx.ExecContext(ctx, `UPDATE media_jobs
+		SET status = 'running', started_at = unixepoch(), attempts = attempts + 1
+		WHERE id = ?`, j.ID); err != nil {
+		return Job{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Job{}, err
+	}
+	j.Status = "running"
+	j.Attempts++
+	return j, nil
+}
+
+// FinishJob 标记任务结束。
+func (s *Store) FinishJob(ctx context.Context, id, status, lastErr string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE media_jobs
+		SET status = ?, finished_at = unixepoch(), last_error = ?
+		WHERE id = ?`, status, nullStr(lastErr), id)
+	return err
+}
+
+// DeleteFileIfOrphan 引用计数为 0 时删除文件记录，返回被删除记录的磁盘相对路径。
+func (s *Store) DeleteFileIfOrphan(ctx context.Context, id string) (string, bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, err
+	}
+	defer tx.Rollback()
+
+	var refCount int
+	var storagePath string
+	err = tx.QueryRowContext(ctx, `SELECT ref_count, storage_path FROM files WHERE id = ?`, id).
+		Scan(&refCount, &storagePath)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, ErrNotFound
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if refCount > 0 {
+		// 期间又被引用了，放弃回收
+		return "", false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM files WHERE id = ? AND ref_count = 0`, id); err != nil {
+		return "", false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", false, err
+	}
+	return storagePath, true, nil
+}

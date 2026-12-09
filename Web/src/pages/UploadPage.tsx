@@ -9,7 +9,7 @@ import {
   type UploadHandle,
   type UploadProgress,
 } from '../api/upload';
-import type { FileRef, MediaEntry } from '../api/types';
+import type { FileRef, MediaEntryCreated } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner } from '../components/Feedback';
@@ -35,7 +35,7 @@ export function UploadPage() {
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [entry, setEntry] = useState<MediaEntry | null>(null);
+  const [entry, setEntry] = useState<MediaEntryCreated | null>(null);
   const handleRef = useRef<UploadHandle | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   /** 已上传成功的文件：建条目失败重试时不必重新传一遍 */
@@ -137,7 +137,7 @@ export function UploadPage() {
           title="听众账号暂不支持上传"
           description="你的账号角色是「听众」，仅能收听共享内容。需要上传请让管理员调整角色。"
           action={
-            <Link to="/" className="btn btn--primary">
+            <Link to="/songs" className="btn btn--primary">
               去资料库
             </Link>
           }
@@ -255,9 +255,29 @@ export function UploadPage() {
               </p>
             </div>
           </div>
+          {entry.audio_entry && (
+            <div className="upload-result__split">
+              <p className="page__sub">视频里的音频已抽成一条独立歌曲条目：</p>
+              <div className="upload-result__row">
+                <Cover
+                  entryId={entry.audio_entry.id}
+                  title={entry.audio_entry.title}
+                  size="small"
+                  className="upload-result__cover upload-result__cover--sm"
+                />
+                <div>
+                  <p className="upload-result__title">{entry.audio_entry.title}</p>
+                  <p className="page__sub">{entry.audio_entry.artist || '未知艺术家'}</p>
+                  <Link to={`/play/${entry.audio_entry.id}`} className="btn btn--ghost btn--sm">
+                    听音频
+                  </Link>
+                </div>
+              </div>
+            </div>
+          )}
           <div className="upload-result__actions">
             <Link to={`/play/${entry.id}`} className="btn btn--primary">
-              去播放
+              {entry.kind === 'mv' ? '看 MV' : '去播放'}
             </Link>
             <button type="button" className="btn btn--ghost" onClick={reset}>
               再传一个

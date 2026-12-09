@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { Loading } from './components/Feedback';
@@ -11,6 +11,13 @@ const PlayPage = lazy(() => import('./pages/PlayPage').then((m) => ({ default: m
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
 const UploadPage = lazy(() => import('./pages/UploadPage').then((m) => ({ default: m.UploadPage })));
 const MePage = lazy(() => import('./pages/MePage').then((m) => ({ default: m.MePage })));
+const MinePage = lazy(() => import('./pages/MinePage').then((m) => ({ default: m.MinePage })));
+const PlaylistsPage = lazy(() =>
+  import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })),
+);
+const PlaylistDetailPage = lazy(() =>
+  import('./pages/PlaylistDetailPage').then((m) => ({ default: m.PlaylistDetailPage })),
+);
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 
 /** 路由切换回到顶部。 */
@@ -39,9 +46,15 @@ export function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route element={<RequireAuth />}>
-              <Route index element={<LibraryPage />} />
+              {/* 已安装 PWA 的 start_url 是 /：重定向到歌曲列表，保持兼容 */}
+              <Route index element={<Navigate to="/songs" replace />} />
+              <Route path="songs" element={<LibraryPage kind="song" />} />
+              <Route path="mv" element={<LibraryPage kind="mv" />} />
               <Route path="play/:id" element={<PlayPage />} />
+              <Route path="playlists" element={<PlaylistsPage />} />
+              <Route path="playlists/:id" element={<PlaylistDetailPage />} />
               <Route path="history" element={<HistoryPage />} />
+              <Route path="mine" element={<MinePage />} />
               <Route path="upload" element={<UploadPage />} />
               <Route path="me" element={<MePage />} />
               <Route path="*" element={<NotFoundPage />} />

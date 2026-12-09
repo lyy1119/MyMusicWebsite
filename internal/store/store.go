@@ -631,11 +631,14 @@ func (s *Store) ListJobs(ctx context.Context, f JobFilter) ([]Job, int64, error)
 
 // ---------------------------------------------------------------- 运维
 
-// EnqueueGCOrphans 把引用计数归零且已过保留期的文件排进 GC 队列，返回入队数量。
+// EnqueueGCOrphans 把「无人引用且已过保留期」的文件排进 GC 队列，返回入队数量。
 func (s *Store) EnqueueGCOrphans(ctx context.Context, retentionHours int) (int64, error) {
+	// 两类都算孤儿：
+	//   1) 曾经被引用、后来引用计数归零（orphaned_at 已写入）
+	//   2) 生成了但从未被引用（如转码产物在条目删除后才入库），用 created_at 兜底判定
 	rows, err := s.db.QueryContext(ctx, `SELECT id FROM files
-		WHERE orphaned_at IS NOT NULL AND ref_count = 0
-		  AND orphaned_at <= unixepoch() - ?`, retentionHours*3600)
+		WHERE ref_count = 0
+		  AND COALESCE(orphaned_at, created_at) <= unixepoch() - ?`, retentionHours*3600)
 	if err != nil {
 		return 0, err
 	}
