@@ -192,6 +192,10 @@ export function PlayPage() {
   /* ---------------------- 歌词 ---------------------- */
 
   const lyricsEligible = entry != null && entry.id === id && entry.kind !== 'mv';
+  // 歌词文件变了（换了一份/改了编码）就换 URL，避开浏览器与 Service Worker 的旧缓存
+  const lyricsVersion = entry
+    ? `${entry.lyrics_file_id ?? ''}-${entry.lyrics?.updated_at ?? ''}`
+    : '';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -210,6 +214,7 @@ export function PlayPage() {
       .get<string>(`/media/entries/${encodeURIComponent(id)}/lyrics`, {
         signal: controller.signal,
         responseType: 'text',
+        params: lyricsVersion ? { v: lyricsVersion } : undefined,
       })
       .then((response) => {
         if (cancelled) return;
@@ -238,7 +243,7 @@ export function PlayPage() {
       cancelled = true;
       controller.abort();
     };
-  }, [id, lyricsEligible]);
+  }, [id, lyricsEligible, lyricsVersion]);
 
   /* ---------------------- 播放控制 ---------------------- */
 

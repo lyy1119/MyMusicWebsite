@@ -153,7 +153,8 @@ func (s *Server) handleEntryLyrics(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Lyrics-Encoding", used)
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	// 歌词会因换文件/改编码而变化：不缓存，避免改了却没生效
+	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(text))
 }
 

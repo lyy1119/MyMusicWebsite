@@ -187,3 +187,11 @@ func (s *Store) LyricOfEntry(ctx context.Context, entryID string) (*Lyric, error
 	}
 	return &l, nil
 }
+
+// DetachLyricsFile 把指向某个歌词文件的所有关联摘掉（删除歌词库记录时用），
+// 触发引用计数递减，文件若无人引用会进回收站。
+func (s *Store) DetachLyricsFile(ctx context.Context, fileID string) error {
+	_, err := s.db.ExecContext(ctx,
+		`DELETE FROM media_relations WHERE file_id = ? AND role = 'lyrics'`, fileID)
+	return err
+}

@@ -14,6 +14,9 @@ import { getErrorMessage } from '../utils/problem';
 import { Loading } from './Feedback';
 import { Modal } from './Modal';
 
+/** 占位值：条目挂着歌词文件，但歌词库里的记录已被删除 */
+const ORPHAN_LYRIC = '__orphan__';
+
 const LYRIC_VISIBILITY_LABELS: Record<string, string> = {
   private: '仅自己',
   public: '公开',
@@ -85,8 +88,11 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
         setVisibility(detail.visibility);
         const lyric = detail.lyrics ?? null;
         setCurrentLyric(lyric);
-        setLyricsId(lyric?.id ?? '');
-        initialLyricsRef.current = lyric?.id ?? '';
+        // 有 lyrics_file_id 却没有歌词库记录时，标记为「已挂载（不在歌词库）」，
+        // 否则初始值会被当成「本来就没挂」，用户选「不挂歌词」不会提交任何改动。
+        const initialLyricValue = lyric?.id ?? (detail.lyrics_file_id ? ORPHAN_LYRIC : '');
+        setLyricsId(initialLyricValue);
+        initialLyricsRef.current = initialLyricValue;
         const linked = (detail.kind === 'song' ? detail.linked_mv_id : detail.linked_audio_id) ?? '';
         setLinkedId(linked);
         initialLinkedRef.current = linked;
@@ -318,6 +324,9 @@ export function EntryEditDialog({ entry, onClose, onSaved }: EntryEditDialogProp
                 disabled={saving || optionsLoading}
               >
                 <option value="">不挂歌词</option>
+                {lyricsId === ORPHAN_LYRIC && (
+                  <option value={ORPHAN_LYRIC}>已挂载（不在歌词库）</option>
+                )}
                 {lyricChoices.map((lyric) => (
                   <option key={lyric.id} value={lyric.id}>
                     {lyric.name} · {LYRIC_VISIBILITY_LABELS[lyric.visibility] ?? lyric.visibility}

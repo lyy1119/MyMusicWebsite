@@ -159,6 +159,11 @@ func (s *Server) handleDeleteLyric(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "删除失败", err.Error())
 		return
 	}
+	// 同时摘掉所有指向这个文件的歌词关联：否则条目会留下「挂了歌词但库里没记录」的孤儿状态，
+	// 前端编辑弹窗也就无法把「不挂歌词」表达出来。
+	if err := s.store.DetachLyricsFile(r.Context(), current.FileID); err != nil {
+		s.log.Warn("摘除歌词关联失败", "lyric", current.ID, "err", err)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
