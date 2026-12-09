@@ -51,18 +51,12 @@ func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
-// Migrate 首次启动时执行整份 schema；已初始化则跳过。
+// Migrate 每次启动都对 schema.sql 做一次幂等执行：
+// 建表语句全是 CREATE TABLE IF NOT EXISTS，因此旧库缺失的表/索引/触发器会被自动补齐，
+// 之后再跑列级（ALTER）与约束级（重建表）的增量迁移。
 func (s *Store) Migrate(ctx context.Context, schema string) error {
-	var n int
-	err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='users'`).Scan(&n)
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		if _, err := s.db.ExecContext(ctx, schema); err != nil {
-			return fmt.Errorf("apply schema: %w", err)
-		}
+	if _, err := s.db.ExecContext(ctx, schema); err != nil {
+		return fmt.Errorf("apply schema: %w", err)
 	}
 	if err := s.ensureSchemaUpgrades(ctx); err != nil {
 		return err

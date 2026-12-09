@@ -349,6 +349,15 @@ export function UploadPage() {
   // autoCreateEntry 在上传成功后自动建条目；失败只提示，不影响上传结果。
   const autoCreateEntry = useCallback(
     async (file: FileRef) => {
+      // 只有音视频能建条目：歌词/图片上传后不自动建条目
+      if (file.kind !== 'audio' && file.kind !== 'video') {
+        message.info(
+          file.kind === 'lyrics'
+            ? '歌词文件已上传，请到「歌词库」登记后指定给歌曲'
+            : '该文件不能创建条目（歌词/图片/其它类型）',
+        );
+        return;
+      }
       try {
         const entry = await createEntry({ file_id: file.id });
         message.success(`已自动创建条目：${entry.title}`);

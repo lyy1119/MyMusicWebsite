@@ -35,6 +35,9 @@
 --    Files         → files                （物理文件；sha256 唯一、ref_count 引用计数）
 --    Media_Relations → media_relations    （entry × file 的关联，role 表示用途）
 --
+--  启动时整份脚本都会以 IF NOT EXISTS 方式执行（幂等），
+--  因此旧库升级时缺失的表/索引/触发器会被自动补齐；列级与约束级变更另由 Go 侧迁移处理。
+--
 --  通用约定
 --    · 主键统一 TEXT UUID（v4/v7），业务可读的编号另设 UNIQUE 列（如 users.handle）
 --    · 时间统一 INTEGER Unix 秒（unixepoch()），便于排序、索引与 Go 侧直读
@@ -56,7 +59,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 -- =============================================================================
 --  1. 系统配置（运行时可改；SMTP/存储路径等敏感项仍由环境变量注入，不落库）
 -- =============================================================================
-CREATE TABLE settings (
+CREATE TABLE IF NOT EXISTS settings (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL,                       -- 标量或 JSON 文本
     description TEXT,
@@ -70,7 +73,7 @@ CREATE TABLE settings (
 --     · handle 即“用户ID/昵称”，可登录；audience 不允许修改（应用层限制）
 --     · password_hash 为空 => 只能走邮箱验证码登录（TOTP 相关字段暂缓启用，仅占位）
 -- =============================================================================
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id                  TEXT PRIMARY KEY,
     handle              TEXT NOT NULL COLLATE NOCASE UNIQUE,
     email               TEXT NOT NULL COLLATE NOCASE UNIQUE,
@@ -99,7 +102,7 @@ CREATE TABLE users (
     CHECK (totp_enabled = 0 OR totp_secret IS NOT NULL)
 );
 
-CREATE INDEX ix_users_role_status ON users(role, status);
+CREATE INDEX IF NOT EXISTS ix_users_role_status ON users(role, status);
 
 -- =============================================================================
 --  3. 主题与 UI 引擎（Readme 1.5 · 本阶段暂缓）
@@ -111,7 +114,7 @@ CREATE INDEX ix_users_role_status ON users(role, status);
 --   注意：CSS 的内容安全（禁 @import / expression / javascript: 等）在应用层校验，
 --         数据库只保证结构与归属。
 -- =============================================================================
-CREATE TABLE themes (
+CREATE TABLE IF NOT EXISTS themes (
     id           TEXT PRIMARY KEY,
     owner_id     TEXT REFERENCES users(id) ON DELETE CASCADE,   -- 全局主题为 NULL
     scope        TEXT NOT NULL DEFAULT 'user' CHECK (scope IN ('global', 'user')),
@@ -127,11 +130,11 @@ CREATE TABLE themes (
 );
 
 -- 全站默认主题只能有一条
-CREATE UNIQUE INDEX ux_themes_single_global ON themes(scope) WHERE scope = 'global';
-CREATE INDEX ix_themes_owner ON themes(owner_id, is_active);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_themes_single_global ON themes(scope) WHERE scope = 'global';
+CREATE INDEX IF NOT EXISTS ix_themes_owner ON themes(owner_id, is_active);
 
 -- 个人偏好（独立成表，避免 users ↔ themes 相互外键成环）
-CREATE TABLE user_preferences (
+CREATE TABLE IF NOT EXISTS user_preferences (
     user_id      TEXT PRIMARY KEY REFERENCES users(id)   ON DELETE CASCADE,
     theme_id     TEXT          REFERENCES themes(id)     ON DELETE SET NULL,
     color_scheme TEXT NOT NULL DEFAULT 'dark' CHECK (color_scheme IN ('light', 'dark', 'auto')),
@@ -150,7 +153,7 @@ CREATE TABLE user_preferences (
 -- =============================================================================
 
 -- TOTP 一次性恢复码（预留，当前版本不写入）
-CREATE TABLE totp_recovery_codes (
+CREATE TABLE IF NOT EXISTS totp_recovery_codes (
     id         TEXT PRIMARY KEY,
     user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     code_hash  TEXT NOT NULL,
@@ -158,7 +161,7 @@ CREATE TABLE totp_recovery_codes (
     created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
-CREATE INDEX ix_recovery_user ON totp_recovery_codes(user_id, used_at);
+CREATE INDEX IF NOT EXISTS ix_recovery_user ON totp_recovery_codes(user_id, used_at);
 
 -- =============================================================================
 --  5. 物理介质层 Files（Readme 1.3 / 1.6）
@@ -166,7 +169,7 @@ CREATE INDEX ix_recovery_user ON totp_recovery_codes(user_id, used_at);
 --     · ref_count 由触发器随 media_relations 增删自动维护
 --     · orphaned_at 在引用计数归零时写入，供 GC 任务延迟物理删除
 -- =============================================================================
-CREATE TABLE files (
+CREATE TABLE IF NOT EXISTS files (
     id              TEXT PRIMARY KEY,
     sha256          TEXT    NOT NULL UNIQUE,          -- 内容寻址，秒传/去重依据
     size_bytes      INTEGER NOT NULL CHECK (size_bytes > 0),
@@ -193,16 +196,16 @@ CREATE TABLE files (
     created_at      INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
-CREATE INDEX ix_files_kind   ON files(kind);
+CREATE INDEX IF NOT EXISTS ix_files_kind   ON files(kind);
 CREATE INDEX IF NOT EXISTS ix_files_owner ON files(uploaded_by, created_at);
-CREATE INDEX ix_files_gc     ON files(orphaned_at) WHERE orphaned_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_files_gc     ON files(orphaned_at) WHERE orphaned_at IS NOT NULL;
 
 -- =============================================================================
 --  6. 逻辑实体层 media_entries（对应 Readme 的 Songs 表）
 --     · 一个实体 = 一首歌 或 一支 MV，对外的“歌曲 ID”
 --     · 与 files 完全解耦：实体存在与否不直接对应物理文件（由 relations 绑定）
 -- =============================================================================
-CREATE TABLE media_entries (
+CREATE TABLE IF NOT EXISTS media_entries (
     id           TEXT PRIMARY KEY,
     kind         TEXT NOT NULL DEFAULT 'song' CHECK (kind IN ('song', 'mv')),
     title        TEXT NOT NULL,
@@ -229,9 +232,9 @@ CREATE TABLE media_entries (
     deleted_at   INTEGER
 );
 
-CREATE INDEX ix_entries_owner   ON media_entries(owner_id, status);
-CREATE INDEX ix_entries_public  ON media_entries(visibility, status);
-CREATE INDEX ix_entries_title   ON media_entries(title);
+CREATE INDEX IF NOT EXISTS ix_entries_owner   ON media_entries(owner_id, status);
+CREATE INDEX IF NOT EXISTS ix_entries_public  ON media_entries(visibility, status);
+CREATE INDEX IF NOT EXISTS ix_entries_title   ON media_entries(title);
 
 -- =============================================================================
 --  7. 关联层 media_relations（对应 Readme 的 Media_Relations 表）
@@ -241,7 +244,7 @@ CREATE INDEX ix_entries_title   ON media_entries(title);
 --     · is_primary：实体主音频（原始上传或最高可用音质），全实体唯一
 --     · derived_from_relation_id：转码/分离产物回溯到来源音轨
 -- =============================================================================
-CREATE TABLE media_relations (
+CREATE TABLE IF NOT EXISTS media_relations (
     id                      TEXT PRIMARY KEY,
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
@@ -258,16 +261,16 @@ CREATE TABLE media_relations (
 );
 
 -- 同一实体每种音质仅一条
-CREATE UNIQUE INDEX ux_relations_audio ON media_relations(entry_id, quality) WHERE role = 'audio';
+CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality) WHERE role = 'audio';
 -- 视频/歌词/大封面/小封面各仅一条
-CREATE UNIQUE INDEX ux_relations_single ON media_relations(entry_id, role)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)
     WHERE role IN ('video', 'video_web', 'video_web_low', 'lyrics', 'cover_large', 'cover_small');
 -- 每个实体只有一个主音轨
-CREATE UNIQUE INDEX ux_relations_primary ON media_relations(entry_id) WHERE is_primary = 1;
-CREATE INDEX ix_relations_file ON media_relations(file_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_primary ON media_relations(entry_id) WHERE is_primary = 1;
+CREATE INDEX IF NOT EXISTS ix_relations_file ON media_relations(file_id);
 
 -- ---- 引用计数自动维护（Readme 1.3：Ref_Count 归零后由 GC 清理物理文件）----
-CREATE TRIGGER trg_relations_ref_inc
+CREATE TRIGGER IF NOT EXISTS trg_relations_ref_inc
 AFTER INSERT ON media_relations
 BEGIN
     UPDATE files
@@ -277,7 +280,7 @@ BEGIN
      WHERE id = NEW.file_id;
 END;
 
-CREATE TRIGGER trg_relations_ref_dec
+CREATE TRIGGER IF NOT EXISTS trg_relations_ref_dec
 AFTER DELETE ON media_relations
 BEGIN
     UPDATE files
@@ -287,7 +290,7 @@ BEGIN
 END;
 
 -- 关联改指向另一个文件时，计数随之平移（正常流程不会出现，防御性兜底）
-CREATE TRIGGER trg_relations_ref_move
+CREATE TRIGGER IF NOT EXISTS trg_relations_ref_move
 AFTER UPDATE OF file_id ON media_relations
 WHEN OLD.file_id <> NEW.file_id
 BEGIN
@@ -306,7 +309,7 @@ END;
 -- =============================================================================
 --  8. 异步任务队列（ffmpeg 转码/分离/封面/探测 + GC 清理由 Go 侧 worker 消费）
 -- =============================================================================
-CREATE TABLE media_jobs (
+CREATE TABLE IF NOT EXISTS media_jobs (
     id             TEXT PRIMARY KEY,
     job_type       TEXT NOT NULL CHECK (job_type IN (
                        'probe', 'transcode', 'extract_audio',
@@ -326,12 +329,12 @@ CREATE TABLE media_jobs (
     finished_at    INTEGER
 );
 
-CREATE INDEX ix_jobs_pick ON media_jobs(status, created_at);
+CREATE INDEX IF NOT EXISTS ix_jobs_pick ON media_jobs(status, created_at);
 
 -- =============================================================================
 --  9. 歌单与分享（Readme 1.4）
 -- =============================================================================
-CREATE TABLE playlists (
+CREATE TABLE IF NOT EXISTS playlists (
     id             TEXT PRIMARY KEY,
     owner_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name           TEXT NOT NULL,
@@ -343,9 +346,9 @@ CREATE TABLE playlists (
     deleted_at     INTEGER
 );
 
-CREATE INDEX ix_playlists_owner ON playlists(owner_id, deleted_at);
+CREATE INDEX IF NOT EXISTS ix_playlists_owner ON playlists(owner_id, deleted_at);
 
-CREATE TABLE playlist_items (
+CREATE TABLE IF NOT EXISTS playlist_items (
     id          TEXT PRIMARY KEY,
     playlist_id TEXT NOT NULL REFERENCES playlists(id)     ON DELETE CASCADE,
     entry_id    TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
@@ -355,10 +358,10 @@ CREATE TABLE playlist_items (
     UNIQUE (playlist_id, entry_id)
 );
 
-CREATE INDEX ix_playlist_items_order ON playlist_items(playlist_id, position);
+CREATE INDEX IF NOT EXISTS ix_playlist_items_order ON playlist_items(playlist_id, position);
 
 -- 分享：定向分享码 或 全局共享；allow_guest 为后续开放游客查看预留
-CREATE TABLE shares (
+CREATE TABLE IF NOT EXISTS shares (
     id          TEXT PRIMARY KEY,
     code        TEXT NOT NULL UNIQUE,                 -- 定向分享码（人可读口令）
     target_type TEXT NOT NULL CHECK (target_type IN ('playlist', 'entry')),
@@ -378,10 +381,10 @@ CREATE TABLE shares (
         OR (target_type = 'entry'    AND entry_id    IS NOT NULL AND playlist_id IS NULL))
 );
 
-CREATE INDEX ix_shares_creator ON shares(created_by, created_at);
+CREATE INDEX IF NOT EXISTS ix_shares_creator ON shares(created_by, created_at);
 
 -- 接受分享后的授权关系（audience 以此“以歌单形式听取他人内容”）
-CREATE TABLE share_grants (
+CREATE TABLE IF NOT EXISTS share_grants (
     id         TEXT PRIMARY KEY,
     share_id   TEXT NOT NULL REFERENCES shares(id)  ON DELETE CASCADE,
     grantee_id TEXT NOT NULL REFERENCES users(id)   ON DELETE CASCADE,
@@ -389,7 +392,7 @@ CREATE TABLE share_grants (
     UNIQUE (share_id, grantee_id)
 );
 
-CREATE INDEX ix_grants_grantee ON share_grants(grantee_id);
+CREATE INDEX IF NOT EXISTS ix_grants_grantee ON share_grants(grantee_id);
 
 -- =============================================================================
 --  10. 收听历史（Readme 1.1 听众：支持收听历史与断点续播）
@@ -397,7 +400,7 @@ CREATE INDEX ix_grants_grantee ON share_grants(grantee_id);
 --     · position_ms 供「继续播放」，total_played_ms 与 play_count 供统计
 --     · completed 标记是否听完（>= 90% 由应用层判定）
 -- =============================================================================
-CREATE TABLE listen_history (
+CREATE TABLE IF NOT EXISTS listen_history (
     id              TEXT PRIMARY KEY,
     user_id         TEXT NOT NULL REFERENCES users(id)         ON DELETE CASCADE,
     entry_id        TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
@@ -412,16 +415,16 @@ CREATE TABLE listen_history (
     UNIQUE (user_id, entry_id)
 );
 
-CREATE INDEX ix_history_user_recent ON listen_history(user_id, last_played_at);
-CREATE INDEX ix_history_resume      ON listen_history(user_id, completed, last_played_at);
-CREATE INDEX ix_history_entry       ON listen_history(entry_id);
+CREATE INDEX IF NOT EXISTS ix_history_user_recent ON listen_history(user_id, last_played_at);
+CREATE INDEX IF NOT EXISTS ix_history_resume      ON listen_history(user_id, completed, last_played_at);
+CREATE INDEX IF NOT EXISTS ix_history_entry       ON listen_history(entry_id);
 
 -- =============================================================================
 --  11. 歌词库（Readme 1.3：歌词支持手动上传关联）
 --     · 只存「哪个文件属于谁、叫什么、公开还是私密」，歌词内容在 files 里
 --     · 同一文件（sha256）在 files 层已去重；这里再用 (owner_id, file_id) 防止重复登记
 -- =============================================================================
-CREATE TABLE lyrics (
+CREATE TABLE IF NOT EXISTS lyrics (
     id         TEXT PRIMARY KEY,
     owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     file_id    TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
@@ -432,13 +435,13 @@ CREATE TABLE lyrics (
     UNIQUE (owner_id, file_id)
 );
 
-CREATE INDEX ix_lyrics_owner ON lyrics(owner_id, created_at);
-CREATE INDEX ix_lyrics_public ON lyrics(visibility, created_at);
+CREATE INDEX IF NOT EXISTS ix_lyrics_owner ON lyrics(owner_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_lyrics_public ON lyrics(visibility, created_at);
 
 -- =============================================================================
 --  12. 审计日志（管理动作留痕：建删用户、改配额、改备注、删内容等）
 -- =============================================================================
-CREATE TABLE audit_logs (
+CREATE TABLE IF NOT EXISTS audit_logs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     actor_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
     action      TEXT NOT NULL,                        -- user.create / media.delete / quota.update ...
@@ -450,6 +453,6 @@ CREATE TABLE audit_logs (
     created_at  INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
-CREATE INDEX ix_audit_created ON audit_logs(created_at);
-CREATE INDEX ix_audit_actor   ON audit_logs(actor_id, created_at);
-CREATE INDEX ix_audit_target  ON audit_logs(target_type, target_id);
+CREATE INDEX IF NOT EXISTS ix_audit_created ON audit_logs(created_at);
+CREATE INDEX IF NOT EXISTS ix_audit_actor   ON audit_logs(actor_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_audit_target  ON audit_logs(target_type, target_id);

@@ -9,6 +9,7 @@ import {
   type UploadHandle,
   type UploadProgress,
 } from '../api/upload';
+import { createLyric } from '../api/lyrics';
 import type { FileRef, MediaEntryCreated } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
@@ -36,6 +37,10 @@ export function UploadPage() {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [entry, setEntry] = useState<MediaEntryCreated | null>(null);
+  /** 歌词文件：登记进歌词库后的提示 */
+  const [lyricName, setLyricName] = useState<string | null>(null);
+  /** 其它非音视频文件（如图片）：只提示用途 */
+  const [notice, setNotice] = useState<string | null>(null);
   const handleRef = useRef<UploadHandle | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   /** 已上传成功的文件：建条目失败重试时不必重新传一遍 */
@@ -58,6 +63,8 @@ export function UploadPage() {
     handleRef.current = null;
     uploadedRef.current = null;
     cancelledRef.current = false;
+    setLyricName(null);
+    setNotice(null);
     setFile(null);
     setPhase('idle');
     setProgress(0);
@@ -82,6 +89,15 @@ export function UploadPage() {
     setPhase(next.phase === 'finalizing' ? 'finalizing' : 'uploading');
   }
 
+  function isLyricsFile(f: File): boolean {
+    const name = f.name.toLowerCase();
+    return name.endsWith('.lrc') || name.endsWith('.txt') || f.type === 'application/lrc';
+  }
+
+  function isImageFile(f: File): boolean {
+    return f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(f.name);
+  }
+
   async function handleUpload() {
     if (!file || busy) return;
     setError(null);
@@ -98,6 +114,27 @@ export function UploadPage() {
         fileRef = await handle.promise;
         uploadedRef.current = fileRef;
         handleRef.current = null;
+      }
+
+      // 歌词文件不进媒体库：上传后登记到歌词库
+      if (isLyricsFile(file)) {
+        setPhase('creating');
+        const lyric = await createLyric({
+          file_id: fileRef.id,
+          name: file.name.replace(/\.[^.]+$/, ''),
+          visibility: 'private',
+        });
+        setLyricName(lyric.name);
+        setPhase('done');
+        setProgress(100);
+        return;
+      }
+      // 图片之类不能建条目，只提示用途
+      if (isImageFile(file)) {
+        setNotice('图片已上传，可在编辑条目时作为封面使用');
+        setPhase('done');
+        setProgress(100);
+        return;
       }
 
       setPhase('creating');
@@ -238,6 +275,36 @@ export function UploadPage() {
             </button>
           )}
         </div>
+      )}
+
+      {phase === 'done' && lyricName && (
+        <article className="upload-result">
+          <p className="upload-result__eyebrow">已加入歌词库</p>
+          <p className="upload-result__title">{lyricName}</p>
+          <p className="page__sub">
+            歌词文件不进媒体库。到歌词库可以改可见性，或在编辑歌曲时把它挂到某首歌上。
+          </p>
+          <div className="upload-result__actions">
+            <Link to="/lyrics" className="btn btn--primary">
+              打开歌词库
+            </Link>
+            <button type="button" className="btn btn--ghost" onClick={reset}>
+              继续上传
+            </button>
+          </div>
+        </article>
+      )}
+
+      {phase === 'done' && notice && (
+        <article className="upload-result">
+          <p className="upload-result__eyebrow">上传完成</p>
+          <p className="page__sub">{notice}</p>
+          <div className="upload-result__actions">
+            <button type="button" className="btn btn--ghost" onClick={reset}>
+              继续上传
+            </button>
+          </div>
+        </article>
       )}
 
       {phase === 'done' && entry && (

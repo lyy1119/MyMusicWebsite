@@ -154,6 +154,13 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// 只有音视频能建条目：歌词/图片应走歌词库或作为封面/歌词关联
+	if file.Kind != "audio" && file.Kind != "video" {
+		writeProblem(w, http.StatusUnprocessableEntity, "不能创建条目",
+			"该文件是歌词/图片或其它类型；歌词请到「歌词库」登记，封面请在编辑条目时指定")
+		return
+	}
+
 	detected := s.detectFile(file)
 
 	kind := firstNonEmpty(body.Kind, detected.Kind)
