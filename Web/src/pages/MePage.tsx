@@ -4,6 +4,7 @@ import { useAuth } from '../auth/useAuth';
 import type { ColorScheme } from '../api/types';
 import { ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
+import { PasswordDialog } from '../components/PasswordDialog';
 import { formatBytes, formatDateTime, formatPercent, roleLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 
@@ -15,10 +16,11 @@ const THEME_OPTIONS: { value: ColorScheme; label: string }[] = [
 
 /** 我的：资料、配额、主题切换、退出登录。 */
 export function MePage() {
-  const { me, saveMe, signOut, setColorScheme, colorScheme } = useAuth();
+  const { me, saveMe, reloadMe, signOut, setColorScheme, colorScheme } = useAuth();
   const [displayName, setDisplayName] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -108,6 +110,19 @@ export function MePage() {
           <div className="kv__row">
             <dt>邮箱</dt>
             <dd>{me.email}</dd>
+          </div>
+          <div className="kv__row">
+            <dt>登录密码</dt>
+            <dd className="kv__row-action">
+              <span>{me.has_password ? '已设置' : '未设置'}</span>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setPasswordOpen(true)}
+              >
+                {me.has_password ? '修改密码' : '设置密码'}
+              </button>
+            </dd>
           </div>
           <div className="kv__row">
             <dt>账号状态</dt>
@@ -223,6 +238,18 @@ export function MePage() {
           <Icon name="logout" size={18} /> {signingOut ? '退出中…' : '退出登录'}
         </button>
       </article>
+
+      {passwordOpen && (
+        <PasswordDialog
+          email={me.email}
+          hasPassword={me.has_password}
+          onClose={() => setPasswordOpen(false)}
+          onSaved={() => {
+            setPasswordOpen(false);
+            void reloadMe();
+          }}
+        />
+      )}
     </section>
   );
 }

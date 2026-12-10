@@ -4233,3 +4233,16 @@ body.player-fullscreen .mini-player {
   font-weight: 600;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
+
+/* 资料行里的操作按钮（如修改密码） */
+.kv__row-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kv__row-action .link-btn {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+}

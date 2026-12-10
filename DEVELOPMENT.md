@@ -405,6 +405,7 @@ optionalAuth：只读媒体接口（详情/封面/歌词/流）有令牌则解�
 | --- | --- | --- | --- |
 | GET | `/api/me` | 登录 | 当前用户 + 配额 + 偏好 |
 | PATCH | `/api/me` | 登录 | 改 `handle`（听众禁止）、`display_name`、`color_scheme`、`locale` |
+| POST | `/api/me/password` | 登录 | 设置/修改/删除密码，必须带 `purpose=password_change` 的邮箱验证码；`new_password` 为空表示删除 |
 | POST | `/api/me/history` | 登录 | 上报播放进度（UPSERT，每人每曲一条） |
 | GET | `/api/me/history` | 登录 | 历史列表（最近/断点/次数） |
 | DELETE | `/api/me/history` | 登录 | 清空历史 |
@@ -524,10 +525,10 @@ docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/da
 
 | 需求 | 状态 | 说明 |
 | --- | --- | --- |
-| **1.2 设置/修改密码** | ❌ 缺失 | 没有「设置密码」接口；管理员建号时密码为空，因此密码登录实际不可用（账号仍可用邮箱验证码登录）。`password_change` 验证码用途已定义但未接线 |
+| ~~1.2 设置/修改密码~~ | ✅ 已实现 | `POST /api/me/password`：邮箱验证码二次校验后设置/修改/删除密码，前端在「我的 → 登录密码」入口操作 |
 | **1.2 建号后邮件通知** | ❌ 缺失 | 创建用户时不发邮件（无邀请/引导邮件） |
 | **1.2 修改邮箱** | ❌ 缺失 | `email_change` 用途已定义，但没有接口 |
-| **1.2 敏感操作二次校验** | ❌ 缺失 | 依赖「修改密码」接口，随其一并缺 |
+| ~~1.2 敏感操作二次校验~~ | ✅ 部分 | 修改/删除密码已强制校验邮箱验证码；删除账号、改邮箱等其它敏感操作仍待补 |
 | **1.4 分享码定向分享** | ❌ 缺失 | `shares` / `share_grants` 表为占位，无接口与前端 |
 | **1.1 歌单接收（`kind=received`）** | ❌ 缺失 | 歌单只有自建；听众「以歌单形式收取分享」无从实现 |
 | **1.5 公开欢迎页** | ❌ 缺失 | `/` 直接跳到需登录的媒体库，没有对公众开放的首页 |
@@ -545,7 +546,25 @@ docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/da
 
 ---
 
-## 8. 开发约定
+## 8. 测试
+
+Go 侧单测覆盖 8 个包（`go test ./...`，共 70+ 个用例）：
+
+| 包 | 测试文件 | 覆盖内容 |
+| --- | --- | --- |
+| `internal/api` | `testhelpers_test.go`、`*_test.go` | 用真实路由 + 临时库跑 HTTP 级用例：密码设置/修改/删除、条目可见性（本人/他人/游客）、更新权限、批量删除、歌单增删改、历史 UPSERT 与隔离、歌词登记与摘除、管理员设置校验、用户管理保护规则、健康检查 |
+| `internal/store` | `store_test.go`、`files_test.go`、`entries_test.go`、`history_test.go`、`lyrics_test.go`、`playlists_test.go`、`migrate_relations_test.go` | 用户/设置/审计、文件引用计数与孤儿标记、任务抢占与完成、条目与关联约束、历史、歌词、歌单、关系表迁移 |
+| `internal/auth` | `auth_test.go` | Argon2id 往返、验证码与限流、JWT 签发/解析/吊销、刷新轮换 |
+| `internal/media` | `media_test.go`、`encoding_test.go` | 类型识别、MIME、内容寻址路径、音质推断、封面渲染、歌词编码识别 |
+| `internal/cache` | `cache_test.go` | 内存实现：读写、TTL 过期、自增与 TTL 保持、非法 Redis URL |
+| `internal/config` | `config_test.go` | 默认值、环境变量覆盖、`.env` 加载优先级、SMTP 判定、CSV 解析 |
+| `internal/jobs` | `gc_test.go` | GC 删除孤儿文件、保留有引用的文件 |
+| `internal/mail` | `mail_test.go` | 启用判定、From 回退、未配置时发送报错 |
+
+约定：API 层测试用 `newTestEnv(t)` 构造「临时 SQLite + 内存 KV + 真实路由」，
+直接打 HTTP，不 mock store；需要验证码时调用 `auth.Service.SendCode` 并清理限流键。
+
+## 9. 开发约定
 
 新增一个功能时的推荐顺序：
 

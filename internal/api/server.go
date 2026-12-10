@@ -126,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/me/history", s.authed(s.handleClearHistory))
 	mux.HandleFunc("DELETE /api/me/history/{entryId}", s.authed(s.handleDeleteHistoryItem))
 	mux.HandleFunc("PATCH /api/me", s.authed(s.handleUpdateMe))
+	mux.HandleFunc("POST /api/me/password", s.authed(s.handleSetPassword))
 
 	mux.HandleFunc("GET /api/users", s.adminOnly(s.handleListUsers))
 	mux.HandleFunc("POST /api/users", s.adminOnly(s.handleCreateUser))

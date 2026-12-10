@@ -81,3 +81,69 @@ func TestRenderCoverSquare(t *testing.T) {
 		}
 	}
 }
+
+func TestKindFor(t *testing.T) {
+	cases := []struct {
+		name string
+		mime string
+		want string
+	}{
+		{"a.mp3", "audio/mpeg", "audio"},
+		{"a.flac", "audio/flac", "audio"},
+		{"a.m4a", "audio/mp4", "audio"},
+		{"v.mp4", "video/mp4", "video"},
+		{"v.mkv", "video/x-matroska", "video"},
+		{"c.png", "image/png", "image"},
+		{"c.jpg", "image/jpeg", "image"},
+		{"l.lrc", "text/plain", "lyrics"},
+		{"l.txt", "text/plain", "lyrics"},
+		{"weird.bin", "application/octet-stream", "other"},
+	}
+	for _, c := range cases {
+		if got := KindFor(c.name, c.mime); got != c.want {
+			t.Fatalf("KindFor(%q,%q)=%q，期望 %q", c.name, c.mime, got, c.want)
+		}
+	}
+}
+
+func TestDetectMIME(t *testing.T) {
+	cases := map[string]string{
+		"a.mp3":  "audio/mpeg",
+		"a.flac": "audio/flac",
+		"a.m4a":  "audio/mp4",
+		"a.ogg":  "audio/ogg",
+		"v.mp4":  "video/mp4",
+		"v.mkv":  "video/x-matroska",
+		"c.png":  "image/png",
+		"c.webp": "image/webp",
+		"x.lrc":  "text/plain; charset=utf-8",
+	}
+	for name, want := range cases {
+		if got := DetectMIME(name); got != want {
+			t.Fatalf("DetectMIME(%q)=%q，期望 %q", name, got, want)
+		}
+	}
+}
+
+func TestContentPath(t *testing.T) {
+	sha := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	got := ContentPath(sha, ".mp3")
+	// 内容寻址：前四位两级目录 + 完整哈希 + 扩展名
+	want := "01/23/" + sha + ".mp3"
+	if got != want {
+		t.Fatalf("ContentPath=%q，期望 %q", got, want)
+	}
+	// 扩展名大小写统一为小写
+	if got := ContentPath(sha, ".FLAC"); got != "01/23/"+sha+".flac" {
+		t.Fatalf("扩展名应转小写: %q", got)
+	}
+}
+
+func TestInferQualityBoundaries(t *testing.T) {
+	if q := InferQuality("flac", 900, 24, 96000); q == "" {
+		t.Fatal("flac 高解析应给出档位")
+	}
+	if q := InferQuality("aac", 320, 16, 44100); q == "" {
+		t.Fatal("aac 320k 应给出档位")
+	}
+}

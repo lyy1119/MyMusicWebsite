@@ -634,7 +634,12 @@ func (s *Store) EnqueueGCOrphans(ctx context.Context, retentionHours int) (int64
 	//   2) 生成了但从未被引用（如转码产物在条目删除后才入库），用 created_at 兜底判定
 	rows, err := s.db.QueryContext(ctx, `SELECT id FROM files
 		WHERE ref_count = 0
-		  AND COALESCE(orphaned_at, created_at) <= unixepoch() - ?`, retentionHours*3600)
+		  AND COALESCE(orphaned_at, created_at) <= unixepoch() - ?
+		  AND NOT EXISTS (
+		    SELECT 1 FROM media_jobs j
+		    WHERE j.file_id = files.id AND j.job_type = 'gc_file'
+		      AND j.status IN ('queued', 'running')
+		  )`, retentionHours*3600)
 	if err != nil {
 		return 0, err
 	}

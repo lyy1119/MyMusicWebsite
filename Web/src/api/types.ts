@@ -31,7 +31,8 @@ export interface LoginPayload {
 
 export interface RequestCodePayload {
   email: string;
-  purpose: 'login' | 'change_password' | 'delete_password' | 'bind_totp' | 'unbind_totp';
+  /** 与后端 codePurposes 对齐 */
+  purpose: 'login' | 'password_change' | 'email_change' | 'account_init';
 }
 
 export interface LoginResponse {

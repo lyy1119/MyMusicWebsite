@@ -15,3 +15,26 @@ export async function login(payload: LoginPayload): Promise<LoginResponse> {
 export async function logout(): Promise<void> {
   await api.post('/auth/logout');
 }
+
+/** 发送指定用途的邮箱验证码（修改密码等敏感操作用）。 */
+export async function requestEmailCodeFor(
+  email: string,
+  purpose: RequestCodePayload['purpose'],
+): Promise<void> {
+  await api.post('/auth/request-code', { email, purpose } satisfies RequestCodePayload);
+}
+
+/**
+ * 设置 / 修改 / 删除登录密码。
+ * 必须带上邮箱验证码（purpose=password_change）；new_password 传空串表示删除密码。
+ */
+export async function setPassword(payload: {
+  code: string;
+  newPassword: string;
+}): Promise<{ has_password: boolean }> {
+  const { data } = await api.post<{ has_password: boolean }>('/me/password', {
+    code: payload.code,
+    new_password: payload.newPassword,
+  });
+  return data;
+}

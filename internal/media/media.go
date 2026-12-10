@@ -96,6 +96,8 @@ func DetectMIME(name string) string {
 
 // ContentPath 返回相对 MEDIA_ROOT 的分层路径：ab/cd/<sha><ext>。
 func ContentPath(sha, ext string) string {
+	// 扩展名统一小写，避免 .MP3 与 .mp3 落到不同路径导致同一份内容存两遍
+	ext = strings.ToLower(ext)
 	if len(sha) < 4 {
 		return filepath.Join(sha + ext)
 	}

@@ -300,3 +300,66 @@ func clientIP(r *http.Request) string {
 	}
 	return r.RemoteAddr
 }
+
+// handleSetPassword 设置 / 修改 / 删除登录密码。
+// 安全要求（Readme 1.2）：必须先用邮箱验证码二次校验；new_password 传空串表示删除密码。
+func (s *Server) handleSetPassword(w http.ResponseWriter, r *http.Request) {
+	me := userFrom(r)
+	var body struct {
+		Code        string `json:"code"`
+		NewPassword string `json:"new_password"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+		return
+	}
+
+	code := strings.TrimSpace(body.Code)
+	if code == "" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "需要邮箱验证码")
+		return
+	}
+	if err := s.auth.VerifyCode(r.Context(), me.Email, "password_change", code); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrTooManyAttempts):
+			writeProblem(w, http.StatusTooManyRequests, "验证码错误次数过多", "请重新获取验证码")
+		case errors.Is(err, auth.ErrRateLimited):
+			writeProblem(w, http.StatusTooManyRequests, "请求过于频繁", "请稍后再试")
+		default:
+			writeProblem(w, http.StatusUnauthorized, "验证失败", "验证码不正确或已过期")
+		}
+		return
+	}
+
+	password := strings.TrimSpace(body.NewPassword)
+	if password == "" {
+		// 删除密码：之后只能通过邮箱验证码登录
+		empty := ""
+		if _, err := s.store.UpdateUser(r.Context(), me.ID, store.UserPatch{PasswordHash: &empty}); err != nil {
+			writeProblem(w, http.StatusInternalServerError, "删除失败", err.Error())
+			return
+		}
+		s.store.InsertAudit(r.Context(), me.ID, "me.password_clear", "user", me.ID, nil,
+			clientIP(r), r.UserAgent())
+		writeJSON(w, http.StatusOK, map[string]any{"has_password": false})
+		return
+	}
+	if len(password) < 8 || len(password) > 128 {
+		writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "密码长度需为 8-128 个字符",
+			[]fieldErr{{Field: "new_password", Code: "invalid", Message: "长度需为 8-128 个字符"}})
+		return
+	}
+
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "保存失败", err.Error())
+		return
+	}
+	if _, err := s.store.UpdateUser(r.Context(), me.ID, store.UserPatch{PasswordHash: &hash}); err != nil {
+		writeProblem(w, http.StatusInternalServerError, "保存失败", err.Error())
+		return
+	}
+	s.store.InsertAudit(r.Context(), me.ID, "me.password_set", "user", me.ID, nil,
+		clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusOK, map[string]any{"has_password": true})
+}

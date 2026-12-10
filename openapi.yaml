@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.8.0
+  version: 3.9.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -329,6 +329,38 @@ paths:
               schema: {$ref: '#/components/schemas/GrantPage'}
 
   # ---- 收听历史（听众用户的核心入口：最近播放、断点续播）----
+  /api/me/password:
+    post:
+      tags: [Profile]
+      summary: 设置 / 修改 / 删除登录密码
+      description: |
+        敏感操作，必须先用 `purpose=password_change` 的邮箱验证码二次校验。
+        `new_password` 传空串表示删除密码（之后只能邮箱验证码登录）。
+      operationId: setPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: {type: string, description: 6 位邮箱验证码}
+                new_password:
+                  type: string
+                  description: 8-128 个字符；传空串表示删除密码
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  has_password: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
   /api/me/history:
     get:
       tags: [Profile]
