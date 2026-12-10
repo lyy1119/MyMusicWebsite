@@ -173,7 +173,8 @@ func (s *Server) cors(next http.Handler) http.Handler {
 				"Authorization,Content-Type,Tus-Resumable,Upload-Length,Upload-Offset,Upload-Metadata,Upload-Defer-Length")
 			w.Header().Set("Access-Control-Expose-Headers",
 				"Location,Upload-Offset,Upload-Length,Tus-Resumable,Tus-Version,Tus-Extension")
-			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS")
+			// HEAD 用于 tus 的上传进度探测，必须显式允许，否则跨源部署时预检会失败
+			w.Header().Set("Access-Control-Allow-Methods", "GET,HEAD,POST,PATCH,DELETE,OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

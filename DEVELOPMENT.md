@@ -605,7 +605,26 @@ SPA 的所有路由都回落同一个 `index.html`，爬虫不执行 JS 时只�
 客户端侧（`Web/src/utils/meta.ts` 的 `usePageMeta`）在站内跳转时同步更新
 标题、描述与 OG 标签，保证标签页标题与分享预览随页面变化。
 
-### 7.4 传输性能与排障
+### 7.4 弱网大文件上传（tus）排障
+
+大文件走 tus 分片，要点：
+
+- **HEAD 不走 tusd 的锁**：`handleTusHead` 直接读 `<tmp>/<id>` 的分片文件大小回答
+  `Upload-Offset`。tusd 自己的 HEAD 也要拿 upload 锁，若上一次 PATCH 还卡在读 body，
+  HEAD 会被阻塞到超时，浏览器侧表现为
+  `failed to resume upload ... response code: n/a`
+- **日志中间件必须透出 `Unwrap`**：tusd 用 `http.ResponseController` 设置读写超时，
+  包装过的 ResponseWriter 若不实现 `Unwrap()`，这一步会失败（日志里是
+  `NetworkControlError`），断网的 PATCH 就再也不会超时，锁一直被占用
+- **access token 15 分钟过期**：前端 tus 客户端在每次请求前检查 `exp`，
+  临近过期先 `refreshSession()`，避免长传中途 401
+- CORS 必须允许 `HEAD`（跨源部署时预检会拦住 tus 的进度探测）
+
+排障顺序：后端日志（`tus 上传会话不存在` / `NetworkControlError`）→ Caddy 访问日志
+（同样的 HEAD 是否有记录）→ 客户端 Network 面板（看 HEAD 的 status 是 n/a 还是有码）。
+HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记录但应用很慢 ⇒ 应用侧锁或磁盘。
+
+### 7.5 传输性能与排障
 
 上传/流媒体都走 `net/http`，没有额外的缓冲或代理层；实测本地回环：
 

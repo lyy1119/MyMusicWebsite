@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,9 @@ const (
 )
 
 // uploadState 记录一次大文件上传的归属与收尾结果，存于 Redis（key: upload:{id}）。
+// tusVersion 是实现的 tus 协议版本号。
+const tusVersion = "1.0.0"
+
 type uploadState struct {
 	UploadID      string `json:"upload_id"`
 	OwnerID       string `json:"owner_id"`
@@ -194,11 +198,62 @@ func (s *Server) handleTusPost(w http.ResponseWriter, r *http.Request) {
 	s.tus.PostFile(w, r)
 }
 
+// handleTusHead 查询上传进度。
+//
+// 这里刻意不调用 tusd 的 HeadFile：tusd 的 HEAD 也要拿 upload 锁，
+// 而上一次 PATCH 如果在弱网下还在等 body（最长 NetworkTimeout），锁不会释放，
+// HEAD 就会被阻塞到超时——浏览器侧看到的是
+// "failed to resume upload ... response code: n/a"（请求根本没拿到响应）。
+// 改为直接读磁盘上的分片文件大小 + .info 里的总长度来回答，无锁、即时返回。
 func (s *Server) handleTusHead(w http.ResponseWriter, r *http.Request) {
 	if !s.tusOwned(w, r) {
 		return
 	}
-	s.tus.HeadFile(w, tusSubPath(r))
+	id := r.PathValue("id")
+	state, err := s.loadUploadState(r.Context(), id)
+	if err != nil {
+		writeProblem(w, http.StatusNotFound, "上传会话不存在", "可能已过期或已被取消")
+		return
+	}
+
+	// 已完成的上传：偏移等于总长度，客户端会直接收尾
+	if state.State == "completed" {
+		total := strconv.FormatInt(state.ReceivedBytes, 10)
+		w.Header().Set("Tus-Resumable", tusVersion)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Upload-Offset", total)
+		w.Header().Set("Upload-Length", total)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	// .info 里存着创建时声明的总长度
+	total := int64(0)
+	if raw, err := os.ReadFile(filepath.Join(s.uploadTmp, id+".info")); err == nil {
+		var info struct {
+			Size   int64 `json:"Size"`
+			Offset int64 `json:"Offset"`
+		}
+		if json.Unmarshal(raw, &info) == nil {
+			total = info.Size
+		}
+	}
+	// filestore 把分片写在 <tmp>/<id>（无后缀），追加写入，文件大小就是已接收字节数
+	offset := int64(0)
+	if st, err := os.Stat(filepath.Join(s.uploadTmp, id)); err == nil {
+		offset = st.Size()
+	}
+	if total == 0 && offset == 0 {
+		// 磁盘上已经没有数据（可能被清理），交回 tusd 处理以得到规范响应
+		s.tus.HeadFile(w, tusSubPath(r))
+		return
+	}
+
+	w.Header().Set("Tus-Resumable", tusVersion)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Upload-Offset", strconv.FormatInt(offset, 10))
+	w.Header().Set("Upload-Length", strconv.FormatInt(total, 10))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleTusPatch(w http.ResponseWriter, r *http.Request) {
@@ -232,6 +287,9 @@ func (s *Server) tusOwned(w http.ResponseWriter, r *http.Request) bool {
 	u := userFrom(r)
 	state, err := s.loadUploadState(r.Context(), id)
 	if err != nil {
+		// 弱网排障：HEAD/PATCH 落到这里时说明上传会话已不在（过期/被清理/换了实例）
+		s.log.Warn("tus 上传会话不存在", "method", r.Method, "upload_id", id,
+			"ua", r.UserAgent(), "host", r.Host)
 		writeProblem(w, http.StatusNotFound, "上传会话不存在", "可能已过期或已被取消")
 		return false
 	}

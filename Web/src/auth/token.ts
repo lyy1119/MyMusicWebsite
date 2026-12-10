@@ -46,6 +46,19 @@ function remove(key: string, area: 'session' | 'local') {
 // access token 以内存为准，sessionStorage 仅作为刷新页面后的兜底。
 let memoryAccessToken: string | null = readSession(ACCESS_KEY);
 
+/** 解析 JWT 的 exp（秒）；解析失败返回 0。 */
+export function tokenExpiresAt(token: string | null): number {
+  if (!token) return 0;
+  const parts = token.split('.');
+  if (parts.length !== 3) return 0;
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp === 'number' ? payload.exp : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export const tokenStore = {
   getAccessToken(): string | null {
     return memoryAccessToken ?? readSession(ACCESS_KEY);

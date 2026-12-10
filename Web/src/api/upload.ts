@@ -1,6 +1,7 @@
 import { Upload as TusUpload, type HttpRequest } from 'tus-js-client';
 import { api, absoluteApiUrl } from './client';
-import { tokenStore } from '../auth/token';
+import { tokenExpiresAt, tokenStore } from '../auth/token';
+import { refreshSession } from './client';
 import type { FileRef, MediaEntryCreated, UploadResponse, UploadResult } from './types';
 
 /** 单次 multipart 上限（后端约定 32 MB）。 */
@@ -143,8 +144,18 @@ export function uploadWithTus(
         filename: file.name,
         ...(hint ? { kind_hint: hint } : {}),
       },
-      onBeforeRequest: (request: HttpRequest) => {
-        const token = tokenStore.getAccessToken();
+      onBeforeRequest: async (request: HttpRequest) => {
+        // 大文件上传常超过 access token 的 15 分钟有效期：
+        // 这里在每次请求前检查，快过期就先刷新，避免中途 401 导致续传失败。
+        let token = tokenStore.getAccessToken();
+        const exp = tokenExpiresAt(token);
+        if (token && exp > 0 && exp * 1000 - Date.now() < 60_000 && tokenStore.getRefreshToken()) {
+          try {
+            token = await refreshSession();
+          } catch {
+            // 刷新失败就继续用旧 token，服务端会给出 401，交由上层提示重新登录
+          }
+        }
         if (token) request.setHeader('Authorization', `Bearer ${token}`);
       },
       onProgress: (bytesSent, bytesTotal) => {
