@@ -71,7 +71,6 @@ export function QualityMenu({
         onClick={() => setOpen((prev) => !prev)}
       >
         <span className="quality-trigger__label">{currentLabel}</span>
-        <Icon name="down" size={13} />
       </button>
 
       {open && (

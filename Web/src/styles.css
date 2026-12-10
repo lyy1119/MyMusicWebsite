@@ -3949,19 +3949,10 @@ body.player-fullscreen .mini-player {
   order: 3;
 }
 
-.play--layout-lyrics .player__controls,
-.play--layout-cover .player__controls {
-  order: 4;
-}
-
-.play--layout-lyrics .player__toolrow,
-.play--layout-cover .player__toolrow {
-  order: 5;
-}
-
-.play--layout-lyrics .player__actions,
-.play--layout-cover .player__actions {
-  order: 6;
+/* 控制行内部：按 DOM 顺序即可（控件 → 音质 → 右侧工具），不要继承旧 order */
+.play.play--layout-lyrics .player__controls-row > *,
+.play.play--layout-cover .player__controls-row > * {
+  order: 0;
 }
 
 /* 仅歌词：隐藏封面；歌词区域给足高度 */
@@ -4072,6 +4063,57 @@ body.player-fullscreen .mini-player {
 .play.play--layout-cover .player__controls-row .player__quality {
   justify-content: flex-start;
   flex: 0 1 auto;
+}
+
+/* 同一行内所有按钮统一成一样的胶囊尺寸，避免大小不一 */
+.play.play--layout-lyrics .player__controls-row .queue-btn,
+.play.play--layout-cover .player__controls-row .queue-btn,
+.play.play--layout-lyrics .player__controls-row .repeat-btn,
+.play.play--layout-cover .player__controls-row .repeat-btn,
+.play.play--layout-lyrics .player__controls-row .link-btn,
+.play.play--layout-cover .player__controls-row .link-btn,
+.play.play--layout-lyrics .player__controls-row .quality-trigger,
+.play.play--layout-cover .player__controls-row .quality-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.play.play--layout-lyrics .player__controls-row .link-btn,
+.play.play--layout-cover .player__controls-row .link-btn {
+  border-color: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.play.play--layout-lyrics .player__controls-row .queue-btn,
+.play.play--layout-cover .player__controls-row .queue-btn {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* 播放控件本身也收一点，和右侧按钮高度接近（主按钮仍然更大） */
+.play.play--layout-lyrics .player__controls-row .player__btn,
+.play.play--layout-cover .player__controls-row .player__btn {
+  width: 40px;
+  height: 40px;
+}
+
+.play.play--layout-lyrics .player__controls-row .player__btn--main,
+.play.play--layout-cover .player__controls-row .player__btn--main {
+  width: 52px;
+  height: 52px;
 }
 
 .play.play--layout-lyrics .player__controls-end,
