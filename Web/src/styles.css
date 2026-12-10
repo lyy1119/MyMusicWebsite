@@ -146,6 +146,9 @@ img {
   width: 100%;
   max-width: 1080px;
   margin: 0 auto;
+  /* 兜底：个别超长内容也不让整页横向滚动（clip 不会创建滚动容器，不影响 sticky） */
+  overflow-x: hidden;
+  overflow-x: clip;
   padding: 16px 16px calc(var(--nav-h) + var(--safe-b) + 26px);
 }
 
@@ -632,7 +635,9 @@ img {
 
 .card-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  /* 必须用 minmax(0, 1fr)：1fr 的最小值是 auto（内容最小宽度），
+     一长串 nowrap 的标题会把整条轨道顶宽，页面出现横向滚动 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -682,6 +687,8 @@ img {
   position: relative;
   display: flex;
   align-items: center;
+  /* 网格项默认 min-width:auto，长标题会让卡片撑破轨道 */
+  min-width: 0;
   gap: 6px;
   padding: 10px;
   border: 1px solid var(--line-soft);
@@ -734,6 +741,7 @@ img {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1973,7 +1981,7 @@ img {
 /* ------------------------------ 歌单卡片 ------------------------------ */
 
 .card-grid--wide {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .playlist-card {
@@ -2262,7 +2270,7 @@ img {
 
 @media (min-width: 560px) {
   .card-grid--wide {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .mini-player__video-slot {

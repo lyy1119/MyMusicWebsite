@@ -181,9 +181,28 @@ jobs:
       - name: 输出镜像信息
         if: steps.version.outputs.is_release == 'true'
         run: |
-          echo "已推送：" 
+          echo "已推送："
           echo "  ${IMAGE_NAME}:${{ steps.version.outputs.image_tag }}"
           echo "  ${IMAGE_NAME}:latest"
+
+      # 非发布构建（push main）：镜像不推仓库，改为导出 tar.gz 供本地测试下载
+      - name: 导出镜像为 tar.gz
+        if: steps.version.outputs.is_release != 'true'
+        shell: bash
+        run: |
+          OUT="mymusicwebsite-${{ steps.version.outputs.version }}-amd64.tar.gz"
+          docker save "mymusicwebsite:${{ steps.version.outputs.image_tag }}" | gzip -9 > "$OUT"
+          ls -lh "$OUT"
+          echo "本地导入：docker load -i $OUT"
+
+      - name: 上传镜像产物
+        if: steps.version.outputs.is_release != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mymusicwebsite-${{ steps.version.outputs.version }}-amd64-image
+          path: mymusicwebsite-${{ steps.version.outputs.version }}-amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
   # ---------------------------------------------------------------- 发布 Release
   release:
@@ -203,6 +222,20 @@ jobs:
 
       - name: 列出待发布文件
         run: ls -lh artifacts
+
+      # 多架构镜像无法 docker save，这里从 GHCR 拉取 amd64 单架构并导出 tar.gz，
+      # 方便没有 GHCR 访问条件时直接 docker load 做本地测试
+      - name: 导出 amd64 镜像
+        shell: bash
+        env:
+          IMAGE: ghcr.io/lyy1119/mymusicwebsite
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull --platform linux/amd64 "${IMAGE}:${{ github.ref_name }}"
+          OUT="mymusicwebsite-${{ github.ref_name }}-amd64.tar.gz"
+          docker save "${IMAGE}:${{ github.ref_name }}" | gzip -9 > "$OUT"
+          cp "$OUT" artifacts/
+          ls -lh artifacts/
 
       - name: 生成校验和
         working-directory: artifacts
@@ -244,6 +277,18 @@ jobs:
             然后运行 `./MyMusicWebsite-${{ github.ref_name }}-amd64`。
 
             校验和见 `SHA256SUMS.txt`。
+
+            ### 离线导入镜像
+
+            附件里的 `mymusicwebsite-${{ github.ref_name }}-amd64.tar.gz` 是 amd64 单架构镜像，
+            没有 GHCR 访问条件时可以直接：
+
+            ```bash
+            docker load -i mymusicwebsite-${{ github.ref_name }}-amd64.tar.gz
+            docker run -d -p 8080:8080 -v /srv/mmw:/data \
+              -e JWT_SECRET="$(openssl rand -hex 32)" \
+              ghcr.io/lyy1119/mymusicwebsite:${{ github.ref_name }}
+            ```
           files: |
             artifacts/*
           generate_release_notes: true

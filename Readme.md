@@ -109,6 +109,26 @@ make build            # 编译 Go 单文件
 docker compose up -d --build   # 或在本地构建镜像
 ```
 
+### 构建产物（每次 main 更新）
+
+推送到 `main` 时 CI 会产出两类可下载文件，在 **Actions → 对应运行记录 → Artifacts** 里：
+
+| 产物 | 内容 |
+| --- | --- |
+| `MyMusicWebsite-<version>-<arch>-<goos>` | 各平台二进制（linux/windows × amd64/arm64） |
+| `mymusicwebsite-<version>-amd64-image` | 镜像 tar.gz，下载后 `docker load -i` 即可本地测试 |
+
+<version> 形如 `main-1daaf1d`。镜像 tar 用法：
+
+```bash
+docker load -i mymusicwebsite-main-1daaf1d-amd64.tar.gz
+docker images | grep mymusicwebsite
+docker run -d -p 8080:8080 -v /srv/mmw:/data -e JWT_SECRET="$(openssl rand -hex 32)" \
+  mymusicwebsite:main-1daaf1d
+```
+
+打标签发布时，同样的二进制与镜像 tar 会作为 Release 附件提供，同时镜像推送到 GHCR。
+
 ### 发布新版本（维护者）
 
 `main` 每次更新会自动编译多平台二进制并构建镜像（不发版）；打标签才会发布：
