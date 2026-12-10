@@ -40,11 +40,12 @@ import {
   type PlayMode,
 } from '../player';
 import { findActiveLine, parseLrc, type LrcLine } from '../utils/lrc';
-import { hasVideoRelation } from '../utils/media';
+import { coverUrl, hasVideoRelation } from '../utils/media';
 import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 import { useGoBack } from '../utils/navigation';
+import { usePageMeta } from '../utils/meta';
 
 /** 歌曲播放页的三种布局 */
 const PLAY_LAYOUT_KEY = 'pmusic_play_layout';
@@ -232,7 +233,7 @@ export function PlayPage() {
         }
         autoAdvanceRef.current = false;
 
-        document.title = `${data.title} · 个人音乐站`;
+
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -470,6 +471,19 @@ export function PlayPage() {
       </div>
     );
   }
+
+  // 页面元数据：服务端首屏已注入，站内跳转时由这里更新
+  usePageMeta({
+    title: entry.artist
+      ? `${entry.title} · ${entry.artist} - 个人音乐站`
+      : `${entry.title} - 个人音乐站`,
+    description:
+      [entry.title, entry.artist, entry.album ? `专辑《${entry.album}》` : '']
+        .filter(Boolean)
+        .join(' · ') + '｜个人音乐站',
+    image: coverUrl(entry.id, 'large'),
+    type: entry.kind === 'mv' ? 'video.other' : 'music.song',
+  });
 
   const rangeStyle = { '--progress': `${progressPercent}%` } as CSSProperties;
 

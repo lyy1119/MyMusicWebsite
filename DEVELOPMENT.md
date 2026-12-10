@@ -374,7 +374,7 @@ optionalAuth：只读媒体接口（详情/封面/歌词/流）有令牌则解�
 | DELETE | `/api/media/entries/{id}` | owner/admin | 软删除，文件进回收站 |
 | POST | `/api/media/entries/batch-delete` | 登录（逐条校验） | 批量删除：`{ids:[...]}`，最多 200 条，返回 deleted / skipped |
 | GET | `/api/media/entries/{id}/stream` | 可选登录 | 流式播放：`kind=audio\|video`、`quality=...` |
-| GET | `/api/media/entries/{id}/cover` | 可选登录 | 封面：`size=large\|small` |
+| GET | `/api/media/entries/{id}/cover` | 可选登录 | 封面：`size=large`（512）\|`small`（64） |
 | GET | `/api/media/entries/{id}/lyrics` | 可选登录 | 歌词文本（已转 UTF-8，返回 `X-Lyrics-Encoding`） |
 | POST | `/api/media/entries/{id}/cover/regenerate` | owner/admin | 用视频首帧重生成封面 |
 | POST | `/api/media/entries/{id}/transcode` | owner/admin | 单条目强制重转 |
@@ -584,6 +584,23 @@ docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/da
 - 没有集成测试（当前为 Go 单元测试 + 手工 API 验证）
 
 ---
+
+### 7.3 页面元数据（SEO / 社交卡片）
+
+SPA 的所有路由都回落同一个 `index.html`，爬虫不执行 JS 时只能看到默认标题。
+因此前端路由的回落改由 `internal/api/seo.go` 的 `serveIndex` 处理：
+
+- 命中 `/entry/{id}` 或 `/play/{id}` 且条目 **对游客可见**（`visibility=global` + 站点开启游客访问）时，
+  在 `<!--seo-->` 占位处注入：`<title>`、`description`、`canonical`、
+  `og:*`（type/title/description/url/image 512×512）、`image_src` 与 `itemprop=image`（64×64）、
+  `twitter:*`、`music:musician` / `music:album` / `music:duration`，以及 JSON-LD
+  （歌曲 `MusicRecording`、MV `VideoObject`，含 byArtist / inAlbum / duration / image）
+- 私有与共享条目**不注入**任何真实标题，避免泄露；不存在或已删除同样回退默认
+- 站点根地址由 `X-Forwarded-Proto` / `X-Forwarded-Host` 推导，适配反向代理
+- 注入过的页面返回 `Cache-Control: public, max-age=60`，其余为 `no-cache`
+
+客户端侧（`Web/src/utils/meta.ts` 的 `usePageMeta`）在站内跳转时同步更新
+标题、描述与 OG 标签，保证标签页标题与分享预览随页面变化。
 
 ## 8. 测试
 

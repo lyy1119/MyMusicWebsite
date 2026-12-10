@@ -9,9 +9,11 @@ import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { ShareButton } from '../components/ShareButton';
 import { formatDuration, kindLabel, qualityLabel } from '../utils/format';
+import { coverUrl } from '../utils/media';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 import { useGoBack } from '../utils/navigation';
+import { usePageMeta } from '../utils/meta';
 
 /**
  * 条目详情页：点卡片先到这里，再决定播放 / 看 MV / 编辑。
@@ -39,7 +41,7 @@ export function EntryDetailPage() {
       .then((data) => {
         if (cancelled) return;
         setEntry(data);
-        document.title = `${data.title} · 个人音乐站`;
+
         const linkedId = (data.kind === 'song' ? data.linked_mv_id : data.linked_audio_id) ?? '';
         if (!linkedId) return;
         getEntry(linkedId)
@@ -62,6 +64,23 @@ export function EntryDetailPage() {
   }, [id, reloadToken]);
 
   const queue = useMemo(() => (entry ? toPlayQueue([entry]) : []), [entry]);
+
+  // 页面元数据：标题/描述/封面（服务端首屏已注入，这里负责站内跳转后的更新）
+  usePageMeta(
+    entry
+      ? {
+          title: entry.artist
+            ? `${entry.title} · ${entry.artist} - 个人音乐站`
+            : `${entry.title} - 个人音乐站`,
+          description:
+            [entry.title, entry.artist, entry.album ? `专辑《${entry.album}》` : '']
+              .filter(Boolean)
+              .join(' · ') + '｜个人音乐站',
+          image: coverUrl(entry.id, 'large'),
+          type: entry.kind === 'mv' ? 'video.other' : 'music.song',
+        }
+      : { title: '作品详情 - 个人音乐站' },
+  );
   // 返回：优先浏览器历史，没有历史时按条目类型回到对应媒体库
   const goBack = useGoBack(entry?.kind === 'mv' ? '/mv' : '/songs');
 

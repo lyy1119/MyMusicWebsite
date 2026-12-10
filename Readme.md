@@ -1,6 +1,8 @@
 # MyMusicWebsite · 个人音乐站
 
 自建的音乐 / MV 站点：上传、自动转码、歌单、歌词、封面管理、分享与访客访问。
+条目详情页与播放页会输出完整的页面元数据（标题、作者、专辑、封面、时长、
+Open Graph / Twitter Card / JSON-LD），分享链接在社交平台有正确的预览卡片。
 后端 Go 单文件可执行程序，前端 React PWA + Ant Design 管理台，数据用 SQLite，媒体处理用 FFmpeg。
 
 ---

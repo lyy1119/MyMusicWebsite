@@ -458,7 +458,8 @@ func (s *Server) mountSPA(mux *http.ServeMux, prefix, dist string) {
 			if serveFile(w, r, r.URL.Path) {
 				return
 			}
-			http.ServeFile(w, r, index)
+			// 前端路由回落：会按路由注入标题/封面等元数据供爬虫读取
+			s.serveIndex(w, r, index)
 		}
 		mux.HandleFunc("GET /{$}", root)
 		mux.HandleFunc("GET /{path...}", root)
