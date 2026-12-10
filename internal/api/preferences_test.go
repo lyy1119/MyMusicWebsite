@@ -1,0 +1,72 @@
+package api
+
+import (
+	"net/http"
+	"testing"
+)
+
+// TestPreferencesHTTP 验证界面样式偏好的读写与校验。
+func TestPreferencesHTTP(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-pf", "prefuser", "pf@example.com", "user", "pass12345")
+	tok := env.login("prefuser", "pass12345")
+
+	// 默认值：导航与播放组件都是 classic
+	body := decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())
+	prefs, ok := body["preferences"].(map[string]any)
+	if !ok {
+		t.Fatalf("响应缺少 preferences: %v", body)
+	}
+	if prefs["nav_style"] != "classic" || prefs["player_style"] != "classic" {
+		t.Fatalf("默认样式应为 classic: %v", prefs)
+	}
+
+	// 切到 dock
+	rec := env.do(http.MethodPatch, "/api/me", map[string]any{
+		"nav_style": "dock", "player_style": "dock",
+	}, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("更新样式应 200，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	body = decodeJSONBody(t, rec.Body.Bytes())
+	prefs = body["preferences"].(map[string]any)
+	if prefs["nav_style"] != "dock" || prefs["player_style"] != "dock" {
+		t.Fatalf("样式未更新: %v", prefs)
+	}
+
+	// 重新拉取应保持
+	body = decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())
+	prefs = body["preferences"].(map[string]any)
+	if prefs["nav_style"] != "dock" {
+		t.Fatalf("偏好未持久化: %v", prefs)
+	}
+
+	// 只改一个字段，另一个保持
+	rec = env.do(http.MethodPatch, "/api/me", map[string]any{"player_style": "classic"}, tok)
+	prefs = decodeJSONBody(t, rec.Body.Bytes())["preferences"].(map[string]any)
+	if prefs["player_style"] != "classic" || prefs["nav_style"] != "dock" {
+		t.Fatalf("字段应独立更新: %v", prefs)
+	}
+
+	// 非法取值应 422
+	for _, payload := range []map[string]any{
+		{"nav_style": "sidebar"},
+		{"player_style": "floating"},
+		{"color_scheme": "rainbow"},
+	} {
+		rec := env.do(http.MethodPatch, "/api/me", payload, tok)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("非法取值 %v 应 422，实际 %d %s", payload, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 主题偏好也应真正保存
+	rec = env.do(http.MethodPatch, "/api/me", map[string]any{"color_scheme": "light"}, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("改主题应 200，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	prefs = decodeJSONBody(t, rec.Body.Bytes())["preferences"].(map[string]any)
+	if prefs["color_scheme"] != "light" {
+		t.Fatalf("主题未保存: %v", prefs)
+	}
+}

@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { ColorScheme, LoginResponse, Me, UpdateMePayload } from '../api/types';
+import type { ColorScheme, LoginResponse, Me, UIStyle, UpdateMePayload } from '../api/types';
 
 export type AuthStatus = 'loading' | 'anonymous' | 'authenticated';
 
@@ -17,6 +17,20 @@ export interface AuthContextValue {
   /** 主题模式（来自 user_preferences，回退 localStorage） */
   colorScheme: ColorScheme;
   setColorScheme: (mode: ColorScheme) => Promise<void>;
+  /** 界面样式偏好（导航 / 播放组件），未登录时为默认值 */
+  uiPrefs: UIPrefs;
+  setUIPrefs: (patch: Partial<UIPrefs>) => Promise<void>;
 }
+
+export interface UIPrefs {
+  navStyle: UIStyle;
+  playerStyle: UIStyle;
+}
+
+/** 三种取值的默认值：都走「经典」（顶栏导航 + 贴底播放条） */
+export const DEFAULT_UI_PREFS: UIPrefs = {
+  navStyle: 'classic',
+  playerStyle: 'classic',
+};
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

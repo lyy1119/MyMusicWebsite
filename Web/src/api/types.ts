@@ -63,9 +63,16 @@ export interface User {
   updated_at: string | number;
 }
 
+/** 导航与播放器两种界面样式 */
+export type UIStyle = 'dock' | 'classic';
+
 export interface Preferences {
   color_scheme: ColorScheme;
   locale: string;
+  /** 页面导航：dock=底部泊靠，classic=顶栏右侧 */
+  nav_style: UIStyle;
+  /** 播放小组件：dock=悬浮胶囊，classic=贴底整条 */
+  player_style: UIStyle;
 }
 
 export interface Quota {
@@ -84,6 +91,8 @@ export interface UpdateMePayload {
   handle?: string;
   color_scheme?: ColorScheme;
   locale?: string;
+  nav_style?: UIStyle;
+  player_style?: UIStyle;
 }
 
 /* ------------------------------- 媒体 ------------------------------- */

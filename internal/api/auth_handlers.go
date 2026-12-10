@@ -223,6 +223,10 @@ type meResponse struct {
 type mePreferences struct {
 	ColorScheme string `json:"color_scheme"`
 	Locale      string `json:"locale"`
+	// NavStyle 页面导航样式：dock（底部泊靠）｜classic（顶栏）
+	NavStyle string `json:"nav_style"`
+	// PlayerStyle 播放小组件样式：dock（悬浮胶囊）｜classic（贴底整条）
+	PlayerStyle string `json:"player_style"`
 }
 
 type meQuota struct {
@@ -230,16 +234,27 @@ type meQuota struct {
 	UsedBytes  int64 `json:"used_bytes"`
 }
 
-func newMeResponse(u store.User) meResponse {
+func newMeResponse(u store.User, prefs store.Preferences) meResponse {
 	return meResponse{
-		User:        u,
-		Preferences: mePreferences{ColorScheme: "dark", Locale: "zh-CN"},
-		Quota:       meQuota{LimitBytes: u.UploadLimitBytes, UsedBytes: u.UploadUsedBytes},
+		User: u,
+		Preferences: mePreferences{
+			ColorScheme: prefs.ColorScheme,
+			Locale:      prefs.Locale,
+			NavStyle:    prefs.NavStyle,
+			PlayerStyle: prefs.PlayerStyle,
+		},
+		Quota: meQuota{LimitBytes: u.UploadLimitBytes, UsedBytes: u.UploadUsedBytes},
 	}
 }
 
 func (s *Server) handleGetMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, newMeResponse(*userFrom(r)))
+	me := userFrom(r)
+	prefs, err := s.store.GetPreferences(r.Context(), me.ID)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, newMeResponse(*me, prefs))
 }
 
 func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
@@ -249,6 +264,8 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		DisplayName *string `json:"display_name"`
 		ColorScheme *string `json:"color_scheme"`
 		Locale      *string `json:"locale"`
+		NavStyle    *string `json:"nav_style"`
+		PlayerStyle *string `json:"player_style"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -271,6 +288,44 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 	if body.DisplayName != nil {
 		patch.DisplayName = body.DisplayName
 	}
+	// 偏好先校验，避免用户名改成功、样式却非法
+	prefsPatch := store.PreferencesPatch{}
+	if body.ColorScheme != nil {
+		if !validColorScheme(*body.ColorScheme) {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "color_scheme 只能是 light、dark 或 auto",
+				[]fieldErr{{Field: "color_scheme", Code: "invalid", Message: "取值不合法"}})
+			return
+		}
+		prefsPatch.ColorScheme = body.ColorScheme
+	}
+	if body.Locale != nil {
+		locale := strings.TrimSpace(*body.Locale)
+		if locale == "" || len(locale) > 20 {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "locale 需为 1-20 个字符",
+				[]fieldErr{{Field: "locale", Code: "invalid", Message: "长度不合法"}})
+			return
+		}
+		prefsPatch.Locale = &locale
+	}
+	if body.NavStyle != nil {
+		style := strings.TrimSpace(*body.NavStyle)
+		if !validUIStyle(style) {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "nav_style 只能是 dock 或 classic",
+				[]fieldErr{{Field: "nav_style", Code: "invalid", Message: "取值不合法"}})
+			return
+		}
+		prefsPatch.NavStyle = &style
+	}
+	if body.PlayerStyle != nil {
+		style := strings.TrimSpace(*body.PlayerStyle)
+		if !validUIStyle(style) {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "player_style 只能是 dock 或 classic",
+				[]fieldErr{{Field: "player_style", Code: "invalid", Message: "取值不合法"}})
+			return
+		}
+		prefsPatch.PlayerStyle = &style
+	}
+
 	updated, err := s.store.UpdateUser(r.Context(), me.ID, patch)
 	if errors.Is(err, store.ErrConflict) {
 		writeProblem(w, http.StatusConflict, "用户 ID 已被占用", "换一个试试")
@@ -280,11 +335,24 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "更新失败", err.Error())
 		return
 	}
+	prefs, err := s.store.UpdatePreferences(r.Context(), me.ID, prefsPatch)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "保存偏好失败", err.Error())
+		return
+	}
 	s.store.InsertAudit(r.Context(), me.ID, "profile.update", "user", me.ID, nil, clientIP(r), r.UserAgent())
-	writeJSON(w, http.StatusOK, newMeResponse(updated))
+	writeJSON(w, http.StatusOK, newMeResponse(updated, prefs))
 }
 
 // ---------------------------------------------------------------- 工具
+
+func validColorScheme(v string) bool {
+	return v == "light" || v == "dark" || v == "auto"
+}
+
+func validUIStyle(v string) bool {
+	return v == store.StyleDock || v == store.StyleClassic
+}
 
 func validEmail(s string) bool {
 	addr, err := mail.ParseAddress(s)

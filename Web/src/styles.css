@@ -150,12 +150,19 @@ img {
 }
 
 /* 全局迷你播放器：贴在底部 Tab 之上（层级更低，不遮挡导航） */
-.mini-player {
+/* 底部区域容器：导航 dock 与迷你播放器都在这里，顺序由样式组合决定 */
+.bottom-stack {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 29;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.mini-player {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4245,4 +4252,223 @@ body.player-fullscreen .mini-player {
   min-height: 28px;
   padding: 2px 8px;
   font-size: 12px;
+}
+
+/* ------------------------------ 底部导航（dock 样式） ------------------------------ */
+
+.docknav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.docknav__link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex: 1;
+  max-width: 120px;
+  min-height: 50px;
+  border-radius: 12px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 11px;
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.docknav__link.is-active {
+  color: var(--accent);
+}
+
+.docknav__link.is-active svg {
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 45%, transparent));
+}
+
+.docknav__label {
+  max-width: 7ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 桌面端：底部导航收成居中悬浮胶囊（旧版观感） */
+@media (min-width: 720px) {
+  .docknav {
+    width: fit-content;
+    margin: 0 auto 10px;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    gap: 2px;
+  }
+
+  .docknav__link {
+    flex: none;
+    flex-direction: row;
+    gap: 8px;
+    min-width: 84px;
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+
+  .docknav__link.is-active {
+    background: var(--accent-soft);
+  }
+
+  .docknav__label {
+    max-width: 10ch;
+  }
+}
+
+/* ------------------------------ 播放小组件：两种样式 ------------------------------ */
+
+/* 经典：贴底整条（默认） */
+.player--classic .mini-player {
+  width: 100%;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  padding: 8px 12px calc(8px + var(--safe-b));
+}
+
+/* dock：悬浮胶囊 */
+.player--dock .mini-player {
+  width: min(560px, calc(100% - 32px));
+  margin: 0 auto 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  padding: 8px 12px;
+}
+
+/* 组合：导航 dock + 播放 dock —— 旧的上下关系（播放胶囊在上、导航在最底） */
+.nav--dock.player--dock .bottom-stack {
+  flex-direction: column-reverse;
+}
+
+.nav--dock.player--dock .mini-player {
+  margin: 10px auto 0;
+}
+
+/* 组合：导航 dock + 播放经典 —— 导航在上、播放条贴最底 */
+.nav--dock.player--classic .docknav {
+  margin-bottom: 0;
+}
+
+/* ------------------------------ 内容区底部留白 ------------------------------ */
+
+.nav--dock .app-main {
+  padding-bottom: calc(var(--safe-b) + 78px);
+}
+
+.app--mini .app-main {
+  padding-bottom: calc(var(--mini-h) + var(--safe-b) + 26px);
+}
+
+.player--dock.app--mini .app-main {
+  padding-bottom: calc(var(--mini-h) + var(--safe-b) + 40px);
+}
+
+.app--mini.nav--dock .app-main {
+  padding-bottom: calc(var(--mini-h) + var(--safe-b) + 90px);
+}
+
+.app--mini-video .app-main {
+  padding-bottom: calc(var(--safe-b) + 118px + 22px);
+}
+
+.app--mini-video.nav--dock .app-main {
+  padding-bottom: calc(var(--safe-b) + 118px + 22px + 70px);
+}
+
+/* ------------------------------ 设置页 ------------------------------ */
+
+.settings {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+
+.settings__side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 auto;
+  min-width: 132px;
+  padding: 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: var(--surface);
+  position: sticky;
+  top: 84px;
+}
+
+.settings__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings__tab:hover {
+  color: var(--text);
+}
+
+.settings__tab.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.settings__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings__combo {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.settings__combo strong {
+  color: var(--text);
+}
+
+@media (max-width: 720px) {
+  .settings {
+    flex-direction: column;
+  }
+
+  .settings__side {
+    position: static;
+    flex-direction: row;
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .settings__tab {
+    white-space: nowrap;
+  }
 }

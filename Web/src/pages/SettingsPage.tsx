@@ -1,0 +1,256 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import type { ColorScheme, UIStyle } from '../api/types';
+import { useAuth } from '../auth/useAuth';
+import { Icon, type IconName } from '../components/Icon';
+import { PasswordDialog } from '../components/PasswordDialog';
+import { getErrorMessage } from '../utils/problem';
+
+type TabID = 'account' | 'appearance' | 'layout';
+
+const TABS: { id: TabID; label: string; icon: IconName }[] = [
+  { id: 'account', label: '账号', icon: 'user' },
+  { id: 'appearance', label: '外观', icon: 'image' },
+  { id: 'layout', label: '个性化', icon: 'grid' },
+];
+
+const THEME_OPTIONS: { value: ColorScheme; label: string }[] = [
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+  { value: 'auto', label: '跟随系统' },
+];
+
+const NAV_STYLES: { value: UIStyle; label: string; hint: string }[] = [
+  { value: 'classic', label: '经典', hint: '导航在顶栏右侧' },
+  { value: 'dock', label: 'dock', hint: '导航泊靠在页面底部' },
+];
+
+const PLAYER_STYLES: { value: UIStyle; label: string; hint: string }[] = [
+  { value: 'classic', label: '经典', hint: '播放条贴底整条' },
+  { value: 'dock', label: 'dock', hint: '悬浮胶囊，浮在底部之上' },
+];
+
+/** 设置：账号 / 外观 / 个性化（导航与播放组件样式）。 */
+export function SettingsPage() {
+  const { me, saveMe, colorScheme, setColorScheme, uiPrefs, setUIPrefs } = useAuth();
+  const [tab, setTab] = useState<TabID>('layout');
+
+  const [displayName, setDisplayName] = useState(me?.display_name ?? '');
+  const [savingName, setSavingName] = useState(false);
+  const [nameSaved, setNameSaved] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [styleBusy, setStyleBusy] = useState(false);
+
+  useEffect(() => {
+    document.title = '设置 · 个人音乐站';
+  }, []);
+
+  useEffect(() => {
+    setDisplayName(me?.display_name ?? '');
+  }, [me?.display_name]);
+
+  async function handleSaveName(event: FormEvent) {
+    event.preventDefault();
+    if (savingName) return;
+    setSavingName(true);
+    setError(null);
+    try {
+      await saveMe({ display_name: displayName.trim() });
+      setNameSaved(true);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '保存失败'));
+    } finally {
+      setSavingName(false);
+    }
+  }
+
+  async function handleStyle(patch: { navStyle?: UIStyle; playerStyle?: UIStyle }) {
+    setStyleBusy(true);
+    setError(null);
+    try {
+      await setUIPrefs(patch);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '样式保存失败'));
+    } finally {
+      setStyleBusy(false);
+    }
+  }
+
+  if (!me) return null;
+
+  return (
+    <section className="page">
+      <header className="page__head">
+        <div>
+          <h1 className="page__title">设置</h1>
+          <p className="page__sub">账号资料、外观与个性化布局</p>
+        </div>
+      </header>
+
+      {error && <p className="form__error">{error}</p>}
+
+      <div className="settings">
+        <nav className="settings__side" aria-label="设置分类">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`settings__tab${tab === item.id ? ' is-active' : ''}`}
+              aria-pressed={tab === item.id}
+              onClick={() => setTab(item.id)}
+            >
+              <Icon name={item.icon} size={16} />
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="settings__body">
+          {tab === 'account' && (
+            <>
+              <article className="panel">
+                <h2 className="panel__title">账号</h2>
+                <dl className="kv">
+                  <div className="kv__row">
+                    <dt>用户 ID</dt>
+                    <dd>@{me.handle}</dd>
+                  </div>
+                  <div className="kv__row">
+                    <dt>邮箱</dt>
+                    <dd>{me.email}</dd>
+                  </div>
+                  <div className="kv__row">
+                    <dt>登录密码</dt>
+                    <dd className="kv__row-action">
+                      <span>{me.has_password ? '已设置' : '未设置'}</span>
+                      <button type="button" className="link-btn" onClick={() => setPasswordOpen(true)}>
+                        {me.has_password ? '修改密码' : '设置密码'}
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
+              </article>
+
+              <article className="panel">
+                <h2 className="panel__title">显示名称</h2>
+                <form className="form" onSubmit={handleSaveName}>
+                  <label className="field">
+                    <span className="field__label">显示名称</span>
+                    <input
+                      className="input"
+                      value={displayName}
+                      maxLength={64}
+                      placeholder="显示名称"
+                      onChange={(event) => {
+                        setDisplayName(event.target.value);
+                        setNameSaved(false);
+                      }}
+                      disabled={savingName}
+                    />
+                  </label>
+                  <div className="panel__actions">
+                    <button type="submit" className="btn btn--primary btn--sm" disabled={savingName}>
+                      {savingName ? '保存中…' : '保存'}
+                    </button>
+                    {nameSaved && <span className="form__notice">已保存</span>}
+                  </div>
+                </form>
+              </article>
+            </>
+          )}
+
+          {tab === 'appearance' && (
+            <article className="panel">
+              <h2 className="panel__title">主题</h2>
+              <div className="segmented" role="group" aria-label="主题模式">
+                {THEME_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`segmented__item${colorScheme === option.value ? ' is-active' : ''}`}
+                    aria-pressed={colorScheme === option.value}
+                    onClick={() => void setColorScheme(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <p className="page__sub">主题会同时保存在账号偏好与本地，换设备登录后保持一致。</p>
+            </article>
+          )}
+
+          {tab === 'layout' && (
+            <>
+              <article className="panel">
+                <h2 className="panel__title">页面导航</h2>
+                <div className="segmented" role="group" aria-label="页面导航样式">
+                  {NAV_STYLES.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`segmented__item${uiPrefs.navStyle === option.value ? ' is-active' : ''}`}
+                      aria-pressed={uiPrefs.navStyle === option.value}
+                      disabled={styleBusy}
+                      onClick={() => void handleStyle({ navStyle: option.value })}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="page__sub">{NAV_STYLES.find((o) => o.value === uiPrefs.navStyle)?.hint}</p>
+              </article>
+
+              <article className="panel">
+                <h2 className="panel__title">播放小组件</h2>
+                <div className="segmented" role="group" aria-label="播放小组件样式">
+                  {PLAYER_STYLES.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`segmented__item${uiPrefs.playerStyle === option.value ? ' is-active' : ''}`}
+                      aria-pressed={uiPrefs.playerStyle === option.value}
+                      disabled={styleBusy}
+                      onClick={() => void handleStyle({ playerStyle: option.value })}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="page__sub">
+                  {PLAYER_STYLES.find((o) => o.value === uiPrefs.playerStyle)?.hint}
+                </p>
+              </article>
+
+              <article className="panel">
+                <h2 className="panel__title">组合效果</h2>
+                <ul className="settings__combo">
+                  <li>
+                    <strong>都选 dock</strong>：导航在页面最底部，播放胶囊浮在它上方（旧版样式）
+                  </li>
+                  <li>
+                    <strong>都选经典</strong>：导航在顶栏右侧，播放条贴在页面最底部（当前默认）
+                  </li>
+                  <li>
+                    <strong>导航 dock + 播放经典</strong>：导航在上、播放条贴最底
+                  </li>
+                  <li>
+                    <strong>导航经典 + 播放 dock</strong>：导航在顶栏，播放胶囊浮在底部
+                  </li>
+                </ul>
+              </article>
+            </>
+          )}
+        </div>
+      </div>
+
+      {passwordOpen && (
+        <PasswordDialog
+          email={me.email}
+          hasPassword={me.has_password}
+          onClose={() => setPasswordOpen(false)}
+          onSaved={() => setPasswordOpen(false)}
+        />
+      )}
+    </section>
+  );
+}

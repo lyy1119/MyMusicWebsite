@@ -115,13 +115,9 @@ export function MePage() {
             <dt>登录密码</dt>
             <dd className="kv__row-action">
               <span>{me.has_password ? '已设置' : '未设置'}</span>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => setPasswordOpen(true)}
-              >
-                {me.has_password ? '修改密码' : '设置密码'}
-              </button>
+              <Link to="/settings" className="link-btn">
+                前往设置
+              </Link>
             </dd>
           </div>
           <div className="kv__row">

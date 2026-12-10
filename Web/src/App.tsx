@@ -12,6 +12,9 @@ const PlayPage = lazy(() => import('./pages/PlayPage').then((m) => ({ default: m
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
 const UploadPage = lazy(() => import('./pages/UploadPage').then((m) => ({ default: m.UploadPage })));
 const MePage = lazy(() => import('./pages/MePage').then((m) => ({ default: m.MePage })));
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
 const MinePage = lazy(() => import('./pages/MinePage').then((m) => ({ default: m.MinePage })));
 const PlaylistsPage = lazy(() =>
   import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })),
@@ -73,6 +76,7 @@ export function App() {
               <Route path="mine" element={<MinePage />} />
               <Route path="upload" element={<UploadPage />} />
               <Route path="me" element={<MePage />} />
+              <Route path="settings" element={<SettingsPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>

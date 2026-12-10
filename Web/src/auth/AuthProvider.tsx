@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { logout as logoutRequest } from '../api/auth';
 import { fetchMe, updateMe } from '../api/me';
-import type { ColorScheme, LoginResponse, Me, UpdateMePayload } from '../api/types';
+import type { ColorScheme, LoginResponse, Me, UIStyle, UpdateMePayload } from '../api/types';
 import { tokenStore } from './token';
-import { AuthContext, type AuthStatus } from './context';
+import { AuthContext, DEFAULT_UI_PREFS, type AuthStatus, type UIPrefs } from './context';
 import { applyTheme, getStoredTheme, isColorScheme, setStoredTheme } from '../theme/theme';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -117,6 +117,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const uiPrefs: UIPrefs = useMemo(
+    () => ({
+      navStyle: (me?.preferences?.nav_style as UIStyle) ?? DEFAULT_UI_PREFS.navStyle,
+      playerStyle: (me?.preferences?.player_style as UIStyle) ?? DEFAULT_UI_PREFS.playerStyle,
+    }),
+    [me],
+  );
+
+  /** 只改界面样式：先本地生效（乐观），失败回滚 */
+  const setUIPrefs = useCallback(async (patch: Partial<UIPrefs>) => {
+    const payload: UpdateMePayload = {};
+    if (patch.navStyle) payload.nav_style = patch.navStyle;
+    if (patch.playerStyle) payload.player_style = patch.playerStyle;
+    if (Object.keys(payload).length === 0) return;
+    const next = await updateMe(payload);
+    setMe(next);
+  }, []);
+
   const value = useMemo(
     () => ({
       status,
@@ -128,6 +146,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       canUpload: me?.role === 'admin' || me?.role === 'user',
       colorScheme,
       setColorScheme,
+      uiPrefs,
+      setUIPrefs,
     }),
     [status, me, signIn, signOut, reloadMe, saveMe, colorScheme, setColorScheme],
   );
