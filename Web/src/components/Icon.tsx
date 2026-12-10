@@ -32,7 +32,9 @@ export type IconName =
   | 'rows'
   | 'volume'
   | 'volume-mute'
-  | 'share';
+  | 'share'
+  | 'layout-split'
+  | 'image';
 
 interface IconProps {
   name: IconName;
@@ -194,6 +196,21 @@ export function Icon({ name, size = 22, className, filled }: IconProps) {
         <svg {...common} {...stroke}>
           <path d="M12 5v14" />
           <path d="M6 13l6 6 6-6" />
+        </svg>
+      );
+    case 'layout-split':
+      return (
+        <svg {...common} {...stroke}>
+          <rect x="3" y="4" width="18" height="16" rx="2.5" />
+          <path d="M12 4v16" />
+        </svg>
+      );
+    case 'image':
+      return (
+        <svg {...common} {...stroke}>
+          <rect x="3" y="4" width="18" height="16" rx="2.5" />
+          <circle cx="9" cy="10" r="1.6" />
+          <path d="M4.5 18l4.8-5 3.2 3.2 2.5-2.4L19.5 18" />
         </svg>
       );
     case 'share':

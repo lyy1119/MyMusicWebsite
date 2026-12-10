@@ -3926,3 +3926,117 @@ body.player-fullscreen .mini-player {
     width: 100%;
   }
 }
+
+/* ------------------------------ 歌曲页三种布局 ------------------------------ */
+
+/* 胶囊式切换：分栏 / 仅歌词 / 仅封面 */
+.layout-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--surface-strong, var(--surface)) 55%, transparent);
+}
+
+.layout-switch__item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.layout-switch__item:hover {
+  color: var(--text);
+}
+
+.layout-switch__item.is-active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text);
+}
+
+/*
+ * 单列布局：让 .player 用 display:contents 把内部各块提升为页面直接子项，
+ * 再用 order 重排成「顶栏 → 歌词/封面 → 信息 → 进度 → 控件 → 工具行 → 操作」。
+ */
+.play--layout-lyrics,
+.play--layout-cover {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.play--layout-lyrics > .player,
+.play--layout-cover > .player {
+  display: contents;
+}
+
+.play--layout-lyrics .player__topbar,
+.play--layout-cover .player__topbar {
+  order: 0;
+}
+
+.play--layout-lyrics .lyrics {
+  order: 1;
+  margin-top: 0;
+}
+
+.play--layout-cover .player__cover {
+  order: 1;
+  align-self: center;
+}
+
+.play--layout-lyrics .player__info,
+.play--layout-cover .player__info {
+  order: 2;
+}
+
+.play--layout-lyrics .player__timeline,
+.play--layout-cover .player__timeline {
+  order: 3;
+}
+
+.play--layout-lyrics .player__controls,
+.play--layout-cover .player__controls {
+  order: 4;
+}
+
+.play--layout-lyrics .player__toolrow,
+.play--layout-cover .player__toolrow {
+  order: 5;
+}
+
+.play--layout-lyrics .player__actions,
+.play--layout-cover .player__actions {
+  order: 6;
+}
+
+/* 仅歌词：隐藏封面；歌词区域给足高度 */
+.play--layout-lyrics .player__cover {
+  display: none;
+}
+
+.play--layout-lyrics .lyrics__box {
+  height: 42dvh;
+}
+
+/* 仅封面：隐藏歌词 */
+.play--layout-cover .lyrics {
+  display: none;
+}
+
+.play--layout-cover .player__cover {
+  width: min(320px, 60vw);
+  height: auto;
+  aspect-ratio: 1 / 1;
+}

@@ -45,6 +45,10 @@ import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 import { useGoBack } from '../utils/navigation';
 
+/** 歌曲播放页的三种布局 */
+const PLAY_LAYOUT_KEY = 'pmusic_play_layout';
+type PlayLayout = 'split' | 'lyrics' | 'cover';
+
 const BLANK_DURATION = 0.1;
 
 /** 播放页：曲目信息、歌词、进度拖动、上下首、加入歌单。 */
@@ -101,6 +105,15 @@ export function PlayPage() {
 
   // 全屏（视频自身）/ 网页全屏（页面内铺满）
   const [webFullscreen, setWebFullscreen] = useState(false);
+  // 歌曲页布局：分栏（默认）/ 仅歌词 / 仅封面
+  const [layout, setLayout] = useState<PlayLayout>(() => {
+    try {
+      const saved = localStorage.getItem(PLAY_LAYOUT_KEY);
+      return saved === 'lyrics' || saved === 'cover' ? saved : 'split';
+    } catch {
+      return 'split';
+    }
+  });
   const [videoFullscreen, setVideoFullscreen] = useState(false);
 
   // 网页全屏：给 body 加类，锁滚动并提升视频覆盖层层级
@@ -126,6 +139,14 @@ export function PlayPage() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [webFullscreen]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PLAY_LAYOUT_KEY, layout);
+    } catch {
+      // 隐私模式忽略
+    }
+  }, [layout]);
 
   const toggleVideoFullscreen = useCallback(async () => {
     try {
@@ -454,7 +475,7 @@ export function PlayPage() {
     <div
       className={`page page--immersive play${videoMode ? ' play--video' : ''}${
         webFullscreen ? ' is-web-fullscreen' : ''
-      }`}
+      }${!videoMode && layout !== 'split' ? ` play--layout-${layout}` : ''}`}
     >
       <div className="player">
         <div className="player__topbar">
@@ -465,6 +486,40 @@ export function PlayPage() {
             {canSkip && queueIndex >= 0 ? `${queueIndex + 1} / ${queueLength}` : '正在播放'}
           </span>
           <span className="player__topbar-right">
+            {!videoMode && (
+              <span className="layout-switch" role="group" aria-label="页面布局">
+                <button
+                  type="button"
+                  className={`layout-switch__item${layout === 'split' ? ' is-active' : ''}`}
+                  aria-pressed={layout === 'split'}
+                  aria-label="左侧封面，右侧歌词"
+                  title="左侧封面 / 右侧歌词"
+                  onClick={() => setLayout('split')}
+                >
+                  <Icon name="layout-split" size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={`layout-switch__item${layout === 'lyrics' ? ' is-active' : ''}`}
+                  aria-pressed={layout === 'lyrics'}
+                  aria-label="仅歌词"
+                  title="仅歌词（上下排列）"
+                  onClick={() => setLayout('lyrics')}
+                >
+                  <Icon name="lyrics" size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={`layout-switch__item${layout === 'cover' ? ' is-active' : ''}`}
+                  aria-pressed={layout === 'cover'}
+                  aria-label="仅封面"
+                  title="仅封面（上下排列）"
+                  onClick={() => setLayout('cover')}
+                >
+                  <Icon name="image" size={15} />
+                </button>
+              </span>
+            )}
             <ShareButton entryId={entry.id} visibility={entry.visibility} compact />
             <span className="icon-btn icon-btn--ghost" aria-hidden="true">
               {kindLabel(entry.kind)}
