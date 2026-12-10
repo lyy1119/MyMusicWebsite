@@ -31,7 +31,8 @@ export type IconName =
   | 'grid'
   | 'rows'
   | 'volume'
-  | 'volume-mute';
+  | 'volume-mute'
+  | 'share';
 
 interface IconProps {
   name: IconName;
@@ -193,6 +194,16 @@ export function Icon({ name, size = 22, className, filled }: IconProps) {
         <svg {...common} {...stroke}>
           <path d="M12 5v14" />
           <path d="M6 13l6 6 6-6" />
+        </svg>
+      );
+    case 'share':
+      return (
+        <svg {...common} {...stroke}>
+          <circle cx="18" cy="5" r="3" />
+          <circle cx="6" cy="12" r="3" />
+          <circle cx="18" cy="19" r="3" />
+          <path d="M8.6 13.5l6.8 3.9" />
+          <path d="M15.4 6.6L8.6 10.5" />
         </svg>
       );
     case 'volume':

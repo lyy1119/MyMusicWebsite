@@ -26,6 +26,7 @@ interface SettingsFormValues {
   default_upload_limit_bytes: number | null;
   gc_retention_hours: number | null;
   lyrics_encoding: string;
+  guest_access_enabled: boolean;
 }
 
 const KNOWN_KEYS = [
@@ -34,6 +35,7 @@ const KNOWN_KEYS = [
   'default_upload_limit_bytes',
   'gc_retention_hours',
   'lyrics_encoding',
+  'guest_access_enabled',
 ];
 
 function toFormValues(settings: SiteSettings): SettingsFormValues {
@@ -48,6 +50,8 @@ function toFormValues(settings: SiteSettings): SettingsFormValues {
       typeof settings.gc_retention_hours === 'number' ? settings.gc_retention_hours : 24,
     lyrics_encoding:
       typeof settings.lyrics_encoding === 'string' ? settings.lyrics_encoding : 'auto',
+    guest_access_enabled:
+      typeof settings.guest_access_enabled === 'boolean' ? settings.guest_access_enabled : true,
   };
 }
 
@@ -85,6 +89,7 @@ export function SettingsPage() {
       ...settings,
       site_name: values.site_name.trim(),
       lyrics_encoding: values.lyrics_encoding,
+      guest_access_enabled: values.guest_access_enabled,
       registration_open: values.registration_open,
       default_upload_limit_bytes: values.default_upload_limit_bytes ?? -1,
       gc_retention_hours: values.gc_retention_hours ?? 0,
@@ -182,6 +187,15 @@ export function SettingsPage() {
               style={{ width: 260 }}
               placeholder="默认 -1（无限制）"
             />
+          </Form.Item>
+
+          <Form.Item
+            name="guest_access_enabled"
+            label="允许游客访问"
+            valuePropName="checked"
+            extra="开启后，未登录的游客可以通过分享链接打开「公开」的作品；「共享」的作品仍需登录。关闭则所有作品都必须登录后访问。"
+          >
+            <Switch checkedChildren="允许" unCheckedChildren="禁止" />
           </Form.Item>
 
           <Form.Item

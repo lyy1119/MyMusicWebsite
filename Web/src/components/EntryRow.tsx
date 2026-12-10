@@ -4,6 +4,7 @@ import type { HistorySource, MediaEntrySummary, PlayQueueItem } from '../api/typ
 import { formatDuration, pickQuality, qualityLabel } from '../utils/format';
 import { AddToPlaylistDialog } from './AddToPlaylistDialog';
 import { Icon } from './Icon';
+import { ShareButton } from './ShareButton';
 import { usePlayEntry } from '../player/usePlayEntry';
 
 interface EntryRowProps {
@@ -50,6 +51,7 @@ export function EntryRow({ entry, queue, index, source = 'global' }: EntryRowPro
           <span className={`tag${entry.kind === 'mv' ? ' tag--accent' : ''}`}>
             {entry.kind === 'mv' ? 'MV' : '歌曲'}
           </span>
+          {entry.visibility === 'shared' && <span className="tag">共享</span>}
         </span>
 
         <span className="entry-row__cell">{badge ?? '—'}</span>
@@ -71,6 +73,7 @@ export function EntryRow({ entry, queue, index, source = 'global' }: EntryRowPro
         >
           <Icon name="play" size={16} filled />
         </button>
+        <ShareButton entryId={entry.id} visibility={entry.visibility} compact />
         <button
           type="button"
           className="icon-btn"

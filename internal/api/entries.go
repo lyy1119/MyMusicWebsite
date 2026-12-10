@@ -471,6 +471,14 @@ func (s *Server) handleGetEntry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
 		return
 	}
+	if err := s.checkEntryVisible(r.Context(), userFrom(r), e); err != nil {
+		status := http.StatusForbidden
+		if userFrom(r) == nil {
+			status = http.StatusUnauthorized
+		}
+		writeProblem(w, status, "无法查看", err.Error())
+		return
+	}
 	view := s.entryView(e)
 	if lyric, err := s.store.LyricOfEntry(r.Context(), e.ID); err == nil {
 		view["lyrics"] = lyric
@@ -672,6 +680,10 @@ func (s *Server) handleEntryCover(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "条目不存在", "")
 		return
 	}
+	if err := s.checkEntryVisible(r.Context(), userFrom(r), e); err != nil {
+		writeProblem(w, http.StatusForbidden, "无法查看", err.Error())
+		return
+	}
 	role := "cover_large"
 	if r.URL.Query().Get("size") == "small" {
 		role = "cover_small"
@@ -702,6 +714,10 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	e, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeProblem(w, http.StatusNotFound, "条目不存在", "")
+		return
+	}
+	if err := s.checkEntryVisible(r.Context(), userFrom(r), e); err != nil {
+		writeProblem(w, http.StatusForbidden, "无法播放", err.Error())
 		return
 	}
 	wantKind := firstNonEmpty(r.URL.Query().Get("kind"), "audio")
@@ -1487,4 +1503,43 @@ func (s *Server) handleRegenerateTranscode(w http.ResponseWriter, r *http.Reques
 	s.store.InsertAudit(r.Context(), user.ID, "media.retranscode", "media_entry", entry.ID,
 		map[string]any{"queued": queued}, clientIP(r), r.UserAgent())
 	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued})
+}
+
+// guestAccessEnabled 读取「是否允许游客访问」设置（默认允许）。
+func (s *Server) guestAccessEnabled(ctx context.Context) bool {
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		return true
+	}
+	if v, ok := settings["guest_access_enabled"].(bool); ok {
+		return v
+	}
+	// 兼容存成数字/字符串的情况
+	if v, ok := settings["guest_access_enabled"].(float64); ok {
+		return v != 0
+	}
+	return true
+}
+
+// checkEntryVisible 判断某次访问能否读到该条目：
+//   - 管理员 / 所有者：总是可以
+//   - 已登录：shared、global 可见
+//   - 游客：仅 global，且站点需开启游客访问
+func (s *Server) checkEntryVisible(ctx context.Context, user *store.User, entry store.Entry) error {
+	if user != nil {
+		if user.Role == "admin" || entry.OwnerID == user.ID {
+			return nil
+		}
+		if entry.Visibility == "shared" || entry.Visibility == "global" {
+			return nil
+		}
+		return errors.New("该条目不可见")
+	}
+	if !s.guestAccessEnabled(ctx) {
+		return errors.New("站点未开启游客访问")
+	}
+	if entry.Visibility == "global" {
+		return nil
+	}
+	return errors.New("该内容需要登录后查看")
 }

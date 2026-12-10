@@ -7,6 +7,7 @@ import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
+import { ShareButton } from '../components/ShareButton';
 import { formatDuration, kindLabel, qualityLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
@@ -134,6 +135,7 @@ export function EntryDetailPage() {
           </p>
           <div className="player__tags entry-detail__tags">
             {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
+            {entry.visibility === 'shared' && <span className="tag">共享</span>}
             {entry.qualities.map((item) => (
               <span key={item} className="tag">
                 {qualityLabel(item)}
@@ -156,6 +158,9 @@ export function EntryDetailPage() {
         <button type="button" className="btn btn--ghost" onClick={() => setAdding(true)}>
           <Icon name="plus" size={16} /> 加入歌单
         </button>
+        <span className="btn btn--ghost entry-detail__share">
+          <ShareButton entryId={entry.id} visibility={entry.visibility} />
+        </span>
         {canEdit && (
           <button type="button" className="btn btn--ghost" onClick={() => navigate(`/entry/${entry.id}/edit`)}>
             <Icon name="edit" size={16} /> 编辑

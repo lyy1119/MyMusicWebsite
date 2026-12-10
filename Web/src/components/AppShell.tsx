@@ -22,9 +22,13 @@ const NAV_ITEMS: NavItem[] = [
 
 /** 登录后的应用外壳：顶部品牌栏 + 导航（移动端固定底部 Tab）+ 全局迷你播放器。 */
 export function AppShell() {
-  const { me, canUpload } = useAuth();
+  const { me, canUpload, status } = useAuth();
+  const isGuest = status === 'anonymous';
   const location = useLocation();
-  const items = NAV_ITEMS.filter((item) => !item.uploadOnly || canUpload);
+  // 游客只保留「媒体库」，其余入口需要登录
+  const items = isGuest
+    ? NAV_ITEMS.filter((item) => item.to === '/songs')
+    : NAV_ITEMS.filter((item) => !item.uploadOnly || canUpload);
   // 播放页有自己的返回栏，隐藏全局品牌栏让内容更聚焦
   const immersive = location.pathname.startsWith('/play/');
   const miniPlayer = useMiniPlayerVisible();
@@ -51,7 +55,13 @@ export function AppShell() {
           </span>
           <span className="brand__name">个人音乐站</span>
         </Link>
-        <span className="topbar__user">{me?.display_name || me?.handle || ''}</span>
+        {isGuest ? (
+          <Link to="/login" className="btn btn--ghost btn--sm">
+            登录
+          </Link>
+        ) : (
+          <span className="topbar__user">{me?.display_name || me?.handle || ''}</span>
+        )}
       </header>
 
       <main className="app-main">

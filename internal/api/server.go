@@ -96,14 +96,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/media/entries/preview", s.canUpload(s.handlePreviewEntry))
 	mux.HandleFunc("POST /api/media/entries", s.canUpload(s.handleCreateEntry))
 	mux.HandleFunc("GET /api/media/entries", s.authed(s.handleListEntries))
-	mux.HandleFunc("GET /api/media/entries/{id}", s.authed(s.handleGetEntry))
+	mux.HandleFunc("GET /api/media/entries/{id}", s.optionalAuth(s.handleGetEntry))
 	mux.HandleFunc("PATCH /api/media/entries/{id}", s.canUpload(s.handleUpdateEntry))
 	mux.HandleFunc("DELETE /api/media/entries/{id}", s.canUpload(s.handleDeleteEntry))
-	mux.HandleFunc("GET /api/media/entries/{id}/cover", s.authed(s.handleEntryCover))
-	mux.HandleFunc("GET /api/media/entries/{id}/lyrics", s.authed(s.handleEntryLyrics))
+	mux.HandleFunc("GET /api/media/entries/{id}/cover", s.optionalAuth(s.handleEntryCover))
+	mux.HandleFunc("GET /api/media/entries/{id}/lyrics", s.optionalAuth(s.handleEntryLyrics))
 	mux.HandleFunc("POST /api/media/entries/{id}/cover/regenerate", s.authed(s.handleRegenerateCover))
 	mux.HandleFunc("POST /api/media/entries/{id}/transcode", s.authed(s.handleRegenerateTranscode))
-	mux.HandleFunc("GET /api/media/entries/{id}/stream", s.authed(s.handleEntryStream))
+	mux.HandleFunc("GET /api/media/entries/{id}/stream", s.optionalAuth(s.handleEntryStream))
 	mux.HandleFunc("POST /api/media/uploads", s.canUpload(s.handleTusPost))
 	mux.HandleFunc("HEAD /api/media/uploads/{id}", s.authed(s.handleTusHead))
 	mux.HandleFunc("PATCH /api/media/uploads/{id}", s.authed(s.handleTusPatch))
@@ -267,6 +267,27 @@ func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 		ctx := context.WithValue(r.Context(), ctxUser, &u)
 		ctx = context.WithValue(ctx, ctxClaims, claims)
 		next(w, r.WithContext(ctx))
+	}
+}
+
+// optionalAuth 允许游客访问：有令牌就解析出用户，没有/失效则按游客继续。
+// 只用于只读媒体接口，写操作仍然走 authed / canUpload。
+func (s *Server) optionalAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token, _ := bearerToken(r)
+		if token == "" && isMediaReadPath(r.URL.Path) {
+			token = strings.TrimSpace(r.URL.Query().Get("access_token"))
+		}
+		if token != "" {
+			if claims, err := s.auth.ParseAccess(r.Context(), token); err == nil {
+				if u, err := s.store.GetUser(r.Context(), claims.UserID); err == nil && u.Status != "suspended" {
+					ctx := context.WithValue(r.Context(), ctxUser, &u)
+					ctx = context.WithValue(ctx, ctxClaims, claims)
+					r = r.WithContext(ctx)
+				}
+			}
+		}
+		next(w, r)
 	}
 }
 

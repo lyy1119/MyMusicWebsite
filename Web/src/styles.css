@@ -3710,3 +3710,33 @@ body.player-fullscreen .mini-player {
   gap: 10px;
   margin-top: 6px;
 }
+
+/* ------------------------------ 分享 ------------------------------ */
+
+.player__topbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.icon-btn:disabled,
+.link-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.entry-detail__share {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.entry-detail__share .link-btn {
+  height: 100%;
+  padding: 0 16px;
+}
+
+/* 游客态：顶栏显示登录按钮 */
+.topbar .btn--sm {
+  padding: 6px 12px;
+}

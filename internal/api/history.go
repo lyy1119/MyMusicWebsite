@@ -117,6 +117,10 @@ func (s *Server) handleEntryLyrics(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "条目不存在", "")
 		return
 	}
+	if err := s.checkEntryVisible(r.Context(), userFrom(r), e); err != nil {
+		writeProblem(w, http.StatusForbidden, "无法查看", err.Error())
+		return
+	}
 	var target *store.File
 	for i := range e.Relations {
 		if e.Relations[i].Role == "lyrics" {

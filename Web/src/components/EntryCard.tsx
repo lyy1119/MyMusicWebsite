@@ -5,6 +5,7 @@ import { formatDuration, pickQuality, qualityLabel } from '../utils/format';
 import { AddToPlaylistDialog } from './AddToPlaylistDialog';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
+import { ShareButton } from './ShareButton';
 import { usePlayEntry } from '../player/usePlayEntry';
 
 interface EntryCardProps {
@@ -36,6 +37,7 @@ export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardP
           <p className="entry-card__sub">{entry.artist || '未知艺术家'}</p>
           <p className="entry-card__meta">
             {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
+            {entry.visibility === 'shared' && <span className="tag">共享</span>}
             {entry.kind === 'mv' && entry.video_label && (
               <span className="tag">{entry.video_label}</span>
             )}
@@ -60,6 +62,7 @@ export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardP
         >
           <Icon name="play" size={16} filled />
         </button>
+        <ShareButton entryId={entry.id} visibility={entry.visibility} compact />
         <button
           type="button"
           className="icon-btn"

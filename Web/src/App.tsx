@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthProvider';
 import { RequireAuth } from './auth/RequireAuth';
+import { AppShell } from './components/AppShell';
 import { Loading } from './components/Feedback';
 import { NotFoundPage } from './pages/NotFoundPage';
 
@@ -54,6 +55,10 @@ export function App() {
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            {/* 分享链接：游客也能进入，能否看到由服务端按可见性判定 */}
+            <Route element={<AppShell />}>
+              <Route path="play/:id" element={<PlayPage />} />
+            </Route>
             <Route element={<RequireAuth />}>
               {/* 已安装 PWA 的 start_url 是 /：重定向到歌曲列表，保持兼容 */}
               <Route index element={<Navigate to="/songs" replace />} />
@@ -61,7 +66,6 @@ export function App() {
               <Route path="mv" element={<LibraryPage kind="mv" />} />
               <Route path="entry/:id" element={<EntryDetailPage />} />
               <Route path="entry/:id/edit" element={<EntryEditPage />} />
-              <Route path="play/:id" element={<PlayPage />} />
               <Route path="lyrics" element={<LyricsPage />} />
               <Route path="playlists" element={<PlaylistsPage />} />
               <Route path="playlists/:id" element={<PlaylistDetailPage />} />

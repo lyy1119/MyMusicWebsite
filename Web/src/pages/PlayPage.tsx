@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import axios from 'axios';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../auth/useAuth';
 import { getEntry } from '../api/entries';
 import { fetchResumePositions } from '../api/history';
 import type { HistorySource, MediaEntry, PlayLocationState } from '../api/types';
@@ -9,6 +10,7 @@ import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
+import { ShareButton } from '../components/ShareButton';
 import { PlayQueueDialog } from '../components/PlayQueueDialog';
 import {
   addToQueue,
@@ -58,6 +60,8 @@ function repeatIconName(mode: keyof typeof REPEAT_ICONS) {
 
 export function PlayPage() {
   const { id = '' } = useParams();
+  const { status: authStatus } = useAuth();
+  const isGuest = authStatus === 'anonymous';
   const location = useLocation();
   const navigate = useNavigate();
   const player = usePlayer();
@@ -405,21 +409,32 @@ export function PlayPage() {
   }
 
   if (error || !entry) {
+    const needLogin = isGuest;
     return (
       <div className="page page--immersive">
         <div className="player__topbar">
-          <Link to="/songs" className="icon-btn" aria-label="返回媒体库">
+          <Link to={isGuest ? '/login' : '/songs'} className="icon-btn" aria-label="返回">
             <Icon name="chevron-left" size={20} />
           </Link>
         </div>
         <ErrorBanner message={error ?? '作品不存在'} />
         <EmptyState
-          title="无法播放"
-          description="作品可能已被删除，或你没有访问权限。"
+          title={needLogin ? '需要登录后查看' : '无法播放'}
+          description={
+            needLogin
+              ? '这个作品仅对已登录用户共享。登录后即可直接播放。'
+              : '作品可能已被删除，或你没有访问权限。'
+          }
           action={
-            <Link to="/songs" className="btn btn--primary">
-              返回媒体库
-            </Link>
+            needLogin ? (
+              <Link to="/login" state={{ from: `/play/${id}` }} className="btn btn--primary">
+                去登录
+              </Link>
+            ) : (
+              <Link to="/songs" className="btn btn--primary">
+                返回媒体库
+              </Link>
+            )
           }
         />
       </div>
@@ -442,8 +457,11 @@ export function PlayPage() {
           <span className="player__counter">
             {canSkip && queueIndex >= 0 ? `${queueIndex + 1} / ${queueLength}` : '正在播放'}
           </span>
-          <span className="icon-btn icon-btn--ghost" aria-hidden="true">
-            {kindLabel(entry.kind)}
+          <span className="player__topbar-right">
+            <ShareButton entryId={entry.id} visibility={entry.visibility} compact />
+            <span className="icon-btn icon-btn--ghost" aria-hidden="true">
+              {kindLabel(entry.kind)}
+            </span>
           </span>
         </div>
 
@@ -467,6 +485,7 @@ export function PlayPage() {
               </span>
             )}
             {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
+            {entry.visibility === 'shared' && <span className="tag">共享</span>}
             {entry.qualities.map((item) => (
               <span key={item} className={`tag${item === quality ? ' tag--strong' : ''}`}>
                 {qualityLabel(item)}
@@ -648,9 +667,11 @@ export function PlayPage() {
               ))}
             </span>
           )}
-          <button type="button" className="link-btn" onClick={() => setAddingToPlaylist(true)}>
-            <Icon name="plus" size={15} /> 加入歌单
-          </button>
+          {!isGuest && (
+            <button type="button" className="link-btn" onClick={() => setAddingToPlaylist(true)}>
+              <Icon name="plus" size={15} /> 加入歌单
+            </button>
+          )}
           {canSwitchKind && (
             <button type="button" className="link-btn" onClick={switchMode}>
               {videoMode ? '听音频' : '看 MV'}

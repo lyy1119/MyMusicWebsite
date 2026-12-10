@@ -126,6 +126,13 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			clean[k] = n
+		case "guest_access_enabled":
+			b, ok := v.(bool)
+			if !ok {
+				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: "需为布尔值"})
+				continue
+			}
+			clean[k] = b
 		case "lyrics_encoding":
 			str, ok := v.(string)
 			raw := strings.ToLower(strings.TrimSpace(str))
