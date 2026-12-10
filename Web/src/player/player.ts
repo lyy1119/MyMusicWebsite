@@ -45,6 +45,26 @@ export const REPEAT_LABELS: Record<RepeatMode, string> = {
 };
 
 const REPEAT_STORAGE_KEY = 'pmusic_repeat_mode';
+const VOLUME_STORAGE_KEY = 'pmusic_volume';
+const MUTED_STORAGE_KEY = 'pmusic_muted';
+
+function loadVolume(): number {
+  try {
+    const saved = Number(localStorage.getItem(VOLUME_STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= 0 && saved <= 1) return saved;
+  } catch {
+    // 忽略
+  }
+  return 1;
+}
+
+function loadMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function loadRepeatMode(): RepeatMode {
   try {
@@ -97,6 +117,11 @@ export interface PlayerSnapshot {
   quality: string | null;
   /** 循环方式 */
   repeatMode: RepeatMode;
+  /** 播放速度（1 为正常） */
+  rate: number;
+  /** 音量 0-1 */
+  volume: number;
+  muted: boolean;
 }
 
 /** 目标位置贴着开头就不必 seek。 */
@@ -336,6 +361,9 @@ let snapshot: PlayerSnapshot = {
   miniVideoOpen: true,
   quality: null,
   repeatMode: loadRepeatMode(),
+  rate: 1,
+  volume: loadVolume(),
+  muted: loadMuted(),
 };
 
 /** 下一首元素拿到元数据后要跳到的位置（原始值，加载时再 clamp）。 */
@@ -553,6 +581,7 @@ export function playTrack(
 
   const media = activeEl();
   media.src = buildSrc(track, mode, effectiveQuality);
+  applyAudioSettings(media);
   media.load();
   void media.play().catch(() => update({ playing: false }));
 
@@ -606,6 +635,54 @@ export function setQuality(quality: string | null): void {
   media.load();
   pendingSeekSec = position > 0.5 ? position : null;
   if (wasPlaying) void media.play().catch(() => update({ playing: false }));
+}
+
+/** 把当前音量/静音/倍速应用到某个媒体元素。 */
+function applyAudioSettings(el: HTMLMediaElement): void {
+  el.volume = snapshot.volume;
+  el.muted = snapshot.muted;
+  el.playbackRate = snapshot.rate;
+}
+
+/** 设置播放速度（0.5x ~ 2x）。 */
+export function setPlaybackRate(rate: number): void {
+  const clamped = Math.min(2, Math.max(0.25, rate));
+  snapshot = { ...snapshot, rate: clamped };
+  audioEl.playbackRate = clamped;
+  videoEl.playbackRate = clamped;
+  emit();
+}
+
+/** 设置音量（0-1），同时取消静音。 */
+export function setVolume(volume: number): void {
+  const clamped = Math.min(1, Math.max(0, volume));
+  snapshot = { ...snapshot, volume: clamped, muted: clamped === 0 ? snapshot.muted : false };
+  audioEl.volume = clamped;
+  videoEl.volume = clamped;
+  if (clamped > 0) {
+    audioEl.muted = false;
+    videoEl.muted = false;
+  }
+  try {
+    localStorage.setItem(VOLUME_STORAGE_KEY, String(clamped));
+  } catch {
+    // 忽略
+  }
+  emit();
+}
+
+/** 切换静音。 */
+export function toggleMute(): void {
+  const muted = !snapshot.muted;
+  snapshot = { ...snapshot, muted };
+  audioEl.muted = muted;
+  videoEl.muted = muted;
+  try {
+    localStorage.setItem(MUTED_STORAGE_KEY, muted ? '1' : '0');
+  } catch {
+    // 忽略
+  }
+  emit();
 }
 
 /** 设置循环方式并持久化。 */

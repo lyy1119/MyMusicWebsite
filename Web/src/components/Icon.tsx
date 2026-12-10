@@ -29,7 +29,9 @@ export type IconName =
   | 'web-fullscreen'
   | 'web-fullscreen-exit'
   | 'grid'
-  | 'rows';
+  | 'rows'
+  | 'volume'
+  | 'volume-mute';
 
 interface IconProps {
   name: IconName;
@@ -191,6 +193,22 @@ export function Icon({ name, size = 22, className, filled }: IconProps) {
         <svg {...common} {...stroke}>
           <path d="M12 5v14" />
           <path d="M6 13l6 6 6-6" />
+        </svg>
+      );
+    case 'volume':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M11 5L6 9H3v6h3l5 4z" />
+          <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+          <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+        </svg>
+      );
+    case 'volume-mute':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M11 5L6 9H3v6h3l5 4z" />
+          <path d="M16 9l5 6" />
+          <path d="M21 9l-5 6" />
         </svg>
       );
     case 'grid':

@@ -3426,3 +3426,295 @@ body.player-fullscreen .mini-player {
   color: var(--text-soft);
   text-align: center;
 }
+
+/* ------------------------------ 上传队列 ------------------------------ */
+
+.upload-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.upload-queue__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.upload-queue__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.upload-queue__item.is-done {
+  border-color: color-mix(in srgb, var(--ok, #4ade80) 45%, var(--line-soft));
+}
+
+.upload-queue__item.is-error {
+  border-color: color-mix(in srgb, #f87171 55%, var(--line-soft));
+}
+
+.upload-queue__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.upload-queue__name {
+  margin: 0;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-queue__meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.upload-queue__bar {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-strong, var(--surface)) 70%, transparent);
+  overflow: hidden;
+}
+
+.upload-queue__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.upload-queue__result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.upload-queue__cover {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.upload-queue__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* ------------------------------ MV 播放控制条（B 站风格） ------------------------------ */
+
+/*
+ * 全局 <video> 是 body 下的 fixed 覆盖层（z-index 15），舞台只是占位框。
+ * 让舞台抬到 15 之上、背景透明，控制条作为其子元素就能压在视频上。
+ */
+.play--video .player__stage {
+  position: relative;
+  z-index: 16;
+  background: transparent;
+}
+
+.video-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 22px 12px 8px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0));
+  transition: opacity 0.25s ease;
+}
+
+.player__stage.is-bar-hidden .video-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.video-bar__progress {
+  padding: 0 2px 6px;
+}
+
+.video-bar__range {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.video-bar__range::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--progress, 0%),
+    rgba(255, 255, 255, 0.35) var(--progress, 0%),
+    rgba(255, 255, 255, 0.35) 100%
+  );
+}
+
+.video-bar__range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.video-bar__range::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.video-bar__range::-moz-range-progress {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.video-bar__range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.video-bar__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+}
+
+.video-bar__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.video-bar__btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.video-bar__btn--text {
+  font-variant-numeric: tabular-nums;
+}
+
+.video-bar__btn-sub {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.video-bar__time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+  margin-left: 2px;
+}
+
+.video-bar__spacer {
+  flex: 1;
+}
+
+.video-bar__menu {
+  position: relative;
+}
+
+.video-bar__menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.video-bar__menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.video-bar__menu-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  min-width: 132px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 12px;
+  background: rgba(20, 18, 30, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.video-bar__menu-item {
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.video-bar__menu-item:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.video-bar__menu-item.is-active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* 网页全屏时把控制条提到视频覆盖层之上（视频 z-index 95） */
+.is-web-fullscreen .video-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 96;
+  padding: 26px 20px calc(12px + var(--safe-b));
+}
+
+/* 视频模式下网页全屏：底部留给控制条，隐藏原来的操作行 */
+.page--immersive.is-web-fullscreen.play--video .player__actions {
+  display: none;
+}
+
+/* 视频模式下舞台只当占位框，黑底交给视频元素本身 */
+.play--video .player__stage {
+  box-shadow: none;
+}
