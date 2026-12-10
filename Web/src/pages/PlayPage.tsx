@@ -428,13 +428,23 @@ export function PlayPage() {
     box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }, [activeIndex]);
 
-  if (loading) {
-    return (
-      <div className="page page--immersive">
-        <Loading label="正在加载作品…" />
-      </div>
-    );
-  }
+  // 页面元数据：服务端首屏已注入，站内跳转时由这里更新。
+  // 注意：必须放在任何提前 return 之前，否则 loading 与 loaded 两次渲染的
+  // hooks 数量不同，React 会报 #310（Rendered more hooks than during the previous render）。
+  usePageMeta({
+    title: entry
+      ? entry.artist
+        ? `${entry.title} · ${entry.artist} - 个人音乐站`
+        : `${entry.title} - 个人音乐站`
+      : '正在播放 - 个人音乐站',
+    description: entry
+      ? [entry.title, entry.artist, entry.album ? `专辑《${entry.album}》` : '']
+          .filter(Boolean)
+          .join(' · ') + '｜个人音乐站'
+      : '正在播放｜个人音乐站',
+    image: entry ? coverUrl(entry.id, 'large') : undefined,
+    type: entry?.kind === 'mv' ? 'video.other' : 'music.song',
+  });
 
   if (error || !entry) {
     const needLogin = isGuest;
@@ -474,18 +484,13 @@ export function PlayPage() {
     );
   }
 
-  // 页面元数据：服务端首屏已注入，站内跳转时由这里更新
-  usePageMeta({
-    title: entry.artist
-      ? `${entry.title} · ${entry.artist} - 个人音乐站`
-      : `${entry.title} - 个人音乐站`,
-    description:
-      [entry.title, entry.artist, entry.album ? `专辑《${entry.album}》` : '']
-        .filter(Boolean)
-        .join(' · ') + '｜个人音乐站',
-    image: coverUrl(entry.id, 'large'),
-    type: entry.kind === 'mv' ? 'video.other' : 'music.song',
-  });
+  if (loading) {
+    return (
+      <div className="page page--immersive">
+        <Loading label="正在加载作品…" />
+      </div>
+    );
+  }
 
   const rangeStyle = { '--progress': `${progressPercent}%` } as CSSProperties;
 

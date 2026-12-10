@@ -6,10 +6,11 @@
   "description": "个人音乐站主站 PWA（React 19 + Vite + TypeScript）",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run check:hooks && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --port 5173",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "check:hooks": "node scripts/check-hooks.mjs"
   },
   "dependencies": {
     "axios": "^1.8.0",
