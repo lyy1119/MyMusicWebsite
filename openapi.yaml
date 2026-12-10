@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.10.0
+  version: 3.11.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1922,6 +1922,10 @@ components:
                   type: string
                   enum: [dock, classic]
                   description: 播放小组件样式：classic=贴底整条，dock=悬浮胶囊
+                accent:
+                  type: string
+                  description: "控件主题色（#rrggbb），空串表示使用内置默认色"
+                  example: "#3d5afe"
             quota:
               type: object
               properties:
@@ -1937,6 +1941,10 @@ components:
         locale: {type: string}
         nav_style: {type: string, enum: [dock, classic]}
         player_style: {type: string, enum: [dock, classic]}
+        accent:
+          type: string
+          description: "控件主题色（#rrggbb），传空串恢复默认"
+          example: "#12b886"
 
     FileRef:
       type: object

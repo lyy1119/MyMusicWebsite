@@ -70,3 +70,49 @@ func TestPreferencesHTTP(t *testing.T) {
 		t.Fatalf("主题未保存: %v", prefs)
 	}
 }
+
+// TestAccentPreferenceHTTP 验证主题色的读写与格式校验。
+func TestAccentPreferenceHTTP(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-ac", "accuser", "ac@example.com", "user", "pass12345")
+	tok := env.login("accuser", "pass12345")
+
+	body := decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())
+	prefs := body["preferences"].(map[string]any)
+	if prefs["accent"] != "" {
+		t.Fatalf("默认主题色应为空: %v", prefs["accent"])
+	}
+
+	rec := env.do(http.MethodPatch, "/api/me", map[string]any{"accent": "#3d5afe"}, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("设置主题色应 200，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	prefs = decodeJSONBody(t, rec.Body.Bytes())["preferences"].(map[string]any)
+	if prefs["accent"] != "#3d5afe" {
+		t.Fatalf("主题色未生效: %v", prefs)
+	}
+
+	// 重新拉取保持
+	prefs = decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())["preferences"].(map[string]any)
+	if prefs["accent"] != "#3d5afe" {
+		t.Fatalf("主题色未持久化: %v", prefs)
+	}
+
+	// 非法格式
+	for _, bad := range []string{"red", "#fff", "#12345", "javascript:alert(1)", "rgb(1,2,3)"} {
+		rec := env.do(http.MethodPatch, "/api/me", map[string]any{"accent": bad}, tok)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("非法颜色 %q 应 422，实际 %d", bad, rec.Code)
+		}
+	}
+
+	// 空串恢复默认
+	rec = env.do(http.MethodPatch, "/api/me", map[string]any{"accent": ""}, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("重置应 200，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	prefs = decodeJSONBody(t, rec.Body.Bytes())["preferences"].(map[string]any)
+	if prefs["accent"] != "" {
+		t.Fatalf("重置失败: %v", prefs)
+	}
+}

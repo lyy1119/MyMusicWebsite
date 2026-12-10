@@ -14,6 +14,9 @@ import (
 
 var handleRe = regexp.MustCompile(`^[A-Za-z0-9_-]{2,32}$`)
 
+// hexColorRe 限制主题色必须是 #rrggbb，避免把任意字符串塞进 CSS 变量
+var hexColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
 var codePurposes = map[string]string{
 	"login":           "登录",
 	"password_change": "修改密码",
@@ -227,6 +230,8 @@ type mePreferences struct {
 	NavStyle string `json:"nav_style"`
 	// PlayerStyle 播放小组件样式：dock（悬浮胶囊）｜classic（贴底整条）
 	PlayerStyle string `json:"player_style"`
+	// Accent 控件主题色（#rrggbb），空串表示使用内置默认色
+	Accent string `json:"accent"`
 }
 
 type meQuota struct {
@@ -242,6 +247,7 @@ func newMeResponse(u store.User, prefs store.Preferences) meResponse {
 			Locale:      prefs.Locale,
 			NavStyle:    prefs.NavStyle,
 			PlayerStyle: prefs.PlayerStyle,
+			Accent:      prefs.Accent,
 		},
 		Quota: meQuota{LimitBytes: u.UploadLimitBytes, UsedBytes: u.UploadUsedBytes},
 	}
@@ -266,6 +272,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		Locale      *string `json:"locale"`
 		NavStyle    *string `json:"nav_style"`
 		PlayerStyle *string `json:"player_style"`
+		Accent      *string `json:"accent"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -324,6 +331,16 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		prefsPatch.PlayerStyle = &style
+	}
+	if body.Accent != nil {
+		accent := strings.TrimSpace(*body.Accent)
+		// 空串表示恢复内置默认色
+		if accent != "" && !hexColorRe.MatchString(accent) {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "accent 需为 #rrggbb 形式",
+				[]fieldErr{{Field: "accent", Code: "invalid", Message: "颜色格式不合法"}})
+			return
+		}
+		prefsPatch.Accent = &accent
 	}
 
 	updated, err := s.store.UpdateUser(r.Context(), me.ID, patch)

@@ -20,6 +20,9 @@ export interface AuthContextValue {
   /** 界面样式偏好（导航 / 播放组件），未登录时为默认值 */
   uiPrefs: UIPrefs;
   setUIPrefs: (patch: Partial<UIPrefs>) => Promise<void>;
+  /** 控件主题色（#rrggbb），空串表示内置默认色 */
+  accent: string;
+  setAccent: (color: string) => Promise<void>;
 }
 
 export interface UIPrefs {

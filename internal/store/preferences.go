@@ -23,6 +23,8 @@ type Preferences struct {
 	NavStyle string `json:"nav_style"`
 	// PlayerStyle 播放小组件样式：dock（悬浮胶囊）｜classic（贴底整条）
 	PlayerStyle string `json:"player_style"`
+	// Accent 控件主题色（#rrggbb）；空串表示用内置默认色
+	Accent string `json:"accent"`
 }
 
 // DefaultPreferences 是没有任何记录时的回退值，保证接口永远返回可用配置。
@@ -32,6 +34,7 @@ func DefaultPreferences() Preferences {
 		Locale:      "zh-CN",
 		NavStyle:    StyleClassic,
 		PlayerStyle: StyleClassic,
+		Accent:      "",
 	}
 }
 
@@ -41,12 +44,14 @@ type PreferencesPatch struct {
 	Locale      *string
 	NavStyle    *string
 	PlayerStyle *string
+	Accent      *string
 }
 
 // extendedPrefs 是 prefs_json 里承载的扩展偏好。
 type extendedPrefs struct {
 	NavStyle    string `json:"nav_style"`
 	PlayerStyle string `json:"player_style"`
+	Accent      string `json:"accent"`
 }
 
 func (s *Store) GetPreferences(ctx context.Context, userID string) (Preferences, error) {
@@ -79,6 +84,7 @@ func (s *Store) GetPreferences(ctx context.Context, userID string) (Preferences,
 			if ext.PlayerStyle != "" {
 				prefs.PlayerStyle = ext.PlayerStyle
 			}
+			prefs.Accent = ext.Accent
 		}
 	}
 	return prefs, nil
@@ -101,10 +107,14 @@ func (s *Store) UpdatePreferences(ctx context.Context, userID string, patch Pref
 	if patch.PlayerStyle != nil {
 		current.PlayerStyle = *patch.PlayerStyle
 	}
+	if patch.Accent != nil {
+		current.Accent = *patch.Accent
+	}
 
 	ext, err := json.Marshal(extendedPrefs{
 		NavStyle:    current.NavStyle,
 		PlayerStyle: current.PlayerStyle,
+		Accent:      current.Accent,
 	})
 	if err != nil {
 		return current, fmt.Errorf("序列化偏好: %w", err)

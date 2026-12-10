@@ -4,12 +4,22 @@ import { fetchMe, updateMe } from '../api/me';
 import type { ColorScheme, LoginResponse, Me, UIStyle, UpdateMePayload } from '../api/types';
 import { tokenStore } from './token';
 import { AuthContext, DEFAULT_UI_PREFS, type AuthStatus, type UIPrefs } from './context';
-import { applyTheme, getStoredTheme, isColorScheme, setStoredTheme } from '../theme/theme';
+import {
+  applyAccent,
+  applyTheme,
+  getStoredAccent,
+  getStoredTheme,
+  isColorScheme,
+  isHexColor,
+  setStoredAccent,
+  setStoredTheme,
+} from '../theme/theme';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [me, setMe] = useState<Me | null>(null);
   const [colorScheme, setColorSchemeState] = useState<ColorScheme>(() => getStoredTheme());
+  const [accent, setAccentState] = useState<string>(() => getStoredAccent());
 
   /** 把主题模式落地：localStorage + CSS 变量 + 状态。 */
   const syncTheme = useCallback((scheme: ColorScheme | undefined | null) => {
@@ -19,13 +29,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setColorSchemeState(next);
   }, []);
 
+  /** 把控件主题色落地：localStorage + CSS 变量 + 状态。 */
+  const syncAccent = useCallback((color: string | undefined | null) => {
+    const next = isHexColor(color) ? color : getStoredAccent();
+    setStoredAccent(next);
+    applyAccent(next);
+    setAccentState(next);
+  }, []);
+
   const reloadMe = useCallback(async (): Promise<Me | null> => {
     const next = await fetchMe();
     setMe(next);
     setStatus('authenticated');
     syncTheme(next.preferences?.color_scheme);
+    syncAccent(next.preferences?.accent);
     return next;
-  }, [syncTheme]);
+  }, [syncTheme, syncAccent]);
 
   // 启动时：有 token 就恢复会话（access 过期会由拦截器用 refresh 单飞刷新）
   useEffect(() => {
@@ -42,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setMe(next);
         setStatus('authenticated');
         syncTheme(next.preferences?.color_scheme);
+        syncAccent(next.preferences?.accent);
       })
       .catch(() => {
         if (cancelled) return;
@@ -51,7 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [syncTheme]);
+  }, [syncTheme, syncAccent]);
 
   // 会话彻底失效（refresh 也失败）时由 client 拦截器广播
   useEffect(() => {
@@ -92,9 +112,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const next = await updateMe(patch);
       setMe(next);
       if (patch.color_scheme) syncTheme(next.preferences?.color_scheme ?? patch.color_scheme);
+      if (patch.accent !== undefined) syncAccent(next.preferences?.accent ?? patch.accent);
       return next;
     },
-    [syncTheme],
+    [syncTheme, syncAccent],
+  );
+
+  const setAccent = useCallback(
+    async (color: string) => {
+      const previous = getStoredAccent();
+      // 先本地生效，视觉上不等待网络
+      setStoredAccent(color);
+      applyAccent(color);
+      setAccentState(color);
+      try {
+        const next = await updateMe({ accent: color });
+        setMe(next);
+      } catch (error) {
+        setStoredAccent(previous);
+        applyAccent(previous);
+        setAccentState(previous);
+        throw error;
+      }
+    },
+    [],
   );
 
   const setColorScheme = useCallback(
@@ -148,6 +189,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setColorScheme,
       uiPrefs,
       setUIPrefs,
+      accent,
+      setAccent,
     }),
     [status, me, signIn, signOut, reloadMe, saveMe, colorScheme, setColorScheme],
   );

@@ -99,3 +99,48 @@ func TestPreferencesIsolatedPerUser(t *testing.T) {
 		t.Fatalf("偏好不应串号: %+v", other)
 	}
 }
+
+func TestPreferencesAccent(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	if _, err := st.CreateUser(ctx, User{
+		ID: "u-acc", Handle: "acc", Email: "acc@x.cn", Role: "user", Status: "active",
+		UploadLimitBytes: -1,
+	}, ""); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	prefs, err := st.GetPreferences(ctx, "u-acc")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if prefs.Accent != "" {
+		t.Fatalf("默认主题色应为空，实际 %q", prefs.Accent)
+	}
+
+	color := "#12b886"
+	if _, err := st.UpdatePreferences(ctx, "u-acc", PreferencesPatch{Accent: &color}); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	again, err := st.GetPreferences(ctx, "u-acc")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if again.Accent != color {
+		t.Fatalf("主题色未持久化: %q", again.Accent)
+	}
+	// 其它偏好不应被覆盖
+	if again.NavStyle != StyleClassic || again.ColorScheme != "dark" {
+		t.Fatalf("其它偏好被误改: %+v", again)
+	}
+
+	// 空串表示恢复默认
+	empty := ""
+	if _, err := st.UpdatePreferences(ctx, "u-acc", PreferencesPatch{Accent: &empty}); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	again, _ = st.GetPreferences(ctx, "u-acc")
+	if again.Accent != "" {
+		t.Fatalf("恢复默认失败: %q", again.Accent)
+	}
+}

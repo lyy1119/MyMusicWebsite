@@ -3,6 +3,7 @@ import type { ColorScheme, UIStyle } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { Icon, type IconName } from '../components/Icon';
 import { PasswordDialog } from '../components/PasswordDialog';
+import { ACCENT_PRESETS } from '../theme/theme';
 import { getErrorMessage } from '../utils/problem';
 
 type TabID = 'account' | 'appearance' | 'layout';
@@ -31,7 +32,7 @@ const PLAYER_STYLES: { value: UIStyle; label: string; hint: string }[] = [
 
 /** 设置：账号 / 外观 / 个性化（导航与播放组件样式）。 */
 export function SettingsPage() {
-  const { me, saveMe, colorScheme, setColorScheme, uiPrefs, setUIPrefs } = useAuth();
+  const { me, saveMe, colorScheme, setColorScheme, uiPrefs, setUIPrefs, accent, setAccent } = useAuth();
   const [tab, setTab] = useState<TabID>('layout');
 
   const [displayName, setDisplayName] = useState(me?.display_name ?? '');
@@ -40,6 +41,7 @@ export function SettingsPage() {
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [styleBusy, setStyleBusy] = useState(false);
+  const [accentBusy, setAccentBusy] = useState(false);
 
   useEffect(() => {
     document.title = '设置 · 个人音乐站';
@@ -61,6 +63,18 @@ export function SettingsPage() {
       setError(getErrorMessage(err, '保存失败'));
     } finally {
       setSavingName(false);
+    }
+  }
+
+  async function handleAccent(color: string) {
+    setAccentBusy(true);
+    setError(null);
+    try {
+      await setAccent(color);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '主题色保存失败'));
+    } finally {
+      setAccentBusy(false);
     }
   }
 
@@ -160,6 +174,7 @@ export function SettingsPage() {
           )}
 
           {tab === 'appearance' && (
+            <>
             <article className="panel">
               <h2 className="panel__title">主题</h2>
               <div className="segmented" role="group" aria-label="主题模式">
@@ -177,6 +192,58 @@ export function SettingsPage() {
               </div>
               <p className="page__sub">主题会同时保存在账号偏好与本地，换设备登录后保持一致。</p>
             </article>
+
+            <article className="panel">
+              <h2 className="panel__title">主题色</h2>
+              <p className="page__sub">改变按钮、高亮、进度条等控件的强调色。</p>
+
+              <div className="accent-row" role="group" aria-label="预设主题色">
+                {ACCENT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    className={`accent-dot${accent.toLowerCase() === preset.value ? ' is-active' : ''}`}
+                    style={{ background: preset.value }}
+                    aria-label={preset.label}
+                    aria-pressed={accent.toLowerCase() === preset.value}
+                    title={preset.label}
+                    disabled={accentBusy}
+                    onClick={() => void handleAccent(preset.value)}
+                  />
+                ))}
+              </div>
+
+              <div className="accent-custom">
+                <label className="accent-custom__field">
+                  <span className="field__label">自定义颜色</span>
+                  <input
+                    type="color"
+                    className="accent-custom__picker"
+                    value={accent || '#9b85ff'}
+                    disabled={accentBusy}
+                    onChange={(event) => void handleAccent(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  disabled={accentBusy || !accent}
+                  onClick={() => void handleAccent('')}
+                >
+                  恢复默认
+                </button>
+                <span className="accent-custom__value">{accent || '内置默认'}</span>
+              </div>
+
+              <p className="page__sub">
+                预览：
+                <span className="accent-preview">
+                  <span className="accent-preview__dot" aria-hidden="true" />
+                  按钮 / 高亮 / 进度条都会跟随这个颜色
+                </span>
+              </p>
+            </article>
+            </>
           )}
 
           {tab === 'layout' && (

@@ -73,6 +73,8 @@ export interface Preferences {
   nav_style: UIStyle;
   /** 播放小组件：dock=悬浮胶囊，classic=贴底整条 */
   player_style: UIStyle;
+  /** 控件主题色 #rrggbb；空串表示用内置默认色 */
+  accent: string;
 }
 
 export interface Quota {
@@ -93,6 +95,7 @@ export interface UpdateMePayload {
   locale?: string;
   nav_style?: UIStyle;
   player_style?: UIStyle;
+  accent?: string;
 }
 
 /* ------------------------------- 媒体 ------------------------------- */

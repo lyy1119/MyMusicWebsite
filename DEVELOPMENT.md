@@ -64,7 +64,7 @@
 | --- | --- | --- |
 | `users` | 账号 | 角色 `admin/user/audience`；`handle` 即登录 ID；TOTP 字段为占位 |
 | `settings` | 站点设置 | KV 存储，值为 JSON |
-| `user_preferences` | 用户偏好 | `color_scheme`、`locale` 走独立列；`prefs_json` 存 `nav_style` / `player_style` 等扩展偏好 |
+| `user_preferences` | 用户偏好 | `color_scheme`、`locale` 走独立列；`prefs_json` 存 `nav_style` / `player_style` / `accent` 等扩展偏好 |
 | `themes` | 主题 | **占位**（个性化主题暂缓） |
 | `totp_recovery_codes` | TOTP 恢复码 | **占位**（TOTP 暂缓） |
 | `files` | 物理文件 | `sha256` 唯一；`kind ∈ audio/video/lyrics/image/other` |
@@ -404,7 +404,7 @@ optionalAuth：只读媒体接口（详情/封面/歌词/流）有令牌则解�
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/me` | 登录 | 当前用户 + 配额 + 偏好 |
-| PATCH | `/api/me` | 登录 | 改 `handle`（听众禁止）、`display_name`，以及偏好 `color_scheme`（light/dark/auto）、`locale`、`nav_style`、`player_style`（dock/classic） |
+| PATCH | `/api/me` | 登录 | 改 `handle`（听众禁止）、`display_name`，以及偏好 `color_scheme`（light/dark/auto）、`locale`、`nav_style` / `player_style`（dock/classic）、`accent`（#rrggbb，空串恢复默认） |
 | POST | `/api/me/password` | 登录 | 设置/修改/删除密码，必须带 `purpose=password_change` 的邮箱验证码；`new_password` 为空表示删除 |
 | POST | `/api/me/history` | 登录 | 上报播放进度（UPSERT，每人每曲一条） |
 | GET | `/api/me/history` | 登录 | 历史列表（最近/断点/次数） |

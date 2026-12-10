@@ -24,6 +24,14 @@
                 : 'light'
               : mode;
           document.documentElement.dataset.theme = resolved;
+          // 控件主题色：与 src/theme/theme.ts 的 ACCENT_STORAGE_KEY 保持一致
+          var accent = localStorage.getItem('pmusic_web_accent');
+          if (accent && /^#[0-9a-fA-F]{6}$/.test(accent)) {
+            var root = document.documentElement.style;
+            root.setProperty('--accent', accent);
+            root.setProperty('--accent-strong', 'color-mix(in srgb, ' + accent + ' 78%, #000)');
+            root.setProperty('--accent-soft', 'color-mix(in srgb, ' + accent + ' 20%, transparent)');
+          }
         } catch (e) {
           document.documentElement.dataset.theme = 'light';
         }
