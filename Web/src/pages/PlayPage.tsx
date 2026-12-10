@@ -471,6 +471,107 @@ export function PlayPage() {
 
   const rangeStyle = { '--progress': `${progressPercent}%` } as CSSProperties;
 
+  // ---- 控制区节点：分栏布局与单列布局共用，只是排布不同 ----
+  const stackedLayout = !videoMode && layout !== 'split';
+
+  const playControls = (
+    <div className="player__controls">
+      <button
+        type="button"
+        className="player__btn"
+        aria-label="上一首"
+        disabled={!canSkip}
+        onClick={() => advanceTo((queueIndex - 1 + queueLength) % queueLength)}
+      >
+        <Icon name="prev" size={24} />
+      </button>
+
+      <button
+        type="button"
+        className="player__btn player__btn--main"
+        aria-label={playing ? '暂停' : '播放'}
+        aria-pressed={playing}
+        onClick={handleMainButton}
+      >
+        <Icon name={playing ? 'pause' : 'play'} size={30} filled />
+      </button>
+
+      <button
+        type="button"
+        className="player__btn"
+        aria-label="下一首"
+        disabled={!canSkip}
+        onClick={() => advanceTo((queueIndex + 1) % queueLength)}
+      >
+        <Icon name="next" size={24} />
+      </button>
+    </div>
+  );
+
+  const qualityChips =
+    !videoMode && qualityChoices.length > 1 ? (
+      <span className="player__quality" role="group" aria-label="码率">
+        {qualityChoices.map((option) => (
+          <button
+            key={String(option.value)}
+            type="button"
+            className={`quality-chip${activeQuality === option.value ? ' is-active' : ''}`}
+            aria-pressed={activeQuality === option.value}
+            onClick={() => setQuality(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </span>
+    ) : null;
+
+  const queueButton = (
+    <button
+      type="button"
+      className="queue-btn"
+      aria-haspopup="dialog"
+      aria-expanded={queueOpen}
+      onClick={() => setQueueOpen(true)}
+    >
+      <Icon name="playlist" size={16} /> 播放列表 ({queueLength})
+    </button>
+  );
+
+  const repeatButton = (
+    <button
+      type="button"
+      className="repeat-btn"
+      aria-label={`循环方式：${REPEAT_LABELS[player.repeatMode]}，点击切换`}
+      onClick={() => {
+        cycleRepeatMode(); // 按钮文案与图标会随状态更新
+      }}
+    >
+      <Icon name={repeatIconName(player.repeatMode)} size={16} />
+      {REPEAT_LABELS[player.repeatMode]}
+    </button>
+  );
+
+  const addToPlaylistButton = isGuest ? null : (
+    <button type="button" className="link-btn" onClick={() => setAddingToPlaylist(true)}>
+      <Icon name="plus" size={15} /> 加入歌单
+    </button>
+  );
+
+  const extraButtons = (
+    <>
+      {canSwitchKind && (
+        <button type="button" className="link-btn" onClick={switchMode}>
+          {videoMode ? '听音频' : '看 MV'}
+        </button>
+      )}
+      {entry.kind === 'song' && entry.linked_mv_id && (
+        <button type="button" className="link-btn" onClick={openLinkedMv}>
+          <Icon name="video" size={15} /> 看 MV
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div
       className={`page page--immersive play${videoMode ? ' play--video' : ''}${
@@ -635,116 +736,55 @@ export function PlayPage() {
         )}
 
         {!videoMode && (
-        <div className="player__timeline">
-          <span className="player__time">{formatSeconds(shownPosition)}</span>
-          <input
-            className="player__range"
-            type="range"
-            min={0}
-            max={Math.max(displayDuration, BLANK_DURATION)}
-            step={0.5}
-            value={Math.min(shownPosition, Math.max(displayDuration, BLANK_DURATION))}
-            style={rangeStyle}
-            aria-label="播放进度"
-            onChange={(event) => setSeekDraft(Number(event.target.value))}
-            onPointerUp={(event) => commitSeek(Number((event.target as HTMLInputElement).value))}
-            onPointerCancel={() => setSeekDraft(null)}
-            onKeyUp={(event) => commitSeek(Number((event.target as HTMLInputElement).value))}
-            onBlur={() => setSeekDraft(null)}
-          />
-          <span className="player__time">{formatSeconds(displayDuration)}</span>
-        </div>
+          <div className="player__timeline">
+            <span className="player__time">{formatSeconds(shownPosition)}</span>
+            <input
+              className="player__range"
+              type="range"
+              min={0}
+              max={Math.max(displayDuration, BLANK_DURATION)}
+              step={0.5}
+              value={Math.min(shownPosition, Math.max(displayDuration, BLANK_DURATION))}
+              style={rangeStyle}
+              aria-label="播放进度"
+              onChange={(event) => setSeekDraft(Number(event.target.value))}
+              onPointerUp={(event) => commitSeek(Number((event.target as HTMLInputElement).value))}
+              onPointerCancel={() => setSeekDraft(null)}
+              onKeyUp={(event) => commitSeek(Number((event.target as HTMLInputElement).value))}
+              onBlur={() => setSeekDraft(null)}
+            />
+            <span className="player__time">{formatSeconds(displayDuration)}</span>
+          </div>
         )}
 
-        {!videoMode && (
-        <div className="player__controls">
-          <button
-            type="button"
-            className="player__btn"
-            aria-label="上一首"
-            disabled={!canSkip}
-            onClick={() => advanceTo((queueIndex - 1 + queueLength) % queueLength)}
-          >
-            <Icon name="prev" size={24} />
-          </button>
+        {stackedLayout ? (
+          // 单列布局：进度条下方一行 —— 左侧播放控件 + 音质，右侧 循环/播放列表/加入歌单
+          <div className="player__controls-row">
+            {playControls}
+            {qualityChips}
+            <div className="player__controls-end">
+              {repeatButton}
+              {queueButton}
+              {addToPlaylistButton}
+              {extraButtons}
+            </div>
+          </div>
+        ) : (
+          <>
+            {!videoMode && playControls}
 
-          <button
-            type="button"
-            className="player__btn player__btn--main"
-            aria-label={playing ? '暂停' : '播放'}
-            aria-pressed={playing}
-            onClick={handleMainButton}
-          >
-            <Icon name={playing ? 'pause' : 'play'} size={30} filled />
-          </button>
+            <div className="player__toolrow">
+              {queueButton}
+              {repeatButton}
+            </div>
 
-          <button
-            type="button"
-            className="player__btn"
-            aria-label="下一首"
-            disabled={!canSkip}
-            onClick={() => advanceTo((queueIndex + 1) % queueLength)}
-          >
-            <Icon name="next" size={24} />
-          </button>
-        </div>
+            <div className="player__actions">
+              {qualityChips}
+              {addToPlaylistButton}
+              {extraButtons}
+            </div>
+          </>
         )}
-
-        <div className="player__toolrow">
-          <button
-            type="button"
-            className="queue-btn"
-            aria-haspopup="dialog"
-            aria-expanded={queueOpen}
-            onClick={() => setQueueOpen(true)}
-          >
-            <Icon name="playlist" size={16} /> 播放列表 ({queueLength})
-          </button>
-          <button
-            type="button"
-            className="repeat-btn"
-            aria-label={`循环方式：${REPEAT_LABELS[player.repeatMode]}，点击切换`}
-            onClick={() => {
-              cycleRepeatMode(); // 按钮文案与图标会随状态更新
-            }}
-          >
-            <Icon name={repeatIconName(player.repeatMode)} size={16} />
-            {REPEAT_LABELS[player.repeatMode]}
-          </button>
-        </div>
-
-        <div className="player__actions">
-          {!videoMode && qualityChoices.length > 1 && (
-            <span className="player__quality" role="group" aria-label="码率">
-              {qualityChoices.map((option) => (
-                <button
-                  key={String(option.value)}
-                  type="button"
-                  className={`quality-chip${activeQuality === option.value ? ' is-active' : ''}`}
-                  aria-pressed={activeQuality === option.value}
-                  onClick={() => setQuality(option.value)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </span>
-          )}
-          {!isGuest && (
-            <button type="button" className="link-btn" onClick={() => setAddingToPlaylist(true)}>
-              <Icon name="plus" size={15} /> 加入歌单
-            </button>
-          )}
-          {canSwitchKind && (
-            <button type="button" className="link-btn" onClick={switchMode}>
-              {videoMode ? '听音频' : '看 MV'}
-            </button>
-          )}
-          {entry.kind === 'song' && entry.linked_mv_id && (
-            <button type="button" className="link-btn" onClick={openLinkedMv}>
-              <Icon name="video" size={15} /> 看 MV
-            </button>
-          )}
-        </div>
 
         {mediaError && <p className="form__error">{mediaError}</p>}
       </div>

@@ -4045,3 +4045,50 @@ body.player-fullscreen .mini-player {
     margin-left: 2px;
   }
 }
+
+/* ------------------------------ 单列布局：控制行 ------------------------------ */
+
+/* 进度条下方一行：左「上一首/播放/下一首」+ 音质，右「循环 / 播放列表 / 加入歌单」 */
+.play.play--layout-lyrics .player__controls-row,
+.play.play--layout-cover .player__controls-row {
+  order: 4;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.play.play--layout-lyrics .player__controls-row .player__controls,
+.play.play--layout-cover .player__controls-row .player__controls {
+  justify-content: flex-start;
+  gap: 16px;
+  width: auto;
+  flex: 0 0 auto;
+}
+
+/* 音质紧跟播放控件，不居中 */
+.play.play--layout-lyrics .player__controls-row .player__quality,
+.play.play--layout-cover .player__controls-row .player__quality {
+  justify-content: flex-start;
+  flex: 0 1 auto;
+}
+
+.play.play--layout-lyrics .player__controls-end,
+.play.play--layout-cover .player__controls-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 640px) {
+  .play.play--layout-lyrics .player__controls-end,
+  .play.play--layout-cover .player__controls-end {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
