@@ -27,12 +27,18 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o /out/mymusic
 
 # ---------- 3. 运行时 ----------
 FROM alpine:3.21
-RUN apk add --no-cache ffmpeg ca-certificates tzdata && addgroup -S app && adduser -S -G app app
+# su-exec 用于「以 root 修正挂载目录属主后降权运行」
+RUN apk add --no-cache ffmpeg ca-certificates tzdata su-exec \
+    && addgroup -S app && adduser -S -G app app
 
 WORKDIR /app
 COPY --from=build /out/mymusicwebsite /usr/local/bin/mymusicwebsite
 COPY --from=admin /src/Admin/dist /app/Admin/dist
 COPY --from=web /src/Web/dist /app/Web/dist
+
+# 入口脚本：root 启动时修正 /data 属主后降权到 app，避免绑定挂载目录不可写
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 ENV ADDR=:8080 \
     DB_PATH=/data/app.db \
@@ -42,8 +48,12 @@ ENV ADDR=:8080 \
     TZ=Asia/Shanghai
 
 RUN mkdir -p /data && chown -R app:app /data /app
-USER app
+
+# 默认以 root 进入入口脚本（脚本内部会 chown /data 并 su-exec 到 app），
+# 因此 -v ./data:/data 这类 root 拥有的宿主机目录也能直接使用。
+USER root
 
 EXPOSE 8080
 VOLUME ["/data"]
-ENTRYPOINT ["mymusicwebsite"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["mymusicwebsite"]

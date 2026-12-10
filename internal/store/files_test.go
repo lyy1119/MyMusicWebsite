@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -222,5 +224,42 @@ func TestOrphanedAtSetOnRefZero(t *testing.T) {
 	}
 	if *orphanedAt > time.Now().Unix()+5 {
 		t.Fatalf("orphaned_at 时间不合理: %d", *orphanedAt)
+	}
+}
+
+// TestOpenReportsUnwritableDir 验证数据库目录无法创建时返回带路径与提示的错误，
+// 而不是等到第一次写入才抛出底层 SQLite 错误。
+func TestOpenReportsUnwritableDir(t *testing.T) {
+	// 用一个「已存在的普通文件」当父目录，MkdirAll 必然失败（与是否 root 无关）
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatalf("准备占位文件: %v", err)
+	}
+
+	_, err := Open(filepath.Join(blocker, "app.db"))
+	if err == nil {
+		t.Fatal("父路径是文件时应报错")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "not-a-dir") {
+		t.Fatalf("错误信息应包含冲突路径: %v", err)
+	}
+	if !strings.Contains(msg, "数据库") {
+		t.Fatalf("错误信息应说明是数据库目录问题: %v", err)
+	}
+}
+
+// TestOpenCreatesMissingDirs 验证多层不存在的目录会被自动创建。
+func TestOpenCreatesMissingDirs(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "a", "b", "app.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer st.Close()
+
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("数据库文件应已创建: %v", err)
 	}
 }

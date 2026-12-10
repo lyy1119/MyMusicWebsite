@@ -25,11 +25,20 @@ var (
 type Store struct{ db *sql.DB }
 
 // Open 打开（必要时创建）数据库文件，并开启外键与 WAL。
+//
+// 会先确保父目录存在、并真实创建/打开一次数据库文件：
+// SQLite 打开路径是惰性的，若目录不可写，直到第一次写操作才会报
+// "attempt to write a readonly database"，报错点远离真正的起因。
+// 这里提前做一次显式检查，把「目录不存在 / 无写权限」这类问题在启动时就暴露出来。
 func Open(path string) (*Store, error) {
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
+	dir := filepath.Dir(path)
+	if dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("创建数据库目录 %s 失败（%w）%s", dir, err, writeHint(dir))
 		}
+	}
+	if err := probeWritable(path); err != nil {
+		return nil, fmt.Errorf("数据库文件 %s 无法创建或写入（%w）%s", path, err, writeHint(dir))
 	}
 	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", path)
 	db, err := sql.Open("sqlite", dsn)
@@ -695,4 +704,26 @@ func strPtr(v sql.NullString) *string {
 	}
 	s := v.String
 	return &s
+}
+
+// probeWritable 用一个真实的 O_CREATE|O_RDWR 打开来验证「文件可创建且目录可写」。
+// SQLite 的 WAL 会在同目录创建 -wal/-shm，因此这一步同时覆盖了目录写权限。
+func probeWritable(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// writeHint 根据当前进程身份给出一条可操作的提示，主要是为了容器场景。
+func writeHint(dir string) string {
+	uid := os.Getuid()
+	if uid == 0 {
+		return "（当前以 root 运行，请检查文件系统是否只读）"
+	}
+	return fmt.Sprintf("；当前进程 UID=%d，请确认目录存在且该用户可写，"+
+		"容器部署时常见原因是绑定挂载的宿主机目录属主是 root，"+
+		"可在宿主机执行 chown -R %d:%d %s，或使用官方镜像（启动时自动修正 /data 属主）",
+		uid, uid, os.Getgid(), dir)
 }

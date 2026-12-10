@@ -37,9 +37,16 @@ func main() {
 	// 把构建版本号同时暴露给 HTTP 层，/api/health 会返回它
 	api.Version = version
 
+	// 启动预检：DB 与媒体目录必须存在且可写，否则直接给出可操作的报错
+	if err := ensureWritableDirs(cfg, logger); err != nil {
+		logger.Error("启动检查失败", "err", err)
+		os.Exit(1)
+	}
+
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {
-		logger.Error("打开数据库失败", "path", cfg.DBPath, "err", err)
+		logger.Error("打开数据库失败", "path", cfg.DBPath, "err", err,
+			"uid", os.Getuid(), "gid", os.Getgid())
 		os.Exit(1)
 	}
 	defer st.Close()
@@ -190,4 +197,37 @@ func randPassword(n int) string {
 		out[i] = alphabet[int(b[i])%len(alphabet)]
 	}
 	return string(out)
+}
+
+// ensureWritableDirs 在启动时确保数据库目录与媒体目录存在且当前用户可写。
+// 容器里最常见的问题是「宿主机挂载目录属于 root，而进程以非 root 运行」，
+// 这里提前报错并给出 chown 建议，避免用户只看到一个底层 SQLite 错误。
+func ensureWritableDirs(cfg config.Config, logger *slog.Logger) error {
+	dirs := map[string]string{
+		"数据库目录":  filepath.Dir(cfg.DBPath),
+		"媒体文件目录": cfg.MediaRoot,
+	}
+	for label, dir := range dirs {
+		if dir == "" || dir == "." {
+			continue
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			logger.Error("无法创建目录", "what", label, "path", dir, "err", err,
+				"uid", os.Getuid(), "gid", os.Getgid())
+			return fmt.Errorf("%s %s 创建失败: %w", label, dir, err)
+		}
+		// 用一个临时文件验证真实可写（而不是只看权限位）
+		f, err := os.CreateTemp(dir, ".write-probe-*")
+		if err != nil {
+			logger.Error("目录不可写", "what", label, "path", dir, "err", err,
+				"uid", os.Getuid(), "gid", os.Getgid(),
+				"hint", fmt.Sprintf("若使用 Docker，请在宿主机执行 chown -R %d:%d <挂载目录>", os.Getuid(), os.Getgid()))
+			return fmt.Errorf("%s %s 不可写: %w", label, dir, err)
+		}
+		name := f.Name()
+		_ = f.Close()
+		_ = os.Remove(name)
+		logger.Debug("目录可写", "what", label, "path", dir)
+	}
+	return nil
 }

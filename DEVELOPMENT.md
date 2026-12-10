@@ -501,6 +501,21 @@ docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/da
 
 镜像内已包含 ffmpeg/ffprobe；启动日志会打印媒体能力（`ffmpeg/ffprobe/编码器`）。
 
+**启动自检**：进程启动时依次做三件事，失败会直接退出并给出可操作的错误：
+
+1. `ensureWritableDirs`：确保 `DB_PATH` 的父目录与 `MEDIA_ROOT` 存在，并用临时文件实测可写
+   （只看权限位不可靠），不可写时打印路径、当前 UID/GID 与 chown 建议
+2. `store.Open`：`os.MkdirAll` 建目录 → `O_CREATE|O_RDWR` 显式探一次文件 →
+   打开 SQLite（外键 + WAL + busy_timeout）
+   - SQLite 打开是惰性的，若不提前探测，目录不可写要等到第一次写库才报
+     `attempt to write a readonly database`，报错点远离真正的起因
+3. `Migrate`：幂等执行 `schema.sql` 并补列/重建约束
+
+**容器内的目录权限**：镜像默认以 root 进入 `docker-entrypoint.sh`，
+脚本把 `/data`、`dirname(DB_PATH)`、`MEDIA_ROOT` 的属主改成 `app`，然后
+`su-exec app:app mymusicwebsite` 降权运行。这样 `-v ./data:/data`（宿主机 root 所有）
+也能开箱可用；若 compose 里显式指定了 `user:`，脚本会跳过 chown，需自行保证目录可写。
+
 ### 6.3 持续集成（`.github/workflows/build.yml`）
 
 | 触发 | 行为 |

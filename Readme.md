@@ -70,6 +70,16 @@ docker exec mymusicwebsite cat /data/admin_credentials.txt
 
 登录后请立即在「设置 → 账号 → 登录密码」里改成自己的密码。
 
+> **关于数据目录权限**：镜像启动时会先把 `/data`（以及 `DB_PATH` / `MEDIA_ROOT` 所在目录）
+> 的属主改成镜像内的 `app` 用户，再降权运行。所以用 root 拥有的宿主机目录做绑定挂载也能直接跑。
+> 如果你在 compose 里显式写了 `user:`，则跳过这一步，需要自己保证挂载目录可写：
+>
+> ```bash
+> sudo chown -R 1000:1000 ./data    # 换成你 docker-compose 里指定的 UID
+> ```
+>
+> 目录不可写时，程序启动会直接报「目录不可写」并提示需要 chown 的路径，不会只抛底层 SQLite 错误。
+
 ### 方式二：预编译二进制
 
 在 [Releases](../../releases) 页面下载对应平台的文件，命名规则为
