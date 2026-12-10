@@ -22,7 +22,7 @@ import {
   Typography,
   type TableProps,
 } from 'antd';
-import { CustomerServiceOutlined, PictureOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
+import { CustomerServiceOutlined, PictureOutlined, PlusOutlined, ReloadOutlined, SyncOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { deleteEntry, getEntry, listEntries, updateEntry } from '../api/entries';
 import { backfillCovers, triggerTranscode } from '../api/admin';
 import { listUsers } from '../api/users';
@@ -121,6 +121,7 @@ export function LibraryPage() {
   // 管理员可把条目分配给指定用户；这里缓存一份用户列表供下拉选择
   const [transcoding, setTranscoding] = useState(false);
   const [covering, setCovering] = useState(false);
+  const [forcing, setForcing] = useState(false);
   const [ownerOptions, setOwnerOptions] = useState<{ label: string; value: string }[]>([]);
   const [ownerLoading, setOwnerLoading] = useState(false);
   const [editSubmitting, setEditSubmitting] = useState(false);
@@ -241,6 +242,19 @@ export function LibraryPage() {
       message.error(getErrorMessage(err, '触发失败'));
     } finally {
       setCovering(false);
+    }
+  };
+
+  // 强制重转：用新的码率上限重新编码网页版（原始文件不动）
+  const handleForceTranscode = async () => {
+    setForcing(true);
+    try {
+      const res = await triggerTranscode(true);
+      message.success(`已排队 ${res.queued} 个重转任务，后台会替换旧的网页版产物`);
+    } catch (err) {
+      message.error(getErrorMessage(err, '触发失败'));
+    } finally {
+      setForcing(false);
     }
   };
 
@@ -572,6 +586,17 @@ export function LibraryPage() {
               >
                 补齐 MV 转码
               </Button>
+              <Popconfirm
+                title="强制重转全部 MV？"
+                description="会按新的码率上限重新编码网页版（1080p/720p/480p），旧产物随后自动清理；原始视频文件不受影响。"
+                okText="开始"
+                cancelText="取消"
+                onConfirm={() => void handleForceTranscode()}
+              >
+                <Button icon={<ThunderboltOutlined />} loading={forcing}>
+                  强制重转
+                </Button>
+              </Popconfirm>
               <Button
                 icon={<PictureOutlined />}
                 loading={covering}

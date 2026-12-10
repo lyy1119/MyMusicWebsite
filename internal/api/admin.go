@@ -259,7 +259,14 @@ func (s *Server) handleTriggerGC(w http.ResponseWriter, r *http.Request) {
 
 // handleBackfillCovers 给「有视频但没封面」的历史条目批量补首帧封面（走同一个任务队列）。
 func (s *Server) handleBackfillCovers(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.store.EntriesNeedingCover(r.Context())
+	force := r.URL.Query().Get("force") == "1"
+	var entries []store.Entry
+	var err error
+	if force {
+		entries, err = s.store.EntriesHavingRole(r.Context(), "video")
+	} else {
+		entries, err = s.store.EntriesNeedingCover(r.Context())
+	}
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
 		return
@@ -286,7 +293,16 @@ func (s *Server) handleBackfillCovers(w http.ResponseWriter, r *http.Request) {
 
 // handleTranscodeMissing 给历史 MV 补转 web 版本（后台执行，立即返回排队数量）。
 func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.store.EntriesNeedingWebVideo(r.Context())
+	force := r.URL.Query().Get("force") == "1"
+
+	var entries []store.Entry
+	var err error
+	if force {
+		// 强制重转：所有有原始视频的 MV 都重新编码，替换旧的网页版产物
+		entries, err = s.store.EntriesHavingRole(r.Context(), "video")
+	} else {
+		entries, err = s.store.EntriesNeedingWebVideo(r.Context())
+	}
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
 		return
@@ -305,7 +321,8 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 			if full.Relations[i].Role == "video" {
 				videoID := full.Relations[i].File.ID
 				// 两档清晰度都补；worker 会跳过已存在的
-				s.enqueueTranscode(r.Context(), e.ID, videoID, "video_web", "video_web_720", "video_web_low")
+				s.enqueueTranscodeForce(r.Context(), e.ID, videoID, force,
+					"video_web", "video_web_720", "video_web_low")
 				queued += 3
 				break
 			}
@@ -313,7 +330,12 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// 无损/Hi-Res 歌曲补 AAC 两档
-	audioEntries, err := s.store.EntriesNeedingWebAudio(r.Context())
+	var audioEntries []store.Entry
+	if force {
+		audioEntries, err = s.store.EntriesHavingRole(r.Context(), "audio")
+	} else {
+		audioEntries, err = s.store.EntriesNeedingWebAudio(r.Context())
+	}
 	if err != nil {
 		s.log.Warn("查询待转码音频失败", "err", err)
 	}
@@ -324,7 +346,8 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 		}
 		for i := range full.Relations {
 			if full.Relations[i].Role == "audio" && full.Relations[i].Source != "transcoded" {
-				s.enqueueTranscode(r.Context(), e.ID, full.Relations[i].File.ID, "audio_hq", "audio_fluent")
+				s.enqueueTranscodeForce(r.Context(), e.ID, full.Relations[i].File.ID, force,
+					"audio_hq", "audio_fluent")
 				queued += 2
 				break
 			}

@@ -15,8 +15,10 @@ import (
 type transcodePayload struct {
 	EntryID string `json:"entry_id"`
 	FileID  string `json:"file_id"`
-	// Variant: audio_hq | audio_fluent | video_web | video_web_low
+	// Variant: audio_hq | audio_fluent | video_web | video_web_720 | video_web_low | cover
 	Variant string `json:"variant"`
+	// Force 为真时忽略「已存在同角色产物」，重新编码并替换旧产物
+	Force bool `json:"force"`
 }
 
 // 转码变体的目标参数，对齐 Readme 1.3 的音质/清晰度阶梯。
@@ -115,12 +117,14 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
 		return
 	}
-	// 已经存在同角色/同音质的关联就不用重复转
-	if entry, err := s.store.GetEntry(ctx, payload.EntryID); err == nil {
-		for _, rel := range entry.Relations {
-			if rel.Role == target.role && (target.quality == "" || derefStr(rel.Quality) == target.quality) {
-				_ = s.store.FinishJob(ctx, job.ID, "succeeded", "已存在同类版本")
-				return
+	// 已经存在同角色/同音质的关联就不用重复转；force 时跳过这个检查
+	if !payload.Force {
+		if entry, err := s.store.GetEntry(ctx, payload.EntryID); err == nil {
+			for _, rel := range entry.Relations {
+				if rel.Role == target.role && (target.quality == "" || derefStr(rel.Quality) == target.quality) {
+					_ = s.store.FinishJob(ctx, job.ID, "succeeded", "已存在同类版本")
+					return
+				}
 			}
 		}
 	}
@@ -153,6 +157,13 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
 		return
 	}
+	if payload.Force && target.quality == "" {
+		// 视频档位：同角色可能只有一条（唯一索引），先摘掉旧的再挂新的
+		if err := s.store.DeleteEntryRelationsByRole(ctx, payload.EntryID, target.role); err != nil {
+			_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
+			return
+		}
+	}
 	if err := s.store.AddRelation(ctx, payload.EntryID, store.NewRelation{
 		FileID: file.ID, Role: target.role, Quality: target.quality, Source: "transcoded",
 	}); err != nil && !errors.Is(err, store.ErrConflict) {
@@ -165,11 +176,16 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		"size", file.SizeBytes, "dur_ms", time.Since(start).Milliseconds())
 }
 
-// enqueueTranscode 入队并立即唤醒 worker。
+// enqueueTranscode 入队并立即唤醒 worker；force 为真时重新编码并替换旧产物。
 func (s *Server) enqueueTranscode(ctx context.Context, entryID, fileID string, variants ...string) {
+	s.enqueueTranscodeForce(ctx, entryID, fileID, false, variants...)
+}
+
+// enqueueTranscodeForce 是 enqueueTranscode 的带 force 版本。
+func (s *Server) enqueueTranscodeForce(ctx context.Context, entryID, fileID string, force bool, variants ...string) {
 	for _, v := range variants {
 		if err := s.store.EnqueueJob(ctx, "transcode", entryID, fileID, transcodePayload{
-			EntryID: entryID, FileID: fileID, Variant: v,
+			EntryID: entryID, FileID: fileID, Variant: v, Force: force,
 		}); err != nil {
 			s.log.Warn("转码任务入队失败", "entry", entryID, "variant", v, "err", err)
 		}

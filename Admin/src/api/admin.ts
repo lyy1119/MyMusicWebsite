@@ -40,8 +40,12 @@ export async function triggerGc(): Promise<GcResponse> {
 }
 
 /** 为历史 MV 补转浏览器通用版本（后台执行），返回入队数量。 */
-export async function triggerTranscode(): Promise<{ queued: number }> {
-  const { data } = await api.post<{ queued: number }>('/admin/maintenance/transcode');
+export async function triggerTranscode(force = false): Promise<{ queued: number }> {
+  const { data } = await api.post<{ queued: number }>(
+    '/admin/maintenance/transcode',
+    undefined,
+    force ? { params: { force: 1 } } : undefined,
+  );
   return data;
 }
 

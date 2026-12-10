@@ -553,3 +553,24 @@ func (s *Store) EntriesNeedingCover(ctx context.Context) ([]Entry, error) {
 	}
 	return out, rows.Err()
 }
+
+// EntriesHavingRole 返回所有含指定角色关联的条目（force 重转时用）。
+func (s *Store) EntriesHavingRole(ctx context.Context, role string) ([]Entry, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+entryColumns+` FROM media_entries e
+		WHERE e.deleted_at IS NULL
+		  AND EXISTS (SELECT 1 FROM media_relations r WHERE r.entry_id = e.id AND r.role = ?)
+		ORDER BY e.created_at ASC`, role)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Entry
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

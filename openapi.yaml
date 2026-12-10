@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.2.0
+  version: 3.3.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1574,7 +1574,9 @@ paths:
       summary: 为历史 MV 补转浏览器通用版本
       description: |
         给历史内容补齐转码产物并全部入队（立即返回排队数量，后台 worker 执行）：
-        MV 补 video_web 与 video_web_low，无损/Hi-Res 歌曲补 AAC 两档。
+        MV 补 video_web / video_web_720 / video_web_low，无损/Hi-Res 歌曲补 AAC 两档。
+        加 `?force=1` 时**忽略已有产物**强制重新编码并替换旧的网页版（原始文件不受影响，
+        被替换的旧产物引用归零后由 GC 清理）。
       operationId: triggerTranscode
       x-roles: [admin]
       responses:
