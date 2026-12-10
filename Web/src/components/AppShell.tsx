@@ -25,14 +25,15 @@ export function AppShell() {
   const { me, canUpload, status } = useAuth();
   const isGuest = status === 'anonymous';
   const location = useLocation();
+  const { current, mode, miniVideoOpen } = usePlayer();
   // 游客只保留「媒体库」，其余入口需要登录
   const items = isGuest
     ? NAV_ITEMS.filter((item) => item.to === '/songs')
     : NAV_ITEMS.filter((item) => !item.uploadOnly || canUpload);
-  // 播放页有自己的返回栏，隐藏全局品牌栏让内容更聚焦
-  const immersive = location.pathname.startsWith('/play/');
+  // 只有 MV（视频模式）才进入全屏式布局并隐藏全局品牌栏；
+  // 歌曲播放页保留顶栏，与其它页面保持一致。
+  const immersive = location.pathname.startsWith('/play/') && mode === 'video';
   const miniPlayer = useMiniPlayerVisible();
-  const { current, mode, miniVideoOpen } = usePlayer();
   // 视频小窗比音频条高，外壳要相应加大底部留白
   const miniVideo = miniPlayer && current != null && mode === 'video' && miniVideoOpen;
   const rootClass = ['app', miniPlayer ? 'app--mini' : '', miniVideo ? 'app--mini-video' : '']
