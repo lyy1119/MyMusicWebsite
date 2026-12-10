@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import type { CoverSize } from '../api/types';
 import { coverUrl } from '../utils/media';
 import { Icon } from './Icon';
 
 interface CoverProps {
   entryId: string;
   title: string;
-  size?: 'large' | 'small';
+  size?: CoverSize;
   className?: string;
   /** 是否立即加载（播放页大封面需要，列表用 lazy） */
   eager?: boolean;
@@ -31,7 +32,7 @@ export function Cover({ entryId, title, size = 'large', className, eager }: Cove
   if (failed) {
     return (
       <div className={`${classes} cover--placeholder`} data-tone={toneOf(title)} aria-hidden="true">
-        <Icon name="library" size={size === 'small' ? 18 : 28} />
+        <Icon name="library" size={size === 'large' ? 28 : 18} />
       </div>
     );
   }

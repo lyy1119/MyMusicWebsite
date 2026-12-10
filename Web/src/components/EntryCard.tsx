@@ -31,7 +31,7 @@ export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardP
         to={`/entry/${entry.id}`}
         aria-label={`查看 ${entry.title} 详情`}
       >
-        <Cover entryId={entry.id} title={entry.title} className="entry-card__cover" />
+        <Cover entryId={entry.id} title={entry.title} className="entry-card__cover" size="medium" />
         <div className="entry-card__body">
           <p className="entry-card__title">{entry.title}</p>
           <p className="entry-card__sub">{entry.artist || '未知艺术家'}</p>

@@ -89,7 +89,7 @@
 | `video_web` | — | 1080p ≤2.2 Mbps |
 | `video_web_720` | — | 720p ≤1.3 Mbps |
 | `video_web_low` | — | 480p ≤0.7 Mbps |
-| `cover_large` / `cover_small` | — | 512×512 / 64×64 |
+| `cover_large` / `cover_medium` / `cover_small` | — | 512×512（详情）/ 128×128（媒体库卡片）/ 64×64（列表小图） |
 | `lyrics` | — | 歌词文本 |
 
 `source ∈ upload / transcoded / extracted / replaced`，用于区分来源与展示逻辑。
@@ -370,11 +370,12 @@ optionalAuth：只读媒体接口（详情/封面/歌词/流）有令牌则解�
 | POST | `/api/media/entries` | 可上传 | 建条目（见 3.4.4），返回条目 + `audio_entry?` |
 | GET | `/api/media/entries` | 登录 | 列表：`q` `kind` `sort` `owner_id` 分页 |
 | GET | `/api/media/entries/{id}` | 可选登录 | 详情（含 `lyrics` 对象）；游客仅 global |
-| PATCH | `/api/media/entries/{id}` | owner/admin | 元数据、`visibility`、`owner_id`(admin)、`lyrics_id`、`linked_entry_id`、`cover_file_id`、`cover_from_entry_id` |
+| PATCH | `/api/media/entries/{id}` | owner/admin | 元数据、`visibility`、`downloadable`、`owner_id`(admin)、`lyrics_id`、`linked_entry_id`、`cover_file_id`、`cover_from_entry_id` |
 | DELETE | `/api/media/entries/{id}` | owner/admin | 软删除，文件进回收站 |
 | POST | `/api/media/entries/batch-delete` | 登录（逐条校验） | 批量删除：`{ids:[...]}`，最多 200 条，返回 deleted / skipped |
 | GET | `/api/media/entries/{id}/stream` | 可选登录 | 流式播放：`kind=audio\|video`、`quality=...` |
-| GET | `/api/media/entries/{id}/cover` | 可选登录 | 封面：`size=large`（512）\|`small`（64） |
+| GET | `/api/media/entries/{id}/cover` | 可选登录 | 封面：`size=large`（512）\|`medium`（128）\|`small`（64）；缺失时逐级回退，medium 缺失会按需生成 |
+| GET | `/api/media/entries/{id}/download` | 可选登录 | 按码率下载，`quality` 见接口文档；需上传者开启 `downloadable`（所有者/管理员始终可下） |
 | GET | `/api/media/entries/{id}/lyrics` | 可选登录 | 歌词文本（已转 UTF-8，返回 `X-Lyrics-Encoding`） |
 | POST | `/api/media/entries/{id}/cover/regenerate` | owner/admin | 用视频首帧重生成封面 |
 | POST | `/api/media/entries/{id}/transcode` | owner/admin | 单条目强制重转 |

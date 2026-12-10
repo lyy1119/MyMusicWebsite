@@ -232,6 +232,8 @@ CREATE TABLE IF NOT EXISTS media_entries (
     owner_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     visibility   TEXT NOT NULL DEFAULT 'private'
                  CHECK (visibility IN ('private', 'shared', 'global')),
+    -- 是否允许他人下载原始/各码率文件；由上传者或管理员开关
+    downloadable INTEGER NOT NULL DEFAULT 0,
     status       TEXT NOT NULL DEFAULT 'processing'
                  CHECK (status IN ('processing', 'ready', 'failed', 'deleted')),
     play_count   INTEGER NOT NULL DEFAULT 0 CHECK (play_count >= 0),
@@ -257,7 +259,7 @@ CREATE TABLE IF NOT EXISTS media_relations (
     id                      TEXT PRIMARY KEY,
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
-    role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_small')),
+    role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_medium', 'cover_small')),
     quality                 TEXT CHECK (quality IN ('fluent', 'hq', 'lossless', 'hires', 'lossless_ogg')),
     is_primary              INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     source                  TEXT NOT NULL DEFAULT 'upload'

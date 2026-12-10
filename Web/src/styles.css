@@ -4589,3 +4589,58 @@ body.player-fullscreen .mini-player {
   background: var(--accent);
   box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent);
 }
+
+/* ------------------------------ 下载弹层 ------------------------------ */
+
+.download-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.download-list__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.download-list__item:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.download-list__label {
+  font-weight: 600;
+}
+
+.download-list__meta {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.download-list__arrow {
+  transform: rotate(180deg);
+  color: var(--muted);
+  flex: none;
+}
+
+/* 「允许下载」开关激活态 */
+.mine-row__actions .icon-btn.is-active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { batchDeleteEntries, deleteEntry, listEntries } from '../api/entries';
+import { batchDeleteEntries, deleteEntry, listEntries, updateEntry } from '../api/entries';
 import type { MediaEntrySummary, SortOption } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
@@ -56,6 +56,8 @@ export function MinePage() {
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
+  // 正在切换「允许下载」的条目 id
+  const [togglingDownload, setTogglingDownload] = useState<string | null>(null);
   const reloadPage = () => setReloadToken((value) => value + 1);
 
   useEffect(() => {
@@ -122,6 +124,24 @@ export function MinePage() {
   function exitSelectMode() {
     setSelectMode(false);
     setSelected([]);
+  }
+
+  /** 切换「允许下载」：仅上传者/管理员可用，后端会再校验一次 */
+  async function toggleDownloadable(item: MediaEntrySummary) {
+    if (togglingDownload) return;
+    setTogglingDownload(item.id);
+    setError(null);
+    const next = !item.downloadable;
+    try {
+      await updateEntry(item.id, { downloadable: next });
+      setItems((current) =>
+        current.map((row) => (row.id === item.id ? { ...row, downloadable: next } : row)),
+      );
+    } catch (err) {
+      setError(getErrorMessage(err, '设置失败'));
+    } finally {
+      setTogglingDownload(null);
+    }
   }
 
   async function handleBatchDelete() {
@@ -269,7 +289,7 @@ export function MinePage() {
                   <Cover
                     entryId={item.id}
                     title={item.title}
-                    size="small"
+                    size="medium"
                     className="mine-row__cover"
                   />
 
@@ -302,6 +322,17 @@ export function MinePage() {
 
                 {!selectMode && (
                   <div className="mine-row__actions">
+                    <button
+                      type="button"
+                      className={`icon-btn${item.downloadable ? ' is-active' : ''}`}
+                      aria-label={item.downloadable ? `关闭《${item.title}》的下载` : `允许下载《${item.title}》`}
+                      aria-pressed={item.downloadable}
+                      title={item.downloadable ? '已允许下载（点击关闭）' : '允许下载'}
+                      disabled={togglingDownload === item.id}
+                      onClick={() => void toggleDownloadable(item)}
+                    >
+                      <Icon name="download" size={16} />
+                    </button>
                     <button
                       type="button"
                       className="icon-btn"

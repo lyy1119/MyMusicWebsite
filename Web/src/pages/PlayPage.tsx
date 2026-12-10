@@ -10,6 +10,7 @@ import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
+import { DownloadDialog } from '../components/DownloadDialog';
 import { QualityMenu } from '../components/QualityMenu';
 import { ShareButton } from '../components/ShareButton';
 import { PlayQueueDialog } from '../components/PlayQueueDialog';
@@ -87,6 +88,7 @@ export function PlayPage() {
   const [error, setError] = useState<string | null>(null);
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const [addingToPlaylist, setAddingToPlaylist] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
 
   const [lyrics, setLyrics] = useState<LrcLine[]>([]);
@@ -568,6 +570,11 @@ export function PlayPage() {
 
   const extraButtons = (
     <>
+      {entry.downloadable && (entry.download_options?.length ?? 0) > 0 && (
+        <button type="button" className="link-btn" onClick={() => setDownloading(true)}>
+          <Icon name="download" size={15} /> 下载
+        </button>
+      )}
       {canSwitchKind && (
         <button type="button" className="link-btn" onClick={switchMode}>
           {videoMode ? '听音频' : '看 MV'}
@@ -810,6 +817,16 @@ export function PlayPage() {
         <PlayQueueDialog
           onClose={() => setQueueOpen(false)}
           onSelect={(nextIndex) => advanceTo(nextIndex)}
+        />
+      )}
+
+      {downloading && entry.download_options && (
+        <DownloadDialog
+          entryId={entry.id}
+          title={entry.title}
+          artist={entry.artist}
+          options={entry.download_options}
+          onClose={() => setDownloading(false)}
         />
       )}
 

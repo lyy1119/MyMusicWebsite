@@ -73,7 +73,7 @@ func TestSendCodeRateLimit(t *testing.T) {
 		t.Fatalf("first send: %v", err)
 	}
 	if _, err := svc.SendCode(ctx, "bob@example.com", "login"); err != ErrRateLimited {
-		t.Fatalf("60 秒内再次发送应被限流，得到 %v", err)
+		t.Fatalf("短时间内再次发送应被限流，得到 %v", err)
 	}
 }
 

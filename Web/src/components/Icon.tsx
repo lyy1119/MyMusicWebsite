@@ -35,6 +35,7 @@ export type IconName =
   | 'share'
   | 'play-list'
   | 'settings'
+  | 'download'
   | 'layout-split'
   | 'image';
 
@@ -198,6 +199,14 @@ export function Icon({ name, size = 22, className, filled }: IconProps) {
         <svg {...common} {...stroke}>
           <path d="M12 5v14" />
           <path d="M6 13l6 6 6-6" />
+        </svg>
+      );
+    case 'download':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M12 3v12" />
+          <path d="M7 11l5 5 5-5" />
+          <path d="M4 20h16" />
         </svg>
       );
     case 'settings':

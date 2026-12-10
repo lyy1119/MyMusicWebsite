@@ -336,6 +336,10 @@ func (s *Server) resolveCover(r *http.Request, ownerID, coverFileID string, audi
 	if err != nil {
 		return nil, err
 	}
+	medium, err := media.RenderCover(img, media.CoverMediumSize)
+	if err != nil {
+		return nil, err
+	}
 	small, err := media.RenderCover(img, media.CoverSmallSize)
 	if err != nil {
 		return nil, err
@@ -345,12 +349,17 @@ func (s *Server) resolveCover(r *http.Request, ownerID, coverFileID string, audi
 	if err != nil {
 		return nil, err
 	}
+	mediumFile, err := s.registerGeneratedBytes(r, ownerID, "cover_medium"+medium.Ext, medium.Data, medium.MIME)
+	if err != nil {
+		return nil, err
+	}
 	smallFile, err := s.registerGeneratedBytes(r, ownerID, "cover_small"+small.Ext, small.Data, small.MIME)
 	if err != nil {
 		return nil, err
 	}
 	return []store.NewRelation{
 		{FileID: largeFile.ID, Role: "cover_large", Source: "extracted"},
+		{FileID: mediumFile.ID, Role: "cover_medium", Source: "extracted"},
 		{FileID: smallFile.ID, Role: "cover_small", Source: "extracted"},
 	}, nil
 }
@@ -512,6 +521,7 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		Description      *string `json:"description"`
 		AdminNote        *string `json:"admin_note"`
 		Visibility       *string `json:"visibility"`
+		Downloadable     *bool   `json:"downloadable"`
 		TrackNo          *int64  `json:"track_no"`
 		ReleaseYear      *int64  `json:"release_year"`
 		LyricsID         *string `json:"lyrics_id"`
@@ -632,7 +642,8 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		OwnerID: body.OwnerID,
 		Title:   body.Title, Artist: body.Artist, Album: body.Album, Genre: body.Genre,
 		Description: body.Description, AdminNote: body.AdminNote, Visibility: body.Visibility,
-		TrackNo: body.TrackNo, ReleaseYear: body.ReleaseYear,
+		Downloadable: body.Downloadable,
+		TrackNo:      body.TrackNo, ReleaseYear: body.ReleaseYear,
 	})
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "更新失败", err.Error())
@@ -685,14 +696,31 @@ func (s *Server) handleEntryCover(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "条目不存在", "")
 		return
 	}
-	role := "cover_large"
-	if r.URL.Query().Get("size") == "small" {
-		role = "cover_small"
+	want := r.URL.Query().Get("size")
+	// 缺失时按「medium → large → small」逐级回退；medium 缺失会即时从大图生成并入库
+	fallbacks := map[string][]string{
+		"small":  {"cover_small", "cover_medium", "cover_large"},
+		"medium": {"cover_medium", "cover_large", "cover_small"},
+		"large":  {"cover_large", "cover_medium", "cover_small"},
+	}[want]
+	if len(fallbacks) == 0 {
+		fallbacks = []string{"cover_large", "cover_medium", "cover_small"}
+	}
+	// medium 是后加的档位：老条目的封面没有它，这里按需生成一次
+	if want == "medium" && !hasCoverRole(e, "cover_medium") {
+		if rel, err := s.ensureCoverMedium(r, e); err == nil && rel != nil {
+			e.Relations = append(e.Relations, *rel)
+		}
 	}
 	var target *store.File
-	for i := range e.Relations {
-		if e.Relations[i].Role == role {
-			target = &e.Relations[i].File
+	for _, role := range fallbacks {
+		for i := range e.Relations {
+			if e.Relations[i].Role == role {
+				target = &e.Relations[i].File
+				break
+			}
+		}
+		if target != nil {
 			break
 		}
 	}
@@ -921,6 +949,9 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"lyrics_file_id": lyricsFileID, "has_cover": hasCover,
 		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
+		// 下载：是否开放由上传者控制；开放时给出各码位文件供前端列成菜单
+		"downloadable":     e.Downloadable,
+		"download_options": downloadOptions(e),
 	}
 }
 
@@ -1208,12 +1239,20 @@ func (s *Server) videoCoverRelations(ctx context.Context, ownerID string, video 
 	if err != nil {
 		return nil, err
 	}
+	medium, err := media.RenderCover(img, media.CoverMediumSize)
+	if err != nil {
+		return nil, err
+	}
 	small, err := media.RenderCover(img, media.CoverSmallSize)
 	if err != nil {
 		return nil, err
 	}
 
 	largeFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_large"+large.Ext, large.Data, large.MIME)
+	if err != nil {
+		return nil, err
+	}
+	mediumFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_medium"+medium.Ext, medium.Data, medium.MIME)
 	if err != nil {
 		return nil, err
 	}
@@ -1224,6 +1263,7 @@ func (s *Server) videoCoverRelations(ctx context.Context, ownerID string, video 
 	// source 用 extracted：表示由源视频派生出来的（CHECK 约束里已有的取值）
 	return []store.NewRelation{
 		{FileID: largeFile.ID, Role: "cover_large", Source: "extracted"},
+		{FileID: mediumFile.ID, Role: "cover_medium", Source: "extracted"},
 		{FileID: smallFile.ID, Role: "cover_small", Source: "extracted"},
 	}, nil
 }
@@ -1231,11 +1271,10 @@ func (s *Server) videoCoverRelations(ctx context.Context, ownerID string, video 
 // replaceCover 把条目的封面替换为指定图片文件（空字符串表示移除）。
 // 会重新渲染大图/小图两份，并按 sha256 去重入库——封面和其它资源一样都走 files 表。
 func (s *Server) replaceCover(r *http.Request, entryID, ownerID, imageFileID string) error {
-	if err := s.store.DeleteEntryRelationsByRole(r.Context(), entryID, "cover_large"); err != nil {
-		return err
-	}
-	if err := s.store.DeleteEntryRelationsByRole(r.Context(), entryID, "cover_small"); err != nil {
-		return err
+	for _, role := range []string{"cover_large", "cover_medium", "cover_small"} {
+		if err := s.store.DeleteEntryRelationsByRole(r.Context(), entryID, role); err != nil {
+			return err
+		}
 	}
 	if imageFileID == "" {
 		return nil
@@ -1264,11 +1303,19 @@ func (s *Server) replaceCover(r *http.Request, entryID, ownerID, imageFileID str
 	if err != nil {
 		return err
 	}
+	medium, err := media.RenderCover(decoded, media.CoverMediumSize)
+	if err != nil {
+		return err
+	}
 	small, err := media.RenderCover(decoded, media.CoverSmallSize)
 	if err != nil {
 		return err
 	}
 	largeFile, err := s.registerGeneratedBytes(r, ownerID, "cover_large"+large.Ext, large.Data, large.MIME)
+	if err != nil {
+		return err
+	}
+	mediumFile, err := s.registerGeneratedBytes(r, ownerID, "cover_medium"+medium.Ext, medium.Data, medium.MIME)
 	if err != nil {
 		return err
 	}
@@ -1278,6 +1325,7 @@ func (s *Server) replaceCover(r *http.Request, entryID, ownerID, imageFileID str
 	}
 	for _, rel := range []store.NewRelation{
 		{FileID: largeFile.ID, Role: "cover_large", Source: "upload"},
+		{FileID: mediumFile.ID, Role: "cover_medium", Source: "upload"},
 		{FileID: smallFile.ID, Role: "cover_small", Source: "upload"},
 	} {
 		if err := s.store.AddRelation(r.Context(), entryID, rel); err != nil {
@@ -1299,11 +1347,13 @@ func (s *Server) adoptCoverFromEntry(r *http.Request, targetID, sourceID string,
 		return fmt.Errorf("看不到该作品的封面")
 	}
 
-	var large, small *store.Relation
+	var large, medium, small *store.Relation
 	for i := range source.Relations {
 		switch source.Relations[i].Role {
 		case "cover_large":
 			large = &source.Relations[i]
+		case "cover_medium":
+			medium = &source.Relations[i]
 		case "cover_small":
 			small = &source.Relations[i]
 		}
@@ -1312,16 +1362,22 @@ func (s *Server) adoptCoverFromEntry(r *http.Request, targetID, sourceID string,
 		return fmt.Errorf("来源作品没有封面")
 	}
 
-	if err := s.store.DeleteEntryRelationsByRole(r.Context(), targetID, "cover_large"); err != nil {
-		return err
-	}
-	if err := s.store.DeleteEntryRelationsByRole(r.Context(), targetID, "cover_small"); err != nil {
-		return err
+	for _, role := range []string{"cover_large", "cover_medium", "cover_small"} {
+		if err := s.store.DeleteEntryRelationsByRole(r.Context(), targetID, role); err != nil {
+			return err
+		}
 	}
 	if err := s.store.AddRelation(r.Context(), targetID, store.NewRelation{
 		FileID: large.File.ID, Role: "cover_large", Source: "replaced",
 	}); err != nil {
 		return err
+	}
+	if medium != nil {
+		if err := s.store.AddRelation(r.Context(), targetID, store.NewRelation{
+			FileID: medium.File.ID, Role: "cover_medium", Source: "replaced",
+		}); err != nil {
+			return err
+		}
 	}
 	if small != nil {
 		if err := s.store.AddRelation(r.Context(), targetID, store.NewRelation{
@@ -1594,4 +1650,56 @@ func (s *Server) handleBatchDeleteEntries(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{
 		"deleted": deleted, "skipped": skipped, "total": len(body.IDs),
 	})
+}
+
+// hasCoverRole 判断条目是否已有某个封面档位。
+func hasCoverRole(e store.Entry, role string) bool {
+	for i := range e.Relations {
+		if e.Relations[i].Role == role {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureCoverMedium 为老条目按需补出 128×128 封面：
+// 从大图重新渲染一份、按 sha256 去重入库并挂上关系，失败时返回 nil（调用方回退到大图）。
+func (s *Server) ensureCoverMedium(r *http.Request, e store.Entry) (*store.Relation, error) {
+	var large *store.File
+	for i := range e.Relations {
+		if e.Relations[i].Role == "cover_large" {
+			large = &e.Relations[i].File
+			break
+		}
+	}
+	if large == nil {
+		return nil, nil
+	}
+	absPath, err := s.absMediaPath(large.StoragePath)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(absPath)
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := media.DecodeImage(raw)
+	if err != nil {
+		return nil, err
+	}
+	medium, err := media.RenderCover(img, media.CoverMediumSize)
+	if err != nil {
+		return nil, err
+	}
+	file, err := s.registerGeneratedBytesCtx(r.Context(), e.OwnerID, "cover_medium"+medium.Ext, medium.Data, medium.MIME)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.AddRelation(r.Context(), e.ID, store.NewRelation{
+		FileID: file.ID, Role: "cover_medium", Source: "replaced",
+	}); err != nil {
+		return nil, err
+	}
+	rel := store.Relation{File: file, Role: "cover_medium"}
+	return &rel, nil
 }

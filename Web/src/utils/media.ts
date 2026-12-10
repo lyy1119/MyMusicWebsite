@@ -1,14 +1,22 @@
 import { mediaUrl } from '../api/client';
-import type { EntryKind, MediaRelation, Quality } from '../api/types';
+import type { CoverSize, EntryKind, MediaRelation, Quality } from '../api/types';
 
-/** 封面：?size=large|small + access_token */
-export function coverUrl(entryId: string, size: 'large' | 'small' = 'large'): string {
+/**
+ * 封面：?size=large(512) | medium(128) | small(64) + access_token
+ * 媒体库卡片用 medium，列表小图用 small，详情/播放用 large。
+ */
+export function coverUrl(entryId: string, size: CoverSize = 'large'): string {
   return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/cover`, { size });
 }
 
 /** 音频/视频流：支持 Range，quality 缺省交给后端默认。 */
 export function streamUrl(entryId: string, kind: 'audio' | 'video', quality?: Quality): string {
   return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/stream`, { kind, quality });
+}
+
+/** 按码率下载：/media/entries/{id}/download?quality=...（会带上 access_token） */
+export function downloadUrl(entryId: string, quality: string): string {
+  return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/download`, { quality });
 }
 
 /** 歌词原文（text/plain，可能 404）。 */

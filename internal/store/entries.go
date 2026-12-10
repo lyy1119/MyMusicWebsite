@@ -9,26 +9,28 @@ import (
 
 // Entry 对应 media_entries（Readme 里的 Songs 逻辑实体）。
 type Entry struct {
-	ID                 string     `json:"id"`
-	Kind               string     `json:"kind"`
-	Title              string     `json:"title"`
-	Artist             *string    `json:"artist"`
-	Album              *string    `json:"album"`
-	TrackNo            *int64     `json:"track_no"`
-	ReleaseYear        *int64     `json:"release_year"`
-	Genre              *string    `json:"genre"`
-	Description        *string    `json:"description"`
-	AdminNote          *string    `json:"admin_note"`
-	LinkedMVEntryID    *string    `json:"linked_mv_entry_id"`
-	LinkedAudioEntryID *string    `json:"linked_audio_entry_id"`
-	OwnerID            string     `json:"owner_id"`
-	Visibility         string     `json:"visibility"`
-	Status             string     `json:"status"`
-	PlayCount          int64      `json:"play_count"`
-	CreatedAt          int64      `json:"created_at"`
-	UpdatedAt          int64      `json:"updated_at"`
-	DeletedAt          *int64     `json:"deleted_at,omitempty"`
-	Relations          []Relation `json:"relations,omitempty"`
+	ID                 string  `json:"id"`
+	Kind               string  `json:"kind"`
+	Title              string  `json:"title"`
+	Artist             *string `json:"artist"`
+	Album              *string `json:"album"`
+	TrackNo            *int64  `json:"track_no"`
+	ReleaseYear        *int64  `json:"release_year"`
+	Genre              *string `json:"genre"`
+	Description        *string `json:"description"`
+	AdminNote          *string `json:"admin_note"`
+	LinkedMVEntryID    *string `json:"linked_mv_entry_id"`
+	LinkedAudioEntryID *string `json:"linked_audio_entry_id"`
+	OwnerID            string  `json:"owner_id"`
+	Visibility         string  `json:"visibility"`
+	// Downloadable 是否允许他人下载各码率文件（由上传者/管理员控制）
+	Downloadable bool       `json:"downloadable"`
+	Status       string     `json:"status"`
+	PlayCount    int64      `json:"play_count"`
+	CreatedAt    int64      `json:"created_at"`
+	UpdatedAt    int64      `json:"updated_at"`
+	DeletedAt    *int64     `json:"deleted_at,omitempty"`
+	Relations    []Relation `json:"relations,omitempty"`
 }
 
 // Relation 是实体与物理文件的关联，附带文件信息便于前端直接展示。
@@ -53,15 +55,15 @@ type NewRelation struct {
 
 const entryColumns = `id, kind, title, artist, album, track_no, release_year, genre,
 	description, admin_note, linked_mv_entry_id, linked_audio_entry_id,
-	owner_id, visibility, status, play_count, created_at, updated_at, deleted_at`
+	owner_id, visibility, downloadable, status, play_count, created_at, updated_at, deleted_at`
 
 func scanEntry(sc interface{ Scan(...any) error }) (Entry, error) {
 	var e Entry
 	var artist, album, genre, desc, note, linkedMV, linkedAudio sql.NullString
 	var trackNo, year, deleted sql.NullInt64
 	err := sc.Scan(&e.ID, &e.Kind, &e.Title, &artist, &album, &trackNo, &year, &genre,
-		&desc, &note, &linkedMV, &linkedAudio, &e.OwnerID, &e.Visibility, &e.Status, &e.PlayCount,
-		&e.CreatedAt, &e.UpdatedAt, &deleted)
+		&desc, &note, &linkedMV, &linkedAudio, &e.OwnerID, &e.Visibility, &e.Downloadable,
+		&e.Status, &e.PlayCount, &e.CreatedAt, &e.UpdatedAt, &deleted)
 	if err != nil {
 		return e, err
 	}
@@ -88,13 +90,14 @@ func (s *Store) CreateEntry(ctx context.Context, e Entry, rels []NewRelation) (E
 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO media_entries
 		(id, kind, title, artist, album, track_no, release_year, genre, description,
-		 admin_note, linked_mv_entry_id, linked_audio_entry_id, owner_id, visibility, status)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 admin_note, linked_mv_entry_id, linked_audio_entry_id, owner_id, visibility,
+		 downloadable, status)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		e.ID, e.Kind, e.Title, nullStrPtr(e.Artist), nullStrPtr(e.Album),
 		nullIntPtr(e.TrackNo), nullIntPtr(e.ReleaseYear), nullStrPtr(e.Genre),
 		nullStrPtr(e.Description), nullStrPtr(e.AdminNote),
 		nullStrPtr(e.LinkedMVEntryID), nullStrPtr(e.LinkedAudioEntryID),
-		e.OwnerID, e.Visibility, e.Status); err != nil {
+		e.OwnerID, e.Visibility, boolToInt(e.Downloadable), e.Status); err != nil {
 		if isUniqueErr(err) {
 			return Entry{}, ErrConflict
 		}
@@ -302,6 +305,7 @@ type EntryPatch struct {
 	Description        *string
 	AdminNote          *string
 	Visibility         *string
+	Downloadable       *bool
 	TrackNo            *int64
 	ReleaseYear        *int64
 }
@@ -348,6 +352,10 @@ func (s *Store) UpdateEntry(ctx context.Context, id string, p EntryPatch) (Entry
 	if p.Visibility != nil {
 		sets = append(sets, "visibility = ?")
 		args = append(args, *p.Visibility)
+	}
+	if p.Downloadable != nil {
+		sets = append(sets, "downloadable = ?")
+		args = append(args, boolToInt(*p.Downloadable))
 	}
 	if p.TrackNo != nil {
 		sets = append(sets, "track_no = ?")

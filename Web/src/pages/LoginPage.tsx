@@ -64,7 +64,7 @@ export function LoginPage() {
     setSending(true);
     try {
       await requestEmailCode(target);
-      setCountdown(60);
+      setCountdown(10); // 与后端重发间隔一致
       setNotice('验证码已发送，请查收邮件（10 分钟内有效）');
     } catch (err) {
       setError(getErrorMessage(err, '验证码发送失败'));

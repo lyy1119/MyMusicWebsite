@@ -160,6 +160,16 @@ func (s *Store) ensureSchemaUpgrades(ctx context.Context) error {
 		}
 	}
 
+	// v12：条目是否允许下载（由上传者控制）
+	if has, err := s.hasColumn(ctx, "media_entries", "downloadable"); err != nil {
+		return err
+	} else if !has {
+		if _, err := s.db.ExecContext(ctx,
+			`ALTER TABLE media_entries ADD COLUMN downloadable INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+
 	// v7：条目之间互相关联（歌曲 ↔ MV）
 	for _, col := range []struct{ name, ddl string }{
 		{"linked_mv_entry_id", `ALTER TABLE media_entries ADD COLUMN linked_mv_entry_id TEXT REFERENCES media_entries(id) ON DELETE SET NULL`},

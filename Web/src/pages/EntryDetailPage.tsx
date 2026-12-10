@@ -4,6 +4,7 @@ import { getEntry } from '../api/entries';
 import type { MediaEntry, PlayLocationState } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
+import { DownloadDialog } from '../components/DownloadDialog';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
@@ -30,6 +31,7 @@ export function EntryDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [reloadToken] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
 
   useEffect(() => {
@@ -176,6 +178,11 @@ export function EntryDetailPage() {
         <button type="button" className="btn btn--ghost" onClick={() => setAdding(true)}>
           <Icon name="plus" size={16} /> 加入歌单
         </button>
+        {entry.downloadable && (entry.download_options?.length ?? 0) > 0 && (
+          <button type="button" className="btn btn--ghost" onClick={() => setDownloading(true)}>
+            <Icon name="download" size={16} /> 下载
+          </button>
+        )}
         <span className="btn btn--ghost entry-detail__share">
           <ShareButton entryId={entry.id} visibility={entry.visibility} />
         </span>
@@ -264,6 +271,16 @@ export function EntryDetailPage() {
           <h2 className="panel__title">简介</h2>
           <p className="entry-detail__desc">{entry.description}</p>
         </article>
+      )}
+
+      {downloading && entry.download_options && (
+        <DownloadDialog
+          entryId={entry.id}
+          title={entry.title}
+          artist={entry.artist}
+          options={entry.download_options}
+          onClose={() => setDownloading(false)}
+        />
       )}
 
       {adding && <AddToPlaylistDialog entry={entry} onClose={() => setAdding(false)} />}

@@ -37,7 +37,7 @@ const (
 	RefreshTTL     = 30 * 24 * time.Hour
 	CodeTTL        = 10 * time.Minute
 	CodeMaxRetry   = 5
-	CodeResendWait = 60 * time.Second
+	CodeResendWait = 10 * time.Second
 )
 
 type Service struct {
@@ -107,7 +107,7 @@ func VerifyPassword(encoded, password string) bool {
 const codeAlphabet = "0123456789"
 
 // SendCode 生成 6 位验证码并写入缓存；返回明文仅用于本地无 SMTP 时打印。
-// 同一邮箱 60 秒内只允许一次（Redis 自增 + TTL）。
+// 同一邮箱 10 秒内只允许一次（Redis 自增 + TTL）。
 func (s *Service) SendCode(ctx context.Context, email, purpose string) (string, error) {
 	rlKey := "auth:code:ratelimit:" + email
 	n, err := s.kv.Incr(ctx, rlKey, CodeResendWait)

@@ -81,7 +81,7 @@ func (s *Server) handleRequestCode(w http.ResponseWriter, r *http.Request) {
 
 	code, err := s.auth.SendCode(r.Context(), body.Email, body.Purpose)
 	if errors.Is(err, auth.ErrRateLimited) {
-		writeProblem(w, http.StatusTooManyRequests, "请求过于频繁", "同一邮箱 60 秒内只能请求一次验证码")
+		writeProblem(w, http.StatusTooManyRequests, "请求过于频繁", "同一邮箱 10 秒内只能请求一次验证码")
 		return
 	}
 	if err != nil {

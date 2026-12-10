@@ -22,8 +22,10 @@ import (
 
 // 封面尺寸对齐 Readme 1.3：大图 512x512、小图 64x64。
 const (
-	CoverLargeSize = 512
-	CoverSmallSize = 64
+	// 封面三档尺寸：512 详情大图、128 媒体库卡片图标、64 列表小图
+	CoverLargeSize  = 512
+	CoverMediumSize = 128
+	CoverSmallSize  = 64
 )
 
 // SavedImage 是生成后的图片文件信息。

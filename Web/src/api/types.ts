@@ -104,6 +104,19 @@ export interface QualitySet {
   qualities: Quality[];
 }
 
+/** 封面尺寸：large=512、medium=128（媒体库卡片）、small=64（列表小图） */
+export type CoverSize = 'large' | 'medium' | 'small';
+
+/** 可下载的码率档位（GET /api/media/entries/{id}/download?quality=） */
+export interface DownloadOption {
+  quality: string;
+  label: string;
+  kind: 'audio' | 'video';
+  mime_type: string;
+  size_bytes: number;
+  ext: string;
+}
+
 export interface MediaEntrySummary {
   id: string;
   kind: EntryKind;
@@ -113,6 +126,8 @@ export interface MediaEntrySummary {
   duration_ms: number | null;
   status: EntryStatus;
   visibility: Visibility;
+  /** 上传者是否开放下载（详情页展示下载入口） */
+  downloadable?: boolean;
   owner_id: string;
   play_count: number;
   qualities: Quality[];
@@ -170,6 +185,8 @@ export interface MediaEntry extends MediaEntrySummary {
   release_year: number | null;
   genre: string | null;
   relations: MediaRelation[];
+  /** 可下载的码率档位（仅在开启下载时有意义） */
+  download_options?: DownloadOption[];
   updated_at: string | number;
   /** 详情接口额外返回：当前挂着的歌词库记录（没挂时后端直接省略该字段） */
   lyrics?: Lyric | null;
@@ -202,6 +219,8 @@ export interface UpdateEntryPayload {
   genre?: string;
   description?: string;
   visibility?: Visibility;
+  /** 是否允许他人下载（由上传者或管理员设置） */
+  downloadable?: boolean;
   track_no?: number;
   release_year?: number;
   /** 歌词库记录 id；传空串表示解除已挂歌词 */
