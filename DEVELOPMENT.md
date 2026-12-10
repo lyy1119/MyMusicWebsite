@@ -459,6 +459,12 @@ src/
 
 关键设计：
 
+- **控件主题色**：`theme.ts` 由 `#rrggbb` 在 JS 里推导出 `--accent` / `--accent-strong` / `--accent-soft`
+  三个变量（深色主题往白偏、浅色往黑偏，soft 用低透明度 rgba），**不使用 CSS `color-mix`**——
+  旧内核不支持时整条变量会失效，表现为「部分控件突然没颜色」。
+  三处保证一致：`index.html` 首屏内联脚本（防闪烁）、`applyTheme`（切明暗时重算）、
+  `AuthProvider` 的状态派生 effect（任何路径改到 accent 都会重新应用到 DOM）。
+
 - **全局播放器**：`<audio>`/`<video>` 常驻 `body`，通过 `useSyncExternalStore` 暴露快照；
   切歌用单例状态机，视频用「fixed 覆盖层 + 占位框矩形同步」的方式显示（避免移动 DOM 节点导致的首帧不绘制）。
 - **播放队列**：`queue.ts` 提供纯函数（增删/移位规划），`player.ts` 执行副作用。

@@ -44,22 +44,71 @@ export function setStoredAccent(color: string): void {
   }
 }
 
+/* ------------------------------ 控件主题色 ------------------------------ */
+
+export interface AccentPalette {
+  accent: string;
+  strong: string;
+  soft: string;
+}
+
+function hexToRgb(hex: string): [number, number, number] | null {
+  if (!isHexColor(hex)) return null;
+  return [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+}
+
+function toHex(value: number): string {
+  return Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0');
+}
+
+/** 把颜色按比例混向目标色（ratio=0 返回原色，1 返回目标色）。 */
+function mix(rgb: [number, number, number], target: [number, number, number], ratio: number): string {
+  const [r, g, b] = rgb;
+  return `#${toHex(r + (target[0] - r) * ratio)}${toHex(g + (target[1] - g) * ratio)}${toHex(
+    b + (target[2] - b) * ratio,
+  )}`;
+}
+
+/**
+ * 由主题色推导出三档变量。
+ * 不再使用 CSS color-mix：旧内核（Safari < 16.2 等）不支持时会让变量整条失效，
+ * 表现为「某些控件突然没颜色」。这里直接算出十六进制与 rgba。
+ */
+export function accentPalette(color: string, dark = false): AccentPalette | null {
+  const rgb = hexToRgb(color);
+  if (!rgb) return null;
+  const [r, g, b] = rgb;
+  return {
+    accent: color.toLowerCase(),
+    // 深色主题下往白偏（提亮），浅色主题下往黑偏（加深），保证对比度
+    strong: dark ? mix(rgb, [255, 255, 255], 0.32) : mix(rgb, [0, 0, 0], 0.2),
+    // 低透明度版本：两种主题下都能作为浅色底
+    soft: `rgba(${r}, ${g}, ${b}, ${dark ? 0.22 : 0.14})`,
+  };
+}
+
 /**
  * 应用控件主题色：只覆写 --accent 系列变量，其余颜色继续跟随明暗主题。
- * 传入空串则恢复内置默认色（移除内联覆盖）。
+ * 传入空值则恢复内置默认色（移除内联覆盖）。
+ * 每次调用都根据当前生效的明暗主题重新推导 strong/soft。
  */
-export function applyAccent(color: string): void {
+export function applyAccent(color?: string | null): void {
   const root = document.documentElement;
-  if (!color) {
+  const dark = root.dataset.theme === 'dark';
+  const palette = color ? accentPalette(color, dark) : null;
+  if (!palette) {
     root.style.removeProperty('--accent');
     root.style.removeProperty('--accent-strong');
     root.style.removeProperty('--accent-soft');
     return;
   }
-  root.style.setProperty('--accent', color);
-  // strong 用同色加深，soft 用同色低透明度，保证深浅两种主题下都可读
-  root.style.setProperty('--accent-strong', `color-mix(in srgb, ${color} 78%, #000)`);
-  root.style.setProperty('--accent-soft', `color-mix(in srgb, ${color} 20%, transparent)`);
+  root.style.setProperty('--accent', palette.accent);
+  root.style.setProperty('--accent-strong', palette.strong);
+  root.style.setProperty('--accent-soft', palette.soft);
 }
 
 export const THEME_COLORS: Record<ResolvedTheme, string> = {
@@ -112,6 +161,9 @@ export function applyResolvedTheme(resolved: ResolvedTheme): void {
 export function applyTheme(mode: ColorScheme): ResolvedTheme {
   const resolved = resolveTheme(mode);
   applyResolvedTheme(resolved);
+  // 切换明暗后，主题色的 strong/soft 需要按新背景重新推导；
+  // 否则「浅色下加深」的派生色会在深色主题里显得发闷。
+  applyAccent(getStoredAccent());
   return resolved;
 }
 

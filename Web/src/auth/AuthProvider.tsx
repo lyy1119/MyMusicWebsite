@@ -29,9 +29,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setColorSchemeState(next);
   }, []);
 
-  /** 把控件主题色落地：localStorage + CSS 变量 + 状态。 */
+  /**
+   * 把控件主题色落地：localStorage + CSS 变量 + 状态。
+   *
+   * 区分「服务端没这个字段」与「服务端明确是空串」：
+   *   - undefined（旧版后端）→ 回退本地缓存
+   *   - 空串（用户点过恢复默认）→ 一律清空，不能再用本地旧值盖回去，
+   *     否则会出现「恢复了默认，换个页面/重登又变回原来的颜色」
+   */
   const syncAccent = useCallback((color: string | undefined | null) => {
-    const next = isHexColor(color) ? color : getStoredAccent();
+    const next = color === undefined || color === null ? getStoredAccent() : isHexColor(color) ? color : '';
     setStoredAccent(next);
     applyAccent(next);
     setAccentState(next);
@@ -90,9 +97,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setMe(next);
       setStatus('authenticated');
       syncTheme(next.preferences?.color_scheme);
+      syncAccent(next.preferences?.accent);
       return next;
     },
-    [syncTheme],
+    [syncTheme, syncAccent],
   );
 
   const signOut = useCallback(async () => {
@@ -175,6 +183,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next = await updateMe(payload);
     setMe(next);
   }, []);
+
+  // 兜底：无论从哪条路径改到 accent（登录、拉取、设置页、外部写入），
+  // 都以状态为准重新应用到 DOM，避免某条路径漏调用导致颜色「时有时无」。
+  useEffect(() => {
+    applyAccent(accent);
+  }, [accent, colorScheme]);
 
   const value = useMemo(
     () => ({
