@@ -55,6 +55,7 @@ const BLANK_DURATION = 0.1;
 /** 播放页：曲目信息、歌词、进度拖动、上下首、加入歌单。 */
 const REPEAT_ICONS = {
   single: 'single-play',
+  sequential: 'play-list',
   all: 'repeat',
   shuffle: 'shuffle',
   one: 'repeat-one',

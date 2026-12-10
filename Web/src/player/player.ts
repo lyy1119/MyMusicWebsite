@@ -33,12 +33,21 @@ export type PlayMode = 'audio' | 'video';
  *   shuffle 随机播放：自动切歌时随机挑一首（不与当前重复）
  *   one     单曲循环：当前这首反复播放
  */
-export type RepeatMode = 'single' | 'all' | 'shuffle' | 'one';
+/**
+ * 循环方式：
+ *   single     单曲播放：播完当前这一首就停
+ *   sequential 列表播放：按队列顺序播完整个列表后停止
+ *   all        列表循环：播完最后一首回到第一首
+ *   shuffle    随机播放：自动切歌时随机挑一首
+ *   one        单曲循环：当前这首反复播放
+ */
+export type RepeatMode = 'single' | 'sequential' | 'all' | 'shuffle' | 'one';
 
-export const REPEAT_MODES: RepeatMode[] = ['single', 'all', 'shuffle', 'one'];
+export const REPEAT_MODES: RepeatMode[] = ['single', 'sequential', 'all', 'shuffle', 'one'];
 
 export const REPEAT_LABELS: Record<RepeatMode, string> = {
   single: '单曲播放',
+  sequential: '列表播放',
   all: '列表循环',
   shuffle: '随机播放',
   one: '单曲循环',
@@ -886,6 +895,21 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
       void media.play().catch(() => undefined);
       return;
     }
+    // 列表播放：顺序播到底就停，不回到开头
+    if (repeatMode === 'sequential') {
+      if (queue.length > 1 && index >= 0 && index < queue.length - 1) {
+        goToIndex(index + 1);
+        return;
+      }
+      try {
+        media.currentTime = 0;
+      } catch {
+        // 忽略
+      }
+      update({ playing: false, currentSec: 0 });
+      return;
+    }
+
     if (queue.length > 1 && index >= 0 && index < queue.length) {
       if (repeatMode === 'shuffle') {
         goToIndex(pickShuffleIndex(index, queue.length));

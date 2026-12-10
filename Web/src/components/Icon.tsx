@@ -33,6 +33,7 @@ export type IconName =
   | 'volume'
   | 'volume-mute'
   | 'share'
+  | 'play-list'
   | 'layout-split'
   | 'image';
 
@@ -196,6 +197,16 @@ export function Icon({ name, size = 22, className, filled }: IconProps) {
         <svg {...common} {...stroke}>
           <path d="M12 5v14" />
           <path d="M6 13l6 6 6-6" />
+        </svg>
+      );
+    case 'play-list':
+      return (
+        <svg {...common} {...stroke}>
+          <path d="M4 6h11" />
+          <path d="M4 12h11" />
+          <path d="M4 18h7" />
+          <path d="M18 10v8" />
+          <path d="M21 14l-3 4-3-4" fill="none" />
         </svg>
       );
     case 'layout-split':

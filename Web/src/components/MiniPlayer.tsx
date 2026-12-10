@@ -26,6 +26,7 @@ import { QualityMenu } from './QualityMenu';
  */
 const REPEAT_ICONS = {
   single: 'single-play',
+  sequential: 'play-list',
   all: 'repeat',
   shuffle: 'shuffle',
   one: 'repeat-one',
