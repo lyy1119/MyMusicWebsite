@@ -238,14 +238,14 @@ export function MinePage() {
         )
       ) : (
         <>
-          <ul className="row-list">
+          <ul className="mine-list">
             {items.map((item) => (
               <li
-                className={`entry-row${selected.includes(item.id) ? ' is-selected' : ''}`}
+                className={`mine-row${selected.includes(item.id) ? ' is-selected' : ''}`}
                 key={item.id}
               >
                 {selectMode && (
-                  <label className="entry-row__check">
+                  <label className="mine-row__check">
                     <input
                       type="checkbox"
                       checked={selected.includes(item.id)}
@@ -254,9 +254,10 @@ export function MinePage() {
                     />
                   </label>
                 )}
+
                 <Link
                   to={`/entry/${item.id}`}
-                  className="entry-row__main"
+                  className="mine-row__main"
                   aria-label={`查看 ${item.title} 详情`}
                   onClick={(event) => {
                     if (selectMode) {
@@ -269,43 +270,55 @@ export function MinePage() {
                     entryId={item.id}
                     title={item.title}
                     size="small"
-                    className="entry-row__cover"
+                    className="mine-row__cover"
                   />
-                  <div className="entry-row__body">
-                    <p className="entry-row__title">{item.title}</p>
-                    <p className="entry-row__sub">{item.artist || '未知艺术家'}</p>
-                    <p className="entry-row__meta">
-                      <span className={`tag${item.kind === 'mv' ? ' tag--accent' : ''}`}>
-                        {kindLabel(item.kind)}
+
+                  {/* 一行展示：曲名 · 歌手 · 专辑 · 时间，全部左对齐 */}
+                  <span className="mine-row__title">{item.title}</span>
+                  <span className="mine-row__sep" aria-hidden="true">|</span>
+                  <span className="mine-row__field">{item.artist || '未知艺术家'}</span>
+                  <span className="mine-row__sep" aria-hidden="true">|</span>
+                  <span className="mine-row__field">{item.album || '—'}</span>
+                  <span className="mine-row__sep" aria-hidden="true">|</span>
+                  <span className="mine-row__field mine-row__field--time">
+                    {formatRelative(item.created_at)}
+                  </span>
+
+                  <span className="mine-row__tags">
+                    <span className={`tag${item.kind === 'mv' ? ' tag--accent' : ''}`}>
+                      {kindLabel(item.kind)}
+                    </span>
+                    <span className="tag">
+                      {VISIBILITY_LABELS[item.visibility] ?? item.visibility}
+                    </span>
+                    {item.status !== 'ready' && (
+                      <span className="tag tag--warn">
+                        {STATUS_LABELS[item.status] ?? item.status}
                       </span>
-                      <span className="tag">{VISIBILITY_LABELS[item.visibility] ?? item.visibility}</span>
-                      {item.status !== 'ready' && (
-                        <span className="tag tag--warn">{STATUS_LABELS[item.status] ?? item.status}</span>
-                      )}
-                      <span className="muted">{formatDuration(item.duration_ms)}</span>
-                      <span className="muted">· {formatRelative(item.created_at)}</span>
-                    </p>
-                  </div>
+                    )}
+                    <span className="muted">{formatDuration(item.duration_ms)}</span>
+                  </span>
                 </Link>
+
                 {!selectMode && (
-                <div className="entry-row__actions">
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label={`编辑 ${item.title}`}
-                    onClick={() => navigate(`/entry/${item.id}/edit`)}
-                  >
-                    <Icon name="edit" size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn--danger"
-                    aria-label={`删除 ${item.title}`}
-                    onClick={() => setDeleting(item)}
-                  >
-                    <Icon name="trash" size={16} />
-                  </button>
-                </div>
+                  <div className="mine-row__actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`编辑 ${item.title}`}
+                      onClick={() => navigate(`/entry/${item.id}/edit`)}
+                    >
+                      <Icon name="edit" size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn--danger"
+                      aria-label={`删除 ${item.title}`}
+                      onClick={() => setDeleting(item)}
+                    >
+                      <Icon name="trash" size={16} />
+                    </button>
+                  </div>
                 )}
               </li>
             ))}
