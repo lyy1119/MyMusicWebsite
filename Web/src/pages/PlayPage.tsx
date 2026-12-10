@@ -21,8 +21,6 @@ import {
   resume as resumePlayback,
   qualityOptions,
   cycleRepeatMode,
-  setPlaybackRate,
-  toggleMute,
   enterVideoFullscreen,
   exitVideoFullscreen,
   isVideoFullscreen,
@@ -97,9 +95,6 @@ export function PlayPage() {
 
   // 全屏（视频自身）/ 网页全屏（页面内铺满）
   const [webFullscreen, setWebFullscreen] = useState(false);
-  // 播放控制条的自动隐藏（类似 B 站：播放中鼠标静止一会儿就淡出）
-  const [barVisible, setBarVisible] = useState(true);
-  const hideTimerRef = useRef<number | null>(null);
   const [videoFullscreen, setVideoFullscreen] = useState(false);
 
   // 网页全屏：给 body 加类，锁滚动并提升视频覆盖层层级
@@ -431,26 +426,6 @@ export function PlayPage() {
     );
   }
 
-  // 播放中鼠标静止 2.6 秒后淡出控制条；暂停时始终显示
-  const pokeBar = useCallback(() => {
-    setBarVisible(true);
-    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    hideTimerRef.current = window.setTimeout(() => setBarVisible(false), 2600);
-  }, []);
-
-  useEffect(() => {
-    if (!videoMode) return;
-    if (!playing) {
-      setBarVisible(true);
-      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-      return;
-    }
-    pokeBar();
-    return () => {
-      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    };
-  }, [videoMode, playing, pokeBar]);
-
   const rangeStyle = { '--progress': `${progressPercent}%` } as CSSProperties;
 
   return (
@@ -473,136 +448,8 @@ export function PlayPage() {
         </div>
 
         {videoMode ? (
-          // 全局 <video> 会浮在这个容器上方（固定覆盖层），控制条渲染在容器内部并压在其上
-          <div
-            className={`player__stage${barVisible ? '' : ' is-bar-hidden'}`}
-            ref={videoSlotRef}
-            onMouseMove={pokeBar}
-            onPointerDown={pokeBar}
-            onTouchStart={pokeBar}
-            onClick={(event) => {
-              // 点击画面空白处 = 播放/暂停（B 站式）；点控制条本身不触发
-              if (event.target === event.currentTarget) handleMainButton();
-            }}
-          >
-            <div className="video-bar" role="group" aria-label="播放控制">
-              <div className="video-bar__progress">
-                <input
-                  className="video-bar__range"
-                  type="range"
-                  min={0}
-                  max={Math.max(displayDuration, BLANK_DURATION)}
-                  step={0.1}
-                  value={Math.min(shownPosition, Math.max(displayDuration, BLANK_DURATION))}
-                  style={rangeStyle}
-                  aria-label="播放进度"
-                  onChange={(event) => setSeekDraft(Number(event.target.value))}
-                  onPointerUp={(event) => commitSeek(Number((event.target as HTMLInputElement).value))}
-                  onPointerCancel={() => setSeekDraft(null)}
-                  onKeyUp={(event) => commitSeek(Number((event.target as HTMLInputElement).value))}
-                  onBlur={() => setSeekDraft(null)}
-                />
-              </div>
-
-              <div className="video-bar__row">
-                <button
-                  type="button"
-                  className="video-bar__btn"
-                  aria-label={playing ? '暂停' : '播放'}
-                  aria-pressed={playing}
-                  onClick={handleMainButton}
-                >
-                  <Icon name={playing ? 'pause' : 'play'} size={20} filled />
-                </button>
-                <span className="video-bar__time">
-                  {formatSeconds(shownPosition)} / {formatSeconds(displayDuration)}
-                </span>
-
-                <span className="video-bar__spacer" />
-
-                {qualityChoices.length > 0 && (
-                  <details className="video-bar__menu">
-                    <summary className="video-bar__btn video-bar__btn--text">
-                      {activeQuality === 'fluent'
-                        ? '480P'
-                        : activeQuality === 'medium'
-                          ? '720P'
-                          : activeQuality === 'original'
-                            ? '原画'
-                            : '1080P'}
-                      <span className="video-bar__btn-sub">
-                        {activeQuality === 'fluent'
-                          ? '流畅'
-                          : activeQuality === 'medium'
-                            ? '标清'
-                            : activeQuality === 'original'
-                              ? '原始'
-                              : '高清'}
-                      </span>
-                    </summary>
-                    <ul className="video-bar__menu-list">
-                      {qualityChoices.map((option) => (
-                        <li key={String(option.value)}>
-                          <button
-                            type="button"
-                            className={`video-bar__menu-item${activeQuality === option.value ? ' is-active' : ''}`}
-                            onClick={() => setQuality(option.value)}
-                          >
-                            {option.label}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-
-                <details className="video-bar__menu">
-                  <summary className="video-bar__btn video-bar__btn--text">
-                    {player.rate === 1 ? '倍速' : `${player.rate}x`}
-                  </summary>
-                  <ul className="video-bar__menu-list">
-                    {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
-                      <li key={rate}>
-                        <button
-                          type="button"
-                          className={`video-bar__menu-item${player.rate === rate ? ' is-active' : ''}`}
-                          onClick={() => setPlaybackRate(rate)}
-                        >
-                          {rate === 1 ? '正常' : `${rate}x`}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-
-                <button
-                  type="button"
-                  className="video-bar__btn"
-                  aria-label={player.muted || player.volume === 0 ? '取消静音' : '静音'}
-                  onClick={toggleMute}
-                >
-                  <Icon name={player.muted || player.volume === 0 ? 'volume-mute' : 'volume'} size={18} />
-                </button>
-
-                <button
-                  type="button"
-                  className="video-bar__btn"
-                  aria-label={webFullscreen ? '退出网页全屏' : '网页全屏'}
-                  onClick={() => setWebFullscreen((prev) => !prev)}
-                >
-                  <Icon name={webFullscreen ? 'web-fullscreen-exit' : 'web-fullscreen'} size={17} />
-                </button>
-                <button
-                  type="button"
-                  className="video-bar__btn"
-                  aria-label={videoFullscreen ? '退出全屏' : '全屏'}
-                  onClick={() => void toggleVideoFullscreen()}
-                >
-                  <Icon name={videoFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={17} />
-                </button>
-              </div>
-            </div>
-          </div>
+          // 全局 <video> 浮在这个占位框上方
+          <div className="player__stage" ref={videoSlotRef} />
         ) : (
           <Cover entryId={entry.id} title={entry.title} className="player__cover" eager />
         )}
@@ -628,6 +475,83 @@ export function PlayPage() {
             {entry.release_year ? <span className="muted">{entry.release_year}</span> : null}
           </div>
         </div>
+
+        {videoMode && (
+          <div className="video-strip" role="group" aria-label="播放控制">
+            <button
+              type="button"
+              className="video-strip__btn"
+              aria-label={playing ? '暂停' : '播放'}
+              aria-pressed={playing}
+              onClick={handleMainButton}
+            >
+              <Icon name={playing ? 'pause' : 'play'} size={18} filled />
+            </button>
+            <span className="video-strip__time">{formatSeconds(shownPosition)}</span>
+            <input
+              className="video-strip__range"
+              type="range"
+              min={0}
+              max={Math.max(displayDuration, BLANK_DURATION)}
+              step={0.1}
+              value={Math.min(shownPosition, Math.max(displayDuration, BLANK_DURATION))}
+              style={rangeStyle}
+              aria-label="播放进度"
+              onChange={(event) => setSeekDraft(Number(event.target.value))}
+              onPointerUp={(event) => commitSeek(Number((event.target as HTMLInputElement).value))}
+              onPointerCancel={() => setSeekDraft(null)}
+              onKeyUp={(event) => commitSeek(Number((event.target as HTMLInputElement).value))}
+              onBlur={() => setSeekDraft(null)}
+            />
+            <span className="video-strip__time">{formatSeconds(displayDuration)}</span>
+
+            {qualityChoices.length > 0 && (
+              <details className="video-strip__menu">
+                <summary className="video-strip__btn video-strip__btn--text">
+                  {activeQuality === 'fluent'
+                    ? '480P'
+                    : activeQuality === 'medium'
+                      ? '720P'
+                      : activeQuality === 'original'
+                        ? '原画'
+                        : '1080P'}
+                </summary>
+                <ul className="video-strip__menu-list">
+                  {qualityChoices.map((option) => (
+                    <li key={String(option.value)}>
+                      <button
+                        type="button"
+                        className={`video-strip__menu-item${activeQuality === option.value ? ' is-active' : ''}`}
+                        onClick={() => setQuality(option.value)}
+                      >
+                        {option.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
+            <button
+              type="button"
+              className="video-strip__btn"
+              aria-label={webFullscreen ? '退出网页全屏' : '网页全屏'}
+              title="网页全屏"
+              onClick={() => setWebFullscreen((prev) => !prev)}
+            >
+              <Icon name={webFullscreen ? 'web-fullscreen-exit' : 'web-fullscreen'} size={17} />
+            </button>
+            <button
+              type="button"
+              className="video-strip__btn"
+              aria-label={videoFullscreen ? '退出全屏' : '全屏'}
+              title="全屏"
+              onClick={() => void toggleVideoFullscreen()}
+            >
+              <Icon name={videoFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={17} />
+            </button>
+          </div>
+        )}
 
         {!videoMode && (
         <div className="player__timeline">
