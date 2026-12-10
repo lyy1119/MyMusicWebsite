@@ -218,20 +218,51 @@ func jsonString(v string) string {
 
 func esc(v string) string { return html.EscapeString(v) }
 
-// absoluteBaseURL 拼出请求的站点根地址（用于 OG/JSON-LD 的绝对 URL）。
+// absoluteBaseURL 拼出「客户端实际访问」的站点根地址。
+//
+// 反向代理（Caddy / Nginx）下后端只看到 http，必须依赖转发头才能生成正确的
+// https 地址——tus 上传地址、OG/JSON-LD 的绝对 URL 都依赖它。
+// 支持的写法：X-Forwarded-Proto/Host，以及标准的 Forwarded: proto=https;host=...
 func absoluteBaseURL(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
-		scheme = strings.TrimSpace(strings.Split(proto, ",")[0])
-	}
+
 	host := r.Host
-	if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" {
-		host = strings.TrimSpace(strings.Split(fwd, ",")[0])
+
+	if proto := firstHeaderValue(r.Header.Get("X-Forwarded-Proto")); proto == "http" || proto == "https" {
+		scheme = proto
 	}
+	if fwdHost := firstHeaderValue(r.Header.Get("X-Forwarded-Host")); fwdHost != "" {
+		host = fwdHost
+	}
+
+	if forwarded := r.Header.Get("Forwarded"); forwarded != "" {
+		for _, part := range strings.Split(forwarded, ";") {
+			part = strings.TrimSpace(part)
+			switch {
+			case strings.HasPrefix(strings.ToLower(part), "proto="):
+				if v := strings.Trim(strings.SplitN(part, "=", 2)[1], `"`); v == "http" || v == "https" {
+					scheme = v
+				}
+			case strings.HasPrefix(strings.ToLower(part), "host="):
+				if v := strings.Trim(strings.SplitN(part, "=", 2)[1], `"`); v != "" {
+					host = v
+				}
+			}
+		}
+	}
+
 	return scheme + "://" + host
+}
+
+// firstHeaderValue 取逗号分隔头里的第一个值（多级代理会追加）。
+func firstHeaderValue(v string) string {
+	if v == "" {
+		return ""
+	}
+	return strings.Trim(strings.TrimSpace(strings.Split(v, ",")[0]), `"`)
 }
 
 func durationSeconds(entry store.Entry) int64 {

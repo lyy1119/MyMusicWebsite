@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -65,10 +66,14 @@ func (s *Server) initUploads() error {
 	composer.UseLocker(memorylocker.New())
 
 	h, err := handler.NewUnroutedHandler(handler.Config{
-		StoreComposer:             composer,
-		BasePath:                  "/api/media/uploads",
-		MaxSize:                   maxUploadBytes,
-		DisableDownload:           true,
+		StoreComposer:   composer,
+		BasePath:        "/api/media/uploads",
+		MaxSize:         maxUploadBytes,
+		DisableDownload: true,
+		// 反向代理（Caddy/Nginx）下必须相信 X-Forwarded-Proto / X-Forwarded-Host：
+		// 否则生成的上传地址会固定成 http://，而页面是 https，
+		// 浏览器会把后续分片请求当成混合内容直接拦掉（表现：response code: n/a，服务端收不到请求）
+		RespectForwardedHeaders:   true,
 		PreUploadCreateCallback:   s.tusPreCreate,
 		PreFinishResponseCallback: s.tusPostFinish,
 	})
@@ -195,8 +200,55 @@ func (s *Server) handleTusPost(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusServiceUnavailable, "上传服务不可用", "tus 处理器未初始化")
 		return
 	}
-	s.tus.PostFile(w, r)
+	// 兜底改写 Location：即便代理头不规范，也保证返回的上传地址与客户端访问的
+	// 协议/主机一致，避免 https 页面拿到 http:// 地址被浏览器按混合内容拦掉。
+	s.tus.PostFile(&locationRewriter{ResponseWriter: w, base: absoluteBaseURL(r)}, r)
 }
+
+// locationRewriter 把响应里的 Location 改写成「客户端访问本站点用的协议 + 主机」。
+// 典型场景：站点在 Caddy/Nginx 后面走 HTTPS，而后端只看到 http。
+type locationRewriter struct {
+	http.ResponseWriter
+	base  string
+	wrote bool
+}
+
+func (l *locationRewriter) rewrite() {
+	loc := l.Header().Get("Location")
+	if loc == "" || l.base == "" {
+		return
+	}
+	parsed, err := url.Parse(loc)
+	if err != nil {
+		return
+	}
+	base, err := url.Parse(l.base)
+	if err != nil {
+		return
+	}
+	parsed.Scheme = base.Scheme
+	parsed.Host = base.Host
+	l.Header().Set("Location", parsed.String())
+}
+
+func (l *locationRewriter) WriteHeader(code int) {
+	if l.wrote {
+		return
+	}
+	l.wrote = true
+	l.rewrite()
+	l.ResponseWriter.WriteHeader(code)
+}
+
+func (l *locationRewriter) Write(p []byte) (int, error) {
+	if !l.wrote {
+		l.WriteHeader(http.StatusOK)
+	}
+	return l.ResponseWriter.Write(p)
+}
+
+// Unwrap 让 http.ResponseController 能拿到原始 writer。
+func (l *locationRewriter) Unwrap() http.ResponseWriter { return l.ResponseWriter }
 
 // handleTusHead 查询上传进度。
 //

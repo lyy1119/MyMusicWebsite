@@ -620,7 +620,15 @@ SPA 的所有路由都回落同一个 `index.html`，爬虫不执行 JS 时只�
   临近过期先 `refreshSession()`，避免长传中途 401
 - CORS 必须允许 `HEAD`（跨源部署时预检会拦住 tus 的进度探测）
 
-排障顺序：后端日志（`tus 上传会话不存在` / `NetworkControlError`）→ Caddy 访问日志
+**反向代理必须传递协议头**：tus 创建会话返回的 `Location` 是绝对 URL，
+后端只能从 `X-Forwarded-Proto` / `X-Forwarded-Host`（或标准 `Forwarded`）得知真实协议。
+若代理没传或后端不信任这些头，返回的就是 `http://...`，而页面在 https 下，
+浏览器会把后续分片请求按「混合内容」直接拦掉——现象是**服务端一条日志都收不到**，
+客户端报 `failed to resume upload ... response code: n/a`。
+Caddy 默认会传这两个头，本服务也做了兜底改写（`locationRewriter`）。
+
+排障顺序：先用 `curl -D -` 看创建会话响应的 `Location` 协议是否与站点一致；
+再看后端日志（`tus 上传会话不存在` / `NetworkControlError`）→ Caddy 访问日志
 （同样的 HEAD 是否有记录）→ 客户端 Network 面板（看 HEAD 的 status 是 n/a 还是有码）。
 HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记录但应用很慢 ⇒ 应用侧锁或磁盘。
 

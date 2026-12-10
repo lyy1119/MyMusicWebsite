@@ -198,3 +198,53 @@ func TestTusPatchViaPostOverride(t *testing.T) {
 		t.Fatalf("非法覆盖应 400，实际 %d", rec.Code)
 	}
 }
+
+// TestTusLocationUsesForwardedProto 验证反向代理下返回的上传地址使用 HTTPS。
+// 曾经的 bug：站点在 Caddy 后面走 https，后端却生成 http:// 的 Location，
+// 浏览器把后续分片请求当作混合内容直接拦掉（服务端一条日志都收不到）。
+func TestTusLocationUsesForwardedProto(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-tus5", "tususer5", "tus5@example.com", "user", "pass12345")
+	tok := env.login("tususer5", "pass12345")
+
+	cases := []struct {
+		name    string
+		headers map[string]string
+		want    string
+	}{
+		{
+			name: "X-Forwarded-Proto=https",
+			headers: map[string]string{
+				"X-Forwarded-Proto": "https",
+				"X-Forwarded-Host":  "mmw.example.com",
+			},
+			want: "https://mmw.example.com/api/media/uploads/",
+		},
+		{
+			name:    "无代理头时保持请求协议",
+			headers: nil,
+			want:    "http://example.com/api/media/uploads/",
+		},
+	}
+
+	for _, c := range cases {
+		req := httptest.NewRequest(http.MethodPost, "/api/media/uploads", nil)
+		req.Header.Set("Tus-Resumable", "1.0.0")
+		req.Header.Set("Upload-Length", "1024")
+		req.Header.Set("Upload-Metadata", "filename "+b64("x.mp3"))
+		for k, v := range c.headers {
+			req.Header.Set(k, v)
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rr := httptest.NewRecorder()
+		env.handler.ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusCreated {
+			t.Fatalf("%s: 创建会话应 201，实际 %d %s", c.name, rr.Code, rr.Body.String())
+		}
+		loc := rr.Header().Get("Location")
+		if !strings.HasPrefix(loc, c.want) {
+			t.Fatalf("%s: Location 应以 %q 开头，实际 %q", c.name, c.want, loc)
+		}
+	}
+}
