@@ -50,3 +50,15 @@ export async function retranscodeEntry(id: string): Promise<{ queued: number }> 
   );
   return data;
 }
+
+export interface BatchDeleteResult {
+  deleted: number;
+  total: number;
+  skipped: { id: string; reason: string }[];
+}
+
+/** 批量删除条目（逐条校验归属：所有者或管理员）。 */
+export async function batchDeleteEntries(ids: string[]): Promise<BatchDeleteResult> {
+  const { data } = await api.post<BatchDeleteResult>('/media/entries/batch-delete', { ids });
+  return data;
+}

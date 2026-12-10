@@ -372,6 +372,7 @@ optionalAuth：只读媒体接口（详情/封面/歌词/流）有令牌则解�
 | GET | `/api/media/entries/{id}` | 可选登录 | 详情（含 `lyrics` 对象）；游客仅 global |
 | PATCH | `/api/media/entries/{id}` | owner/admin | 元数据、`visibility`、`owner_id`(admin)、`lyrics_id`、`linked_entry_id`、`cover_file_id`、`cover_from_entry_id` |
 | DELETE | `/api/media/entries/{id}` | owner/admin | 软删除，文件进回收站 |
+| POST | `/api/media/entries/batch-delete` | 登录（逐条校验） | 批量删除：`{ids:[...]}`，最多 200 条，返回 deleted / skipped |
 | GET | `/api/media/entries/{id}/stream` | 可选登录 | 流式播放：`kind=audio\|video`、`quality=...` |
 | GET | `/api/media/entries/{id}/cover` | 可选登录 | 封面：`size=large\|small` |
 | GET | `/api/media/entries/{id}/lyrics` | 可选登录 | 歌词文本（已转 UTF-8，返回 `X-Lyrics-Encoding`） |

@@ -1543,3 +1543,54 @@ func (s *Server) checkEntryVisible(ctx context.Context, user *store.User, entry 
 	}
 	return errors.New("该内容需要登录后查看")
 }
+
+// handleBatchDeleteEntries 批量删除条目（每个条目单独校验归属：所有者或管理员）。
+// 返回成功数量与逐个失败原因，方便前端提示哪些被跳过。
+func (s *Server) handleBatchDeleteEntries(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+		return
+	}
+	if len(body.IDs) == 0 {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "ids 不能为空")
+		return
+	}
+	if len(body.IDs) > 200 {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "一次最多删除 200 条")
+		return
+	}
+
+	deleted := 0
+	type skippedItem struct {
+		ID     string `json:"id"`
+		Reason string `json:"reason"`
+	}
+	skipped := make([]skippedItem, 0)
+
+	for _, id := range body.IDs {
+		entry, err := s.store.GetEntry(r.Context(), id)
+		if err != nil {
+			skipped = append(skipped, skippedItem{ID: id, Reason: "条目不存在"})
+			continue
+		}
+		if entry.OwnerID != user.ID && user.Role != "admin" {
+			skipped = append(skipped, skippedItem{ID: id, Reason: "无权限"})
+			continue
+		}
+		if err := s.store.DeleteEntry(r.Context(), id); err != nil {
+			skipped = append(skipped, skippedItem{ID: id, Reason: "删除失败"})
+			continue
+		}
+		deleted++
+		s.store.InsertAudit(r.Context(), user.ID, "media.delete", "media_entry", id,
+			map[string]any{"title": entry.Title, "batch": true}, clientIP(r), r.UserAgent())
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deleted": deleted, "skipped": skipped, "total": len(body.IDs),
+	})
+}

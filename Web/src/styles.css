@@ -3740,3 +3740,51 @@ body.player-fullscreen .mini-player {
 .topbar .btn--sm {
   padding: 6px 12px;
 }
+
+/* ------------------------------ 多选与批量操作 ------------------------------ */
+
+.page__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.entry-row__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 10px;
+  flex: 0 0 auto;
+}
+
+.entry-row__check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.entry-row.is-selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.bulk-bar {
+  position: sticky;
+  bottom: calc(var(--nav-h) + var(--safe-b) + 8px);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.bulk-bar__count {
+  flex: 1;
+  font-size: 13px;
+  color: var(--text-soft);
+}

@@ -99,6 +99,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/media/entries/{id}", s.optionalAuth(s.handleGetEntry))
 	mux.HandleFunc("PATCH /api/media/entries/{id}", s.canUpload(s.handleUpdateEntry))
 	mux.HandleFunc("DELETE /api/media/entries/{id}", s.canUpload(s.handleDeleteEntry))
+	mux.HandleFunc("POST /api/media/entries/batch-delete", s.authed(s.handleBatchDeleteEntries))
 	mux.HandleFunc("GET /api/media/entries/{id}/cover", s.optionalAuth(s.handleEntryCover))
 	mux.HandleFunc("GET /api/media/entries/{id}/lyrics", s.optionalAuth(s.handleEntryLyrics))
 	mux.HandleFunc("POST /api/media/entries/{id}/cover/regenerate", s.authed(s.handleRegenerateCover))

@@ -22,8 +22,8 @@ import {
   Typography,
   type TableProps,
 } from 'antd';
-import { CustomerServiceOutlined, PictureOutlined, PlusOutlined, ReloadOutlined, SyncOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { deleteEntry, getEntry, listEntries, updateEntry } from '../api/entries';
+import { CustomerServiceOutlined, DeleteOutlined, PictureOutlined, PlusOutlined, ReloadOutlined, SyncOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { batchDeleteEntries, deleteEntry, getEntry, listEntries, updateEntry } from '../api/entries';
 import { backfillCovers, triggerTranscode } from '../api/admin';
 import { listUsers } from '../api/users';
 import type {
@@ -122,6 +122,9 @@ export function LibraryPage() {
   const [transcoding, setTranscoding] = useState(false);
   const [covering, setCovering] = useState(false);
   const [forcing, setForcing] = useState(false);
+  // 多选与批量删除
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchDeleting, setBatchDeleting] = useState(false);
   const [ownerOptions, setOwnerOptions] = useState<{ label: string; value: string }[]>([]);
   const [ownerLoading, setOwnerLoading] = useState(false);
   const [editSubmitting, setEditSubmitting] = useState(false);
@@ -229,6 +232,25 @@ export function LibraryPage() {
   }, [isAdmin, ownerOptions.length]);
 
   // 已有 MV 若源编码浏览器不支持（如 HEVC/mkv），批量转出 H.264 版本
+  const handleBatchDelete = async () => {
+    if (selectedIds.length === 0) return;
+    setBatchDeleting(true);
+    try {
+      const res = await batchDeleteEntries(selectedIds);
+      if (res.skipped.length > 0) {
+        message.warning(`已删除 ${res.deleted} 条，${res.skipped.length} 条未能删除`);
+      } else {
+        message.success(`已删除 ${res.deleted} 条`);
+      }
+      setSelectedIds([]);
+      void fetchEntries();
+    } catch (err) {
+      message.error(getErrorMessage(err, '批量删除失败'));
+    } finally {
+      setBatchDeleting(false);
+    }
+  };
+
   const handleBackfillCovers = async () => {
     setCovering(true);
     try {
@@ -577,6 +599,20 @@ export function LibraryPage() {
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void fetchEntries()}>
             刷新
           </Button>
+          {selectedIds.length > 0 && (
+            <Popconfirm
+              title={`删除选中的 ${selectedIds.length} 个条目？`}
+              description="条目会进入回收站，保留期结束后自动清理文件。"
+              okText="删除"
+              okButtonProps={{ danger: true }}
+              cancelText="取消"
+              onConfirm={() => void handleBatchDelete()}
+            >
+              <Button danger icon={<DeleteOutlined />} loading={batchDeleting}>
+                删除所选（{selectedIds.length}）
+              </Button>
+            </Popconfirm>
+          )}
           {isAdmin && (
             <>
               <Button
@@ -618,6 +654,11 @@ export function LibraryPage() {
 
       <Table<MediaEntrySummary>
         rowKey="id"
+        rowSelection={{
+          selectedRowKeys: selectedIds,
+          onChange: (keys) => setSelectedIds(keys as string[]),
+          preserveSelectedRowKeys: true,
+        }}
         columns={columns}
         dataSource={entries}
         loading={loading}

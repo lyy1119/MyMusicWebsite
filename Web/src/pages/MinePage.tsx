@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { deleteEntry, listEntries } from '../api/entries';
+import { batchDeleteEntries, deleteEntry, listEntries } from '../api/entries';
 import type { MediaEntrySummary, SortOption } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
@@ -50,6 +50,13 @@ export function MinePage() {
 
   const [deleting, setDeleting] = useState<MediaEntrySummary | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  // 多选
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
+  const reloadPage = () => setReloadToken((value) => value + 1);
 
   useEffect(() => {
     document.title = '我的条目 · 个人音乐站';
@@ -84,7 +91,7 @@ export function MinePage() {
     return () => {
       cancelled = true;
     };
-  }, [ownerId, debouncedQ, sort]);
+  }, [ownerId, debouncedQ, sort, reloadToken]);
 
   async function loadMore() {
     if (loadingMore || !ownerId) return;
@@ -105,6 +112,39 @@ export function MinePage() {
       setError(getErrorMessage(err, '加载更多失败'));
     } finally {
       setLoadingMore(false);
+    }
+  }
+
+  function toggleSelect(id: string) {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function exitSelectMode() {
+    setSelectMode(false);
+    setSelected([]);
+  }
+
+  async function handleBatchDelete() {
+    if (selected.length === 0) return;
+    setBatchBusy(true);
+    try {
+      const result = await batchDeleteEntries(selected);
+      // 不在 skipped 里的就是删掉的；本地先移除，再让列表重新拉一次兜底
+      const skippedIds = new Set(result.skipped.map((item) => item.id));
+      setItems((current) =>
+        current.filter((item) => !selected.includes(item.id) || skippedIds.has(item.id)),
+      );
+      setTotal((value) => Math.max(0, value - result.deleted));
+      if (result.skipped.length > 0) {
+        setError(`已删除 ${result.deleted} 条，${result.skipped.length} 条未删除（无权限或已不存在）`);
+      }
+      setBatchOpen(false);
+      exitSelectMode();
+      void reloadPage();
+    } catch (err) {
+      setError(getErrorMessage(err, '批量删除失败'));
+    } finally {
+      setBatchBusy(false);
     }
   }
 
@@ -200,11 +240,30 @@ export function MinePage() {
         <>
           <ul className="row-list">
             {items.map((item) => (
-              <li className="entry-row" key={item.id}>
+              <li
+                className={`entry-row${selected.includes(item.id) ? ' is-selected' : ''}`}
+                key={item.id}
+              >
+                {selectMode && (
+                  <label className="entry-row__check">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(item.id)}
+                      onChange={() => toggleSelect(item.id)}
+                      aria-label={`选择 ${item.title}`}
+                    />
+                  </label>
+                )}
                 <Link
                   to={`/entry/${item.id}`}
                   className="entry-row__main"
                   aria-label={`查看 ${item.title} 详情`}
+                  onClick={(event) => {
+                    if (selectMode) {
+                      event.preventDefault();
+                      toggleSelect(item.id);
+                    }
+                  }}
                 >
                   <Cover
                     entryId={item.id}
@@ -228,6 +287,7 @@ export function MinePage() {
                     </p>
                   </div>
                 </Link>
+                {!selectMode && (
                 <div className="entry-row__actions">
                   <button
                     type="button"
@@ -246,9 +306,35 @@ export function MinePage() {
                     <Icon name="trash" size={16} />
                   </button>
                 </div>
+                )}
               </li>
             ))}
           </ul>
+
+          {selectMode && (
+            <div className="bulk-bar">
+              <span className="bulk-bar__count">已选 {selected.length} 项</span>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() =>
+                  setSelected(
+                    selected.length === items.length ? [] : items.map((item) => item.id),
+                  )
+                }
+              >
+                {selected.length === items.length ? '取消全选' : '全选本页'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger btn--sm"
+                disabled={selected.length === 0}
+                onClick={() => setBatchOpen(true)}
+              >
+                删除所选
+              </button>
+            </div>
+          )}
 
           {items.length < total && (
             <div className="load-more">
@@ -258,6 +344,18 @@ export function MinePage() {
             </div>
           )}
         </>
+      )}
+
+      {batchOpen && (
+        <ConfirmDialog
+          title="批量删除条目"
+          message={`确定删除选中的 ${selected.length} 个条目吗？删除后条目进入回收站，保留期结束后自动清理文件，期间不会再出现在媒体库和歌单里。`}
+          confirmLabel={`删除 ${selected.length} 项`}
+          danger
+          busy={batchBusy}
+          onConfirm={() => void handleBatchDelete()}
+          onCancel={() => setBatchOpen(false)}
+        />
       )}
 
       {deleting && (

@@ -59,3 +59,15 @@ export async function fetchEntryCover(entryId: string, size: CoverSize = 'small'
   });
   return data;
 }
+
+export interface BatchDeleteResult {
+  deleted: number;
+  total: number;
+  skipped: { id: string; reason: string }[];
+}
+
+/** 批量删除条目（逐条校验归属，管理员可删任意条目）。 */
+export async function batchDeleteEntries(ids: string[]): Promise<BatchDeleteResult> {
+  const { data } = await api.post<BatchDeleteResult>('/media/entries/batch-delete', { ids });
+  return data;
+}
