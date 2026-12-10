@@ -3116,14 +3116,19 @@ body.player-fullscreen .mini-player {
   background: var(--surface);
 }
 
-/* 表头与行共用同一套列宽 */
+/* 表头与行共用同一套列宽：标题 / 类型 / 音质或画质 / 时长 / 播放次数 */
 .entry-table__head,
 .entry-row__main {
   display: grid;
-  grid-template-columns: minmax(0, 2.4fr) 72px 96px 64px 56px 116px;
+  grid-template-columns: minmax(0, 1fr) 72px 104px 72px 72px;
   align-items: center;
   gap: 12px;
   padding: 0 14px;
+}
+
+/* 表头最后留一列给行内的操作按钮 */
+.entry-table__head {
+  padding-right: calc(14px + 92px);
 }
 
 .entry-table__head {
@@ -3132,6 +3137,10 @@ body.player-fullscreen .mini-player {
   color: var(--text-soft);
   background: color-mix(in srgb, var(--surface-strong, var(--surface)) 60%, transparent);
   border-bottom: 1px solid var(--line-soft);
+}
+
+.entry-table__head-spacer {
+  display: block;
 }
 
 .entry-table__body {
@@ -3164,17 +3173,10 @@ body.player-fullscreen .mini-player {
   padding-bottom: 8px;
 }
 
-.entry-row__cover {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  flex: 0 0 auto;
-}
-
 .entry-row__titles {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -3208,14 +3210,14 @@ body.player-fullscreen .mini-player {
   font-size: 12px;
 }
 
-.entry-row__cell--date {
-  font-size: 11px;
-}
+
 
 .entry-row__actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
+  flex: 0 0 92px;
   padding-right: 8px;
 }
 
@@ -3242,17 +3244,17 @@ body.player-fullscreen .mini-player {
     display: none;
   }
 
+  .entry-row {
+    align-items: flex-start;
+  }
+
   .entry-row__main {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+    display: block;
     padding: 10px 12px;
   }
 
   .entry-row__titles {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
+    gap: 2px;
   }
 
   .entry-row__cell {

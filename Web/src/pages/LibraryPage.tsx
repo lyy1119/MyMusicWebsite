@@ -265,7 +265,6 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
                 <span>音质 / 画质</span>
                 <span>时长</span>
                 <span>播放</span>
-                <span>添加时间</span>
               </div>
               <ul className="entry-table__body">
                 {items.map((entry, index) => (
