@@ -27,7 +27,9 @@ export type IconName =
   | 'fullscreen'
   | 'fullscreen-exit'
   | 'web-fullscreen'
-  | 'web-fullscreen-exit';
+  | 'web-fullscreen-exit'
+  | 'grid'
+  | 'rows';
 
 interface IconProps {
   name: IconName;
@@ -189,6 +191,23 @@ export function Icon({ name, size = 22, className, filled }: IconProps) {
         <svg {...common} {...stroke}>
           <path d="M12 5v14" />
           <path d="M6 13l6 6 6-6" />
+        </svg>
+      );
+    case 'grid':
+      return (
+        <svg {...common} {...stroke}>
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case 'rows':
+      return (
+        <svg {...common} {...stroke}>
+          <rect x="3" y="4" width="18" height="4.5" rx="1.5" />
+          <rect x="3" y="12" width="18" height="4.5" rx="1.5" />
+          <rect x="3" y="20" width="18" height="1" rx="0.5" />
         </svg>
       );
     case 'fullscreen':

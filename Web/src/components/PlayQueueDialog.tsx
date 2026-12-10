@@ -53,7 +53,7 @@ export function PlayQueueDialog({ onClose, onSelect }: PlayQueueDialogProps) {
 
       {queue.length === 0 ? (
         <p className="modal__text">
-          当前没有播放队列。可以从资料库点「＋」把条目加入当前播放列表，或在播放页点「下一首」。
+          当前没有播放队列。可以从媒体库点「＋」把条目加入当前播放列表，或在播放页点「下一首」。
         </p>
       ) : (
         <ol className="queue__list queue__list--modal">

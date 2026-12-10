@@ -1,6 +1,6 @@
 import type { EntryKind, PlayQueueItem } from '../api/types';
 
-/** 能构造成播放队列项的最小结构（资料库摘要与历史条目共用）。 */
+/** 能构造成播放队列项的最小结构（媒体库摘要与历史条目共用）。 */
 export interface QueueSource {
   id: string;
   title: string;

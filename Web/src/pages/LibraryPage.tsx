@@ -5,11 +5,16 @@ import type { EntryKind, MediaEntrySummary, SortOption } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { EntryCard } from '../components/EntryCard';
+import { EntryRow } from '../components/EntryRow';
 import { Icon } from '../components/Icon';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 
 const PAGE_SIZE = 24;
+
+/** 视图排布的本地存储键与取值 */
+const LIBRARY_VIEW_KEY = 'pmusic_library_view';
+type LibraryView = 'grid' | 'detail';
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: '-created_at', label: '最近添加' },
@@ -24,7 +29,7 @@ const TABS: { value: EntryKind; label: string; to: string }[] = [
 ];
 
 /**
- * 资料库：歌曲 / MV 两个分类（路由 /songs 与 /mv 用同一个组件），
+ * 媒体库：歌曲 / MV 两个分类（路由 /songs 与 /mv 用同一个组件），
  * 各自带搜索、排序、分页与卡片列表。
  */
 export function LibraryPage({ kind }: { kind: EntryKind }) {
@@ -33,6 +38,15 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [sort, setSort] = useState<SortOption>('-created_at');
+  // 视图排布：卡片 或 详细信息；记在本地，下次进来保持
+  const [view, setView] = useState<LibraryView>(() => {
+    try {
+      const saved = localStorage.getItem(LIBRARY_VIEW_KEY);
+      return saved === 'detail' ? 'detail' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
 
   const [items, setItems] = useState<MediaEntrySummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -44,7 +58,15 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
   const isVideo = kind === 'mv';
 
   useEffect(() => {
-    document.title = `${isVideo ? 'MV' : '歌曲'} · 资料库 · 个人音乐站`;
+    try {
+      localStorage.setItem(LIBRARY_VIEW_KEY, view);
+    } catch {
+      // 隐私模式忽略
+    }
+  }, [view]);
+
+  useEffect(() => {
+    document.title = `${isVideo ? 'MV' : '歌曲'} · 媒体库 · 个人音乐站`;
   }, [isVideo]);
 
   // 输入防抖，避免每次按键都打接口
@@ -68,7 +90,7 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
         if (cancelled) return;
         setItems([]);
         setTotal(0);
-        setError(getErrorMessage(err, '资料库加载失败'));
+        setError(getErrorMessage(err, '媒体库加载失败'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -103,7 +125,7 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
     <section className="page">
       <header className="page__head">
         <div>
-          <h1 className="page__title">资料库</h1>
+          <h1 className="page__title">媒体库</h1>
           <p className="page__sub">
             {loading
               ? '正在加载…'
@@ -121,7 +143,7 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
         )}
       </header>
 
-      <div className="segmented segmented--wide" role="tablist" aria-label="资料库分类">
+      <div className="segmented segmented--wide" role="tablist" aria-label="媒体库分类">
         {TABS.map((tab) => (
           <button
             key={tab.value}
@@ -146,11 +168,34 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
             placeholder="搜索标题 / 艺术家 / 专辑"
             value={q}
             onChange={(event) => setQ(event.target.value)}
-            aria-label="搜索资料库"
+            aria-label="搜索媒体库"
           />
         </div>
 
         <div className="library-tools__row">
+          <div className="view-switch" role="group" aria-label="排列方式">
+            <button
+              type="button"
+              className={`icon-btn${view === 'grid' ? ' is-active' : ''}`}
+              aria-label="卡片视图"
+              aria-pressed={view === 'grid'}
+              title="卡片视图"
+              onClick={() => setView('grid')}
+            >
+              <Icon name="grid" size={17} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn${view === 'detail' ? ' is-active' : ''}`}
+              aria-label="详细信息视图"
+              aria-pressed={view === 'detail'}
+              title="详细信息"
+              onClick={() => setView('detail')}
+            >
+              <Icon name="rows" size={17} />
+            </button>
+          </div>
+
           <label className="select-field">
             <span className="sr-only">排序方式</span>
             <select
@@ -171,7 +216,7 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
       {error && <ErrorBanner message={error} />}
 
       {loading ? (
-        <Loading label="正在加载资料库…" />
+        <Loading label="正在加载媒体库…" />
       ) : isEmpty ? (
         hasQuery ? (
           <EmptyState
@@ -206,11 +251,29 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
         )
       ) : (
         <>
-          <div className="card-grid">
-            {items.map((entry, index) => (
-              <EntryCard key={entry.id} entry={entry} queue={queue} index={index} />
-            ))}
-          </div>
+          {view === 'grid' ? (
+            <div className="card-grid">
+              {items.map((entry, index) => (
+                <EntryCard key={entry.id} entry={entry} queue={queue} index={index} />
+              ))}
+            </div>
+          ) : (
+            <div className="entry-table">
+              <div className="entry-table__head" aria-hidden="true">
+                <span>标题</span>
+                <span>类型</span>
+                <span>音质 / 画质</span>
+                <span>时长</span>
+                <span>播放</span>
+                <span>添加时间</span>
+              </div>
+              <ul className="entry-table__body">
+                {items.map((entry, index) => (
+                  <EntryRow key={entry.id} entry={entry} queue={queue} index={index} />
+                ))}
+              </ul>
+            </div>
+          )}
 
           {items.length < total && (
             <div className="load-more">

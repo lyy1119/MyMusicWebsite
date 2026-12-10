@@ -197,7 +197,7 @@ export function PlaylistDetailPage() {
       {detail.items.length === 0 ? (
         <EmptyState
           title="歌单还是空的"
-          description="去资料库点条目卡片上的「＋」，就能把歌曲或 MV 加进来。"
+          description="去媒体库点条目卡片上的「＋」，就能把歌曲或 MV 加进来。"
           action={
             <>
               <Link to="/songs" className="btn btn--primary">

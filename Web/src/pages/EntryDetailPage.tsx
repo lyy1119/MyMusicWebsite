@@ -66,7 +66,7 @@ export function EntryDetailPage() {
     return (
       <section className="page">
         <div className="player__topbar">
-          <Link to="/songs" className="icon-btn" aria-label="返回资料库">
+          <Link to="/songs" className="icon-btn" aria-label="返回媒体库">
             <Icon name="chevron-left" size={20} />
           </Link>
         </div>
@@ -79,7 +79,7 @@ export function EntryDetailPage() {
     return (
       <section className="page">
         <div className="player__topbar">
-          <Link to="/songs" className="icon-btn" aria-label="返回资料库">
+          <Link to="/songs" className="icon-btn" aria-label="返回媒体库">
             <Icon name="chevron-left" size={20} />
           </Link>
         </div>
@@ -89,7 +89,7 @@ export function EntryDetailPage() {
           description="条目可能已被删除，或你没有访问权限。"
           action={
             <Link to="/songs" className="btn btn--primary">
-              返回资料库
+              返回媒体库
             </Link>
           }
         />
@@ -116,7 +116,7 @@ export function EntryDetailPage() {
         <Link
           to={entry.kind === 'mv' ? '/mv' : '/songs'}
           className="icon-btn"
-          aria-label="返回资料库"
+          aria-label="返回媒体库"
         >
           <Icon name="chevron-left" size={20} />
         </Link>

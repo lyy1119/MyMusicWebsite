@@ -9,7 +9,7 @@ export function NotFoundPage() {
         description="链接可能已失效，或地址输入有误。"
         action={
           <Link to="/songs" className="btn btn--primary">
-            回到资料库
+            回到媒体库
           </Link>
         }
       />

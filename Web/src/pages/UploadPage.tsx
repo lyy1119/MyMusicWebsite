@@ -175,7 +175,7 @@ export function UploadPage() {
           description="你的账号角色是「听众」，仅能收听共享内容。需要上传请让管理员调整角色。"
           action={
             <Link to="/songs" className="btn btn--primary">
-              去资料库
+              去媒体库
             </Link>
           }
         />

@@ -6,7 +6,7 @@ import type {
   UpdateEntryPayload,
 } from './types';
 
-/** 资料库分页列表。sort 默认 -created_at。 */
+/** 媒体库分页列表。sort 默认 -created_at。 */
 export async function listEntries(query: ListEntriesQuery): Promise<MediaEntryPage> {
   const { data } = await api.get<MediaEntryPage>('/media/entries', {
     params: {

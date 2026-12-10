@@ -14,7 +14,7 @@ interface EntryCardProps {
 }
 
 /**
- * 资料库卡片：封面 + 标题 + 艺术家。
+ * 媒体库卡片：封面 + 标题 + 艺术家。
  * 整卡点进详情页（/entry/:id）；右侧的「▶」是明确的播放按钮（直接进播放页，带上当前列表）。
  */
 export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardProps) {

@@ -262,7 +262,7 @@ export interface RecordHistoryPayload {
 
 /* ------------------------------- 播放队列 ------------------------------- */
 
-/** 播放页队列项：从资料库摘要或历史条目归一化而来。 */
+/** 播放页队列项：从媒体库摘要或历史条目归一化而来。 */
 export interface PlayQueueItem {
   id: string;
   title: string;

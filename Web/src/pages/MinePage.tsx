@@ -277,7 +277,7 @@ export function MinePage() {
       {deleting && (
         <ConfirmDialog
           title="删除条目"
-          message={`确定删除《${deleting.title}》吗？删除后条目会进入回收站，站点会在保留期结束后自动清理文件，期间不会再出现在资料库和歌单里。`}
+          message={`确定删除《${deleting.title}》吗？删除后条目会进入回收站，站点会在保留期结束后自动清理文件，期间不会再出现在媒体库和歌单里。`}
           confirmLabel="删除"
           danger
           busy={deleteBusy}

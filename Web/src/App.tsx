@@ -5,7 +5,7 @@ import { RequireAuth } from './auth/RequireAuth';
 import { Loading } from './components/Feedback';
 import { NotFoundPage } from './pages/NotFoundPage';
 
-// 按路由拆分：首屏只加载资料库，播放器/上传（tus）等按需加载
+// 按路由拆分：首屏只加载媒体库，播放器/上传（tus）等按需加载
 const LibraryPage = lazy(() => import('./pages/LibraryPage').then((m) => ({ default: m.LibraryPage })));
 const PlayPage = lazy(() => import('./pages/PlayPage').then((m) => ({ default: m.PlayPage })));
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
