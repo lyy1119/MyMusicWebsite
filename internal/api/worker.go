@@ -38,6 +38,8 @@ type transcodeTarget struct {
 var transcodeTargets = map[string]transcodeTarget{
 	"audio_hq":     {kind: "audio", role: "audio", quality: "hq", bitrate: "320k", fileName: "audio_hq.m4a", mime: "audio/mp4"},
 	"audio_fluent": {kind: "audio", role: "audio", quality: "fluent", bitrate: "128k", fileName: "audio_fluent.m4a", mime: "audio/mp4"},
+	// 无损音频的 Ogg 封装版：仅换容器不重量化，兼容性比裸 .flac 好
+	"audio_ogg": {kind: "audio", role: "audio", quality: "lossless_ogg", fileName: "audio_lossless.oga", mime: "audio/ogg"},
 	// 清晰度阶梯：capped-CRF，避免高动态画面把码率顶到几十 Mbps
 	"video_web":     {kind: "video", role: "video_web", crf: 23, maxH: 1080, maxKbps: 2200, fileName: "video_web.mp4", mime: "video/mp4"},
 	"video_web_720": {kind: "video", role: "video_web_720", crf: 23, maxH: 720, maxKbps: 1300, fileName: "video_web_720.mp4", mime: "video/mp4"},
@@ -154,7 +156,9 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 	defer os.Remove(tmpPath)
 
 	start := time.Now()
-	if target.kind == "audio" {
+	if target.kind == "audio" && target.quality == "lossless_ogg" {
+		err = media.TranscodeAudioToOgg(ctx, srcPath, tmpPath)
+	} else if target.kind == "audio" {
 		err = media.TranscodeAudio(ctx, srcPath, tmpPath, target.bitrate)
 	} else {
 		err = media.TranscodeVideoWith(ctx, srcPath, tmpPath, media.VideoTranscodeOptions{

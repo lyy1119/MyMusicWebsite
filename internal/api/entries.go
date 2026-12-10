@@ -258,7 +258,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	if kind == "song" && rels[0].Role == "audio" {
 		switch quality {
 		case "hires", "lossless":
-			s.enqueueTranscode(r.Context(), created.ID, file.ID, "audio_hq", "audio_fluent")
+			s.enqueueTranscode(r.Context(), created.ID, file.ID, "audio_hq", "audio_fluent", "audio_ogg")
 		case "hq":
 			s.enqueueTranscode(r.Context(), created.ID, file.ID, "audio_fluent")
 		}
@@ -737,12 +737,27 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	// 音频：没指定音质时优先返回转码后的网页兜底版本（Chrome 对 24bit/96k FLAC 支持不稳），
 	// 指定了 quality 才按用户要求取对应档位（比如 Firefox 想要原始无损）。
 	if wantKind == "audio" && wantQuality == "" {
+		// 默认优先 AAC 高品质（兼容性最好），其次 Ogg 无损、流畅，最后任意转码产物
+		preferred := []string{"hq", "lossless_ogg", "fluent"}
 		var webFallback *store.Relation
-		for i := range e.Relations {
-			rel := &e.Relations[i]
-			if rel.Role == "audio" && rel.Source == "transcoded" {
-				webFallback = rel
+		for _, want := range preferred {
+			for i := range e.Relations {
+				rel := &e.Relations[i]
+				if rel.Role == "audio" && rel.Source == "transcoded" && derefStr(rel.Quality) == want {
+					webFallback = rel
+					break
+				}
+			}
+			if webFallback != nil {
 				break
+			}
+		}
+		if webFallback == nil {
+			for i := range e.Relations {
+				if e.Relations[i].Role == "audio" && e.Relations[i].Source == "transcoded" {
+					webFallback = &e.Relations[i]
+					break
+				}
 			}
 		}
 		if webFallback != nil {
@@ -802,7 +817,7 @@ func (s *Server) serveRelation(w http.ResponseWriter, r *http.Request, rel *stor
 		writeProblem(w, http.StatusInternalServerError, "读取失败", err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", rel.File.MimeType)
+	w.Header().Set("Content-Type", normalizeServeMIME(rel.File.MimeType))
 	if rel.Quality != nil {
 		w.Header().Set("X-Quality-Used", *rel.Quality)
 	}
@@ -1391,4 +1406,23 @@ func videoFilePlayable(f store.File) bool {
 		return false
 	}
 	return strings.Contains(strings.ToLower(f.MimeType), "mp4")
+}
+
+// normalizeServeMIME 统一修正历史/不同系统探测出来的 MIME，
+// 避免 Chrome 因为 audio/x-flac 这类写法拒绝播放。
+func normalizeServeMIME(mimeType string) string {
+	switch strings.ToLower(strings.TrimSpace(mimeType)) {
+	case "audio/x-flac", "audio/flac", "application/x-flac":
+		return "audio/flac"
+	case "audio/x-m4a", "audio/m4a", "audio/mp4a-latm":
+		return "audio/mp4"
+	case "audio/x-ogg", "audio/opus", "application/ogg":
+		return "audio/ogg"
+	case "audio/x-wav", "audio/wave", "audio/vnd.wave":
+		return "audio/wav"
+	case "audio/x-mp3", "audio/mp3", "audio/mpeg3":
+		return "audio/mpeg"
+	default:
+		return mimeType
+	}
 }

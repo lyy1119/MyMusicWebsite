@@ -1,6 +1,9 @@
 -- =============================================================================
---  MyMusicWebsite · 数据库结构 (SQLite · schema v10)
+--  MyMusicWebsite · 数据库结构 (SQLite · schema v11)
 -- =============================================================================
+--  v11 变更（2026-12）
+--    · media_relations.quality 增加 lossless_ogg：无损音频的 Ogg 封装版本
+--      （FLAC in Ogg，避免部分浏览器对裸 .flac 流/异常的接受度问题）
 --  v10 变更（2026-12）
 --    · media_relations.role 增加 video_web_720（720p 网页版，码率上限 2.5 Mbps），
 --      配合 video_web（1080p，上限 4.5 Mbps）与 video_web_low（480p，上限 1.2 Mbps）形成清晰度阶梯
@@ -255,7 +258,7 @@ CREATE TABLE IF NOT EXISTS media_relations (
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
     role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_small')),
-    quality                 TEXT CHECK (quality IN ('fluent', 'hq', 'lossless', 'hires')),
+    quality                 TEXT CHECK (quality IN ('fluent', 'hq', 'lossless', 'hires', 'lossless_ogg')),
     is_primary              INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     source                  TEXT NOT NULL DEFAULT 'upload'
                             CHECK (source IN ('upload', 'transcoded', 'extracted', 'replaced')),

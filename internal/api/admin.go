@@ -347,7 +347,7 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 		for i := range full.Relations {
 			if full.Relations[i].Role == "audio" && full.Relations[i].Source != "transcoded" {
 				s.enqueueTranscodeForce(r.Context(), e.ID, full.Relations[i].File.ID, force,
-					"audio_hq", "audio_fluent")
+					"audio_hq", "audio_fluent", "audio_ogg")
 				queued += 2
 				break
 			}

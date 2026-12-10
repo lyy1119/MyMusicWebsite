@@ -275,7 +275,10 @@ func TranscodeAudio(ctx context.Context, srcPath, dstPath, bitrate string) error
 	cmd := exec.CommandContext(ctx, bin,
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", srcPath,
-		"-vn", "-c:a", "aac", "-b:a", bitrate,
+		"-vn",
+		// 统一重采样到 48kHz：96k/192k 的高规格源在部分浏览器解码器上不稳
+		"-ar", "48000",
+		"-c:a", "aac", "-b:a", bitrate,
 		"-movflags", "+faststart",
 		dstPath)
 	out, err := cmd.CombinedOutput()
@@ -311,6 +314,36 @@ func GenerateCoverFromVideo(ctx context.Context, srcPath, dstPath string, size i
 	}
 	if stat, err := os.Stat(dstPath); err != nil || stat.Size() == 0 {
 		return fmt.Errorf("ffmpeg 抽封面失败: 输出为空")
+	}
+	return nil
+}
+
+// TranscodeAudioToOgg 把无损音频重新封装成 Ogg(FLAC)：不改变位深/采样率，
+// 只换容器。部分浏览器对裸 .flac 流的接受度不稳定，Ogg 封装的兼容性更好。
+func TranscodeAudioToOgg(ctx context.Context, srcPath, dstPath string) error {
+	bin := ffmpegPath()
+	if bin == "" {
+		return ErrFFmpegUnavailable
+	}
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, bin,
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-i", srcPath,
+		"-vn", "-map", "0:a:0",
+		"-c:a", "flac", // 无损重封装，不重新量化
+		"-f", "ogg",
+		dstPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg Ogg 封装失败: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	if stat, err := os.Stat(dstPath); err != nil || stat.Size() == 0 {
+		return fmt.Errorf("ffmpeg Ogg 封装失败: 输出为空")
 	}
 	return nil
 }

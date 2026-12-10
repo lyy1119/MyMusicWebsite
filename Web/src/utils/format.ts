@@ -70,9 +70,10 @@ export const QUALITY_LABELS: Record<Quality, string> = {
   hq: '高品质',
   lossless: '无损',
   hires: 'Hi-Res',
+  lossless_ogg: '无损 Ogg',
 };
 
-export const QUALITY_ORDER: Quality[] = ['hires', 'lossless', 'hq', 'fluent'];
+export const QUALITY_ORDER: Quality[] = ['hires', 'lossless', 'lossless_ogg', 'hq', 'fluent'];
 
 export function qualityLabel(quality: string | null | undefined): string {
   if (!quality) return '';

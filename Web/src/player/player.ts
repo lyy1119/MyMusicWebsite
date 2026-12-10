@@ -641,10 +641,11 @@ export function qualityOptions(
     }
     return options;
   }
-  const ordered: Quality[] = ['hires', 'lossless', 'hq', 'fluent'];
+  const ordered: Quality[] = ['hires', 'lossless', 'lossless_ogg', 'hq', 'fluent'];
   const labels: Record<string, string> = {
     hires: 'Hi-Res',
     lossless: '无损',
+    lossless_ogg: '无损 Ogg',
     hq: '高品质',
     fluent: '流畅',
   };

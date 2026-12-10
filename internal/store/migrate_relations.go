@@ -13,7 +13,7 @@ const relationTableDDL = `CREATE TABLE media_relations (
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
     role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_small')),
-    quality                 TEXT CHECK (quality IN ('fluent', 'hq', 'lossless', 'hires')),
+    quality                 TEXT CHECK (quality IN ('fluent', 'hq', 'lossless', 'hires', 'lossless_ogg')),
     is_primary              INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     source                  TEXT NOT NULL DEFAULT 'upload'
                             CHECK (source IN ('upload', 'transcoded', 'extracted', 'replaced')),
@@ -69,7 +69,7 @@ func (s *Store) migrateRelationRoles(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if strings.Contains(ddl.String, "video_web_720") {
+	if strings.Contains(ddl.String, "video_web_720") && strings.Contains(ddl.String, "lossless_ogg") {
 		return nil // 已经是新结构
 	}
 

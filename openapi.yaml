@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.4.0
+  version: 3.5.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -2089,7 +2089,7 @@ components:
         title: {type: string, description: 留空则用内嵌标签或文件名}
         quality:
           type: string
-          enum: [fluent, hq, lossless, hires]
+          enum: [fluent, hq, lossless, hires, lossless_ogg]
           description: 留空则按编码/码率/位深自动推断
         cover_file_id: {type: string, format: uuid, description: 自定义封面（先上传图片）；缺省用内嵌封面}
         lyrics_file_id: {type: string, format: uuid, description: 可选，同时挂歌词}
@@ -2161,7 +2161,7 @@ components:
             quality=original 直接返回原始文件（不经转码），适合局域网/大屏
         quality:
           type: string
-          enum: [fluent, hq, lossless, hires]
+          enum: [fluent, hq, lossless, hires, lossless_ogg]
           description: role=audio 时必填
         is_primary: {type: boolean, default: false}
         source: {type: string, enum: [upload, transcoded, extracted, replaced], default: upload}

@@ -2,7 +2,7 @@
 
 export type Role = 'admin' | 'user' | 'audience';
 export type ColorScheme = 'light' | 'dark' | 'auto';
-export type Quality = 'fluent' | 'hq' | 'lossless' | 'hires';
+export type Quality = 'fluent' | 'hq' | 'lossless' | 'hires' | 'lossless_ogg';
 export type EntryKind = 'song' | 'mv';
 export type Visibility = 'private' | 'shared' | 'global';
 export type EntryStatus = 'processing' | 'ready' | 'failed' | 'deleted';
