@@ -461,6 +461,11 @@ export function PlayPage() {
             {entry.album ? ` · ${entry.album}` : ''}
           </p>
           <div className="player__tags">
+            {videoMode && entry.video_label && (
+              <span className={`tag${entry.video_label === '1080p' ? ' tag--accent' : ''}`}>
+                {entry.video_label}
+              </span>
+            )}
             {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
             {entry.qualities.map((item) => (
               <span key={item} className={`tag${item === quality ? ' tag--strong' : ''}`}>

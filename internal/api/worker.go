@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/lyy1119/MyMusicWebsite/internal/media"
@@ -22,7 +23,7 @@ type transcodePayload struct {
 }
 
 // 转码变体的目标参数，对齐 Readme 1.3 的音质/清晰度阶梯。
-var transcodeTargets = map[string]struct {
+type transcodeTarget struct {
 	kind     string // audio | video
 	role     string
 	quality  string
@@ -32,7 +33,9 @@ var transcodeTargets = map[string]struct {
 	maxKbps  int
 	fileName string
 	mime     string
-}{
+}
+
+var transcodeTargets = map[string]transcodeTarget{
 	"audio_hq":     {kind: "audio", role: "audio", quality: "hq", bitrate: "320k", fileName: "audio_hq.m4a", mime: "audio/mp4"},
 	"audio_fluent": {kind: "audio", role: "audio", quality: "fluent", bitrate: "128k", fileName: "audio_fluent.m4a", mime: "audio/mp4"},
 	// 清晰度阶梯：capped-CRF，避免高动态画面把码率顶到几十 Mbps
@@ -129,6 +132,18 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		}
 	}
 
+	// 源文件本身已满足这一档（浏览器可直接播放、分辨率不高于目标、码率也低于上限）时不必重编码：
+	// 播放端在没有该档产物时会回退到原始文件，画质更好且省一次有损转码。
+	// 注意：高码率的 1080p 源不满足这些条件（码率超上限），因此仍会被转成新码率。
+	if !payload.Force {
+		if skip, reason := canUseSourceAsVariant(srcFile, target); skip {
+			_ = s.store.FinishJob(ctx, job.ID, "succeeded", reason)
+			s.log.Info("源文件已满足该档位，跳过转码", "entry", payload.EntryID,
+				"variant", payload.Variant, "reason", reason)
+			return
+		}
+	}
+
 	tmp, err := os.CreateTemp(s.uploadTmp, "tc-*"+extOf(target.fileName))
 	if err != nil {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
@@ -202,4 +217,44 @@ func extOf(name string) string {
 		}
 	}
 	return ""
+}
+
+// canUseSourceAsVariant 判断源文件能否直接当作该档位的产物使用（省掉一次有损重编码）。
+// 条件：浏览器可直接播放 + 分辨率不高于目标 + 码率不高于目标上限。
+func canUseSourceAsVariant(src store.File, target transcodeTarget) (bool, string) {
+	codec := strings.ToLower(derefStr(src.Codec))
+
+	if target.kind == "video" {
+		if codec != "h264" || !strings.Contains(strings.ToLower(src.MimeType), "mp4") {
+			return false, ""
+		}
+		if src.Height == nil || src.Width == nil || *src.Height == 0 {
+			return false, ""
+		}
+		if *src.Height > int64(target.maxH) {
+			return false, ""
+		}
+		// 码率未知时保守地认为不满足（避免把超大文件当成低码率档）
+		if target.maxKbps > 0 && (src.BitrateKbps == nil || *src.BitrateKbps <= 0 ||
+			*src.BitrateKbps > int64(target.maxKbps)) {
+			return false, ""
+		}
+		return true, "源视频已是 h264/mp4 且分辨率与码率均不超过该档"
+	}
+
+	// 音频：码率不高于目标即可直接用
+	if codec != "aac" && codec != "mp3" && codec != "opus" && codec != "vorbis" {
+		return false, ""
+	}
+	limit := 0
+	switch target.bitrate {
+	case "320k":
+		limit = 320
+	case "128k":
+		limit = 128
+	}
+	if limit == 0 || src.BitrateKbps == nil || *src.BitrateKbps <= 0 || *src.BitrateKbps > int64(limit) {
+		return false, ""
+	}
+	return true, "源音频已是通用编码且码率不高于该档"
 }

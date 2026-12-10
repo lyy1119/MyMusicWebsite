@@ -188,8 +188,14 @@ export function EntryDetailPage() {
             <dd>{formatDuration(entry.duration_ms)}</dd>
           </div>
           <div className="kv__row">
-            <dt>音质</dt>
-            <dd>{entry.qualities.length > 0 ? entry.qualities.map((q) => qualityLabel(q)).join(' / ') : '—'}</dd>
+            <dt>{entry.kind === 'mv' ? '画质' : '音质'}</dt>
+            <dd>
+              {entry.kind === 'mv'
+                ? entry.video_label ?? '—'
+                : entry.qualities.length > 0
+                  ? entry.qualities.map((q) => qualityLabel(q)).join(' / ')
+                  : '—'}
+            </dd>
           </div>
           <div className="kv__row">
             <dt>歌词</dt>

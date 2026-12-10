@@ -108,6 +108,13 @@ export interface MediaEntrySummary {
   has_web_video: boolean;
   has_web_video_720?: boolean;
   has_cover?: boolean;
+  /** 画质标记：1080p / 720p / 480p 之类，按现存最高视频档位计算 */
+  video_label?: string | null;
+  video_max_height?: number;
+  /** 原始视频文件能否在浏览器直接播放（决定是否提供「原画」档） */
+  has_original_video?: boolean;
+  /** 原始视频自身的分辨率标记，例如 1080p */
+  original_video_label?: string | null;
   has_web_video_low?: boolean;
   /** 是否已经转出网页兜底音频（transcoded AAC）；false 时无损/Hi-Res 只能直接播原始文件 */
   has_web_audio: boolean;

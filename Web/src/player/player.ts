@@ -75,6 +75,9 @@ export interface PlayerTrack {
   hasWebVideo?: boolean;
   hasWebVideo720?: boolean;
   hasWebVideoLow?: boolean;
+  /** 原始文件可直接播放（提供「原画」档） */
+  hasOriginalVideo?: boolean;
+  originalVideoLabel?: string | null;
 }
 
 export interface PlayerSnapshot {
@@ -387,6 +390,8 @@ export function playerTrackFromEntry(entry: MediaEntry): PlayerTrack {
     hasWebVideo: entry.has_web_video,
     hasWebVideo720: entry.has_web_video_720,
     hasWebVideoLow: entry.has_web_video_low,
+    hasOriginalVideo: entry.has_original_video,
+    originalVideoLabel: entry.original_video_label,
   };
 }
 
@@ -629,6 +634,11 @@ export function qualityOptions(
     if (track.hasWebVideoLow) options.push({ value: 'fluent', label: '流畅 480p' });
     if (track.hasWebVideo720) options.push({ value: 'medium', label: '标清 720p' });
     if (track.hasWebVideo) options.push({ value: 'high', label: '高清 1080p' });
+    // 原始文件可直接播放时，始终提供「原画」档（码率最高，适合局域网/大屏）
+    if (track.hasOriginalVideo) {
+      const label = track.originalVideoLabel ? `原画 ${track.originalVideoLabel}` : '原画';
+      options.push({ value: 'original', label });
+    }
     return options;
   }
   const ordered: Quality[] = ['hires', 'lossless', 'hq', 'fluent'];

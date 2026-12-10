@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.3.0
+  version: 3.4.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1995,7 +1995,8 @@ components:
           description: |
             video_web（1080p ≤2.2Mbps）、video_web_720（720p ≤1.3Mbps）、video_web_low（480p ≤0.7Mbps）
             都是转码后的浏览器通用版本（H.264/AAC MP4）；播放 kind=video 时
-            quality=high 取 1080p、medium 取 720p、fluent 取 480p，不传按 1080p
+            quality=high 取 1080p、medium 取 720p、fluent 取 480p，不传按 1080p；
+            quality=original 直接返回原始文件（不经转码），适合局域网/大屏
         quality:
           type: [string, 'null']
           enum: [fluent, hq, lossless, hires, null]
@@ -2027,6 +2028,18 @@ components:
         has_web_video:
           type: boolean
           description: 是否已有浏览器通用版本（video_web）；MV 刚上传时可能仍在后台转码
+        has_original_video:
+          type: boolean
+          description: 原始视频文件能否被浏览器直接播放（H.264 + MP4）；为真时提供「原画」档
+        original_video_label:
+          type: [string, 'null']
+          description: 原始视频自身的分辨率标记，例如 1080p
+        video_label:
+          type: [string, 'null']
+          description: 条目画质标记，取现存所有视频关联中最高的分辨率（1080p/720p/480p…）
+        video_max_height:
+          type: integer
+          description: 现存视频关联中的最大高度
         has_web_video_720:
           type: boolean
           description: 是否已有 720p 网页视频版本（video_web_720）
@@ -2144,7 +2157,8 @@ components:
           description: |
             video_web（1080p ≤2.2Mbps）、video_web_720（720p ≤1.3Mbps）、video_web_low（480p ≤0.7Mbps）
             都是转码后的浏览器通用版本（H.264/AAC MP4）；播放 kind=video 时
-            quality=high 取 1080p、medium 取 720p、fluent 取 480p，不传按 1080p
+            quality=high 取 1080p、medium 取 720p、fluent 取 480p，不传按 1080p；
+            quality=original 直接返回原始文件（不经转码），适合局域网/大屏
         quality:
           type: string
           enum: [fluent, hq, lossless, hires]

@@ -34,6 +34,9 @@ export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardP
           <p className="entry-card__sub">{entry.artist || '未知艺术家'}</p>
           <p className="entry-card__meta">
             {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
+            {entry.kind === 'mv' && entry.video_label && (
+              <span className="tag">{entry.video_label}</span>
+            )}
             {quality && <span className="tag">{qualityLabel(quality)}</span>}
             <span className="muted">{formatDuration(entry.duration_ms)}</span>
             {entry.play_count > 0 && <span className="muted">· {entry.play_count} 次</span>}

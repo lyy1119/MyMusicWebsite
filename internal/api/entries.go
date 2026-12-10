@@ -716,6 +716,8 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 			prefer = []string{"video_web_low", "video_web_720", "video_web", "video"}
 		case "medium", "720":
 			prefer = []string{"video_web_720", "video_web", "video"}
+		case "original":
+			prefer = []string{"video"}
 		}
 		for _, role := range prefer {
 			found := false
@@ -815,6 +817,11 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 	hasMV := false
 	var coverPath string
 	hasWebVideo := false
+	// 画质标记：取所有视频关联里最高的高度，映射成 1080p/720p/480p 之类
+	maxVideoHeight := int64(0)
+	// 原始视频文件（video 关联）：是否浏览器可直接播放、自身高度
+	var sourcePlayable bool
+	var sourceHeight int64
 	hasWebVideo720 := false
 	hasWebVideoLow := false
 	hasWebAudio := false
@@ -824,10 +831,19 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		switch rel.Role {
 		case "video_web":
 			hasWebVideo = true
+			if rel.File.Height != nil && *rel.File.Height > maxVideoHeight {
+				maxVideoHeight = *rel.File.Height
+			}
 		case "video_web_720":
 			hasWebVideo720 = true
+			if rel.File.Height != nil && *rel.File.Height > maxVideoHeight {
+				maxVideoHeight = *rel.File.Height
+			}
 		case "video_web_low":
 			hasWebVideoLow = true
+			if rel.File.Height != nil && *rel.File.Height > maxVideoHeight {
+				maxVideoHeight = *rel.File.Height
+			}
 		case "lyrics":
 			lyricsFileID = rel.File.ID
 		case "cover_large":
@@ -842,6 +858,13 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 			}
 		case "video":
 			hasMV = true
+			if rel.File.Height != nil {
+				sourceHeight = *rel.File.Height
+				if sourceHeight > maxVideoHeight {
+					maxVideoHeight = sourceHeight
+				}
+			}
+			sourcePlayable = videoFilePlayable(rel.File)
 		}
 	}
 	var coverURL any
@@ -856,9 +879,13 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"owner_id": e.OwnerID, "visibility": e.Visibility, "status": e.Status,
 		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV,
 		"has_web_video": hasWebVideo, "has_web_video_720": hasWebVideo720,
-		"has_web_video_low": hasWebVideoLow,
-		"has_web_audio":     hasWebAudio,
-		"linked_mv_id":      e.LinkedMVEntryID, "linked_audio_id": e.LinkedAudioEntryID,
+		"video_max_height": maxVideoHeight, "video_label": videoQualityLabel(maxVideoHeight),
+		// 原始文件能否在浏览器直接播放（决定是否提供「原画」档），以及它自己的分辨率
+		"has_original_video":   hasMV && sourcePlayable,
+		"original_video_label": videoQualityLabel(sourceHeight),
+		"has_web_video_low":    hasWebVideoLow,
+		"has_web_audio":        hasWebAudio,
+		"linked_mv_id":         e.LinkedMVEntryID, "linked_audio_id": e.LinkedAudioEntryID,
 		"lyrics_file_id": lyricsFileID, "has_cover": hasCover,
 		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
@@ -1336,4 +1363,32 @@ func (s *Server) handleRegenerateCover(w http.ResponseWriter, r *http.Request) {
 	s.store.InsertAudit(r.Context(), user.ID, "media.cover_regenerate", "media_entry", entry.ID, nil,
 		clientIP(r), r.UserAgent())
 	writeJSON(w, http.StatusOK, s.entryView(updated))
+}
+
+// videoQualityLabel 把视频高度映射成前端展示用的画质标记。
+func videoQualityLabel(height int64) any {
+	switch {
+	case height >= 2160:
+		return "2160p"
+	case height >= 1440:
+		return "1440p"
+	case height >= 1080:
+		return "1080p"
+	case height >= 720:
+		return "720p"
+	case height >= 480:
+		return "480p"
+	case height > 0:
+		return fmt.Sprintf("%dp", height)
+	default:
+		return nil
+	}
+}
+
+// videoFilePlayable 判断一个文件能否被浏览器直接播放（H.264 + MP4 容器）。
+func videoFilePlayable(f store.File) bool {
+	if !strings.EqualFold(derefStr(f.Codec), "h264") {
+		return false
+	}
+	return strings.Contains(strings.ToLower(f.MimeType), "mp4")
 }
