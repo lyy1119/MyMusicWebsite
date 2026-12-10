@@ -149,55 +149,17 @@ img {
   padding: 16px 16px calc(var(--nav-h) + var(--safe-b) + 26px);
 }
 
-/* 底部 Tab：移动端固定，桌面端收成居中悬浮胶囊 */
-.tabbar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 30;
-  display: flex;
-  justify-content: center;
-  background: var(--surface);
-  border-top: 1px solid var(--line);
-  padding-bottom: var(--safe-b);
-}
-
-.tabbar__link {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  flex: 1;
-  max-width: 120px;
-  min-height: var(--nav-h);
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 11px;
-  font-weight: 600;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.tabbar__link.is-active {
-  color: var(--accent);
-}
-
-.tabbar__link.is-active svg {
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 45%, transparent));
-}
-
 /* 全局迷你播放器：贴在底部 Tab 之上（层级更低，不遮挡导航） */
 .mini-player {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--nav-h) + var(--safe-b));
+  bottom: 0;
   z-index: 29;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 8px 12px calc(8px + var(--safe-b));
   background: var(--surface);
   border-top: 1px solid var(--line);
   box-shadow: 0 -8px 22px rgba(46, 20, 110, 0.08);
@@ -1628,48 +1590,11 @@ img {
 
 @media (min-width: 720px) {
   .app-main {
-    padding-bottom: calc(var(--nav-h) + 60px);
-  }
-
-  .tabbar {
-    left: 50%;
-    right: auto;
-    bottom: 18px;
-    transform: translateX(-50%);
-    padding: 4px 8px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    box-shadow: var(--shadow);
-  }
-
-  .tabbar__link {
-    flex: none;
-    min-width: 88px;
-    min-height: 46px;
-    flex-direction: row;
-    gap: 8px;
-    border-radius: 999px;
-    font-size: 13px;
-  }
-
-  .tabbar__link.is-active {
-    background: var(--accent-soft);
-  }
-
-  /* 桌面端 Tab 是悬浮胶囊：迷你播放器居中浮在它正上方 */
-  .mini-player {
-    left: 50%;
-    right: auto;
-    bottom: calc(18px + 56px + 10px);
-    width: min(560px, calc(100% - 32px));
-    transform: translateX(-50%);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    box-shadow: var(--shadow);
+    padding-bottom: 60px;
   }
 
   .app--mini .app-main {
-    padding-bottom: calc(var(--nav-h) + 60px + var(--mini-h) + 20px);
+    padding-bottom: calc(var(--mini-h) + 64px);
   }
 
   .page__title {
@@ -4057,4 +3982,66 @@ body.player-fullscreen .mini-player {
   width: min(320px, 60vw);
   height: auto;
   aspect-ratio: 1 / 1;
+}
+
+/* ------------------------------ 顶栏右侧导航 ------------------------------ */
+
+.topnav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.topnav__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.topnav__link:hover {
+  color: var(--text);
+}
+
+.topnav__link.is-active {
+  color: var(--accent);
+}
+
+.topnav__link.is-active svg {
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 45%, transparent));
+}
+
+.topnav__label {
+  max-width: 10ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topnav__login {
+  margin-left: 6px;
+}
+
+/* 窄屏：隐藏文字只留图标，避免顶栏拥挤 */
+@media (max-width: 560px) {
+  .topnav__link {
+    padding: 6px 7px;
+  }
+
+  .topnav__label {
+    display: none;
+  }
+
+  .topnav__login {
+    margin-left: 2px;
+  }
 }
