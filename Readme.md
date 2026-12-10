@@ -81,9 +81,6 @@ services:
     networks:
       - mmw
 ```
-
-配上 Redis 时给 app 加 `REDIS_URL: redis://redis:6379/0`。
-
 首次启动会自动建库并生成管理员账号，**初始账号密码会打印在容器日志**，
 同时写入 `/data/admin_credentials.txt`（权限 0600）：
 
