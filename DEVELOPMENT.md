@@ -505,8 +505,8 @@ docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/da
 
 | 触发 | 行为 |
 | --- | --- |
-| push 到 `main` | 跑单测 → 交叉编译 4 个平台二进制 + 构建 Docker 镜像；**只产出工作流产物，不发 Release** |
-| push tag（`v*`） | 同上，另外把二进制与 `SHA256SUMS.txt` 发布到该 tag 的 GitHub Release |
+| push 到 `main` | 跑单测 → 交叉编译 4 个平台二进制 + 本地构建 Docker 镜像校验；**只产出工作流产物，不发 Release、不推镜像** |
+| push tag（`v*`） | 同上，另外把多架构镜像推送到 GHCR，并把二进制与 `SHA256SUMS.txt` 发布到该 tag 的 GitHub Release |
 | 手动触发 | 同 `main` |
 
 - 产物命名：`MyMusicWebsite-<version>-<arch>[.exe]`
@@ -514,7 +514,9 @@ docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/da
   - 普通提交时 `version` 为 `main-<7 位短 SHA>`
   - Windows 产物带 `.exe` 后缀
 - 平台矩阵：linux/amd64、linux/arm64、windows/amd64、windows/arm64
-- 镜像只在 CI 内构建校验（`push: false, load: true`），不推送到任何镜像仓库
+- 镜像：普通提交只本地构建校验（`load: true`）；打标签时推送到
+  `ghcr.io/lyy1119/mymusicwebsite`，同时打 `v0.0.0`、`0.0.0`（去 v 前缀）、`latest` 三个标签，
+  多架构 `linux/amd64` + `linux/arm64`，附带 OCI 标注（标题/描述/源码/版本/commit）
 - 版本号通过 `-ldflags "-X main.version=<version>"` 注入，`/api/health` 会返回它
 
 ---
