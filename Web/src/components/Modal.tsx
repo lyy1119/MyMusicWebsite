@@ -10,13 +10,27 @@ interface ModalProps {
   footer?: ReactNode;
   /** 挡住关闭（提交中） */
   busy?: boolean;
+  /**
+   * 是否允许点击遮罩关闭。默认 false：
+   * 在框内按下、拖到框外松开时，浏览器会把 click 派发到遮罩上，
+   * 若允许点遮罩关闭，就会出现「拖一下表单就被关掉」的误操作。
+   * 需要这种行为的弹层可以显式开启。
+   */
+  dismissOnBackdrop?: boolean;
 }
 
 /**
  * 极简弹层：遮罩 + 居中小卡片，移动端从底部贴合。
- * 只在打开时渲染；Esc / 点遮罩 / 关闭按钮都能关。
+ * 只在打开时渲染；默认只能通过右上角 × 或 Esc 关闭。
  */
-export function Modal({ title, onClose, children, footer, busy }: ModalProps) {
+export function Modal({
+  title,
+  onClose,
+  children,
+  footer,
+  busy,
+  dismissOnBackdrop = false,
+}: ModalProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   // 只在打开/关闭时处理滚动锁与初始焦点：
@@ -45,7 +59,8 @@ export function Modal({ title, onClose, children, footer, busy }: ModalProps) {
       className="modal"
       role="presentation"
       onClick={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
+        if (!dismissOnBackdrop || busy) return;
+        if (event.target === event.currentTarget) onClose();
       }}
     >
       <div
