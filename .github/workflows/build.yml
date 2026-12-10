@@ -190,10 +190,14 @@ jobs:
         if: steps.version.outputs.is_release != 'true'
         shell: bash
         run: |
+          SRC="${IMAGE_NAME}:${{ steps.version.outputs.image_tag }}"
+          LOCAL="mymusicwebsite:${{ steps.version.outputs.version }}"
+          # 构建时用的标签是 ghcr.io/...，这里额外打一个简短本地标签，方便 docker load 后直接运行
+          docker tag "$SRC" "$LOCAL"
           OUT="mymusicwebsite-${{ steps.version.outputs.version }}-amd64.tar.gz"
-          docker save "mymusicwebsite:${{ steps.version.outputs.image_tag }}" | gzip -9 > "$OUT"
+          docker save "$LOCAL" | gzip -9 > "$OUT"
           ls -lh "$OUT"
-          echo "本地导入：docker load -i $OUT"
+          echo "本地导入：docker load -i $OUT && docker run -d -p 8080:8080 -v /srv/mmw:/data -e JWT_SECRET=xxx $LOCAL"
 
       - name: 上传镜像产物
         if: steps.version.outputs.is_release != 'true'
