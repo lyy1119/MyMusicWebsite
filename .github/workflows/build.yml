@@ -1,0 +1,181 @@
+name: Build
+
+# 触发规则：
+#   - main 分支每次更新：交叉编译各平台二进制 + 构建 Docker 镜像，只产出工作流产物，不发 Release
+#   - 打 tag（v*）并落在 main 上的提交：同上，另外把二进制发布到对应的 GitHub Release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+# 同一个分支/标签的重复触发只保留最新一次
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # 打 tag 时创建 Release 需要
+
+env:
+  BINARY_NAME: MyMusicWebsite
+
+jobs:
+  # ---------------------------------------------------------------- 单测
+  test:
+    name: 单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./... -count=1
+
+  # ---------------------------------------------------------------- 交叉编译
+  binaries:
+    name: 编译 ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            ext: ''
+          - goos: linux
+            goarch: arm64
+            ext: ''
+          - goos: windows
+            goarch: amd64
+            ext: '.exe'
+          - goos: windows
+            goarch: arm64
+            ext: '.exe'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: true
+
+      - name: 计算版本号
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            # 标签构建：版本号就是标签名（v1.2.3）
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            # 普通提交：版本号带分支与短 SHA，方便区分每次构建
+            echo "version=${GITHUB_REF_NAME}-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 编译
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          VERSION: ${{ steps.version.outputs.version }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          # 命名规则：MyMusicWebsite-<version>-<architecture>[.exe]
+          OUT="${BINARY_NAME}-${VERSION}-${GOARCH}${EXT}"
+          echo "输出文件：$OUT"
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags "-s -w -X main.version=${VERSION}" \
+            -o "$OUT" .
+          ls -lh "$OUT"
+          echo "out=$OUT" >> "$GITHUB_OUTPUT"
+        id: build
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BINARY_NAME }}-${{ steps.version.outputs.version }}-${{ matrix.goarch }}-${{ matrix.goos }}
+          path: ${{ env.BINARY_NAME }}-${{ steps.version.outputs.version }}-${{ matrix.goarch }}${{ matrix.ext }}
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------------------------------------------------------------- Docker 镜像
+  docker:
+    name: 构建 Docker 镜像
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 计算版本号
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME}-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 准备 Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 只构建不推送：镜像是否可用由这一步把关，发布与否由 tag 决定
+      - name: 构建镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: |
+            mymusicwebsite:${{ steps.version.outputs.version }}
+            mymusicwebsite:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: 记录镜像信息
+        run: |
+          docker image inspect mymusicwebsite:${{ steps.version.outputs.version }} \
+            --format '镜像大小：{{.Size}} 字节，架构：{{.Architecture}}'
+
+  # ---------------------------------------------------------------- 发布 Release
+  release:
+    name: 发布 Release
+    # 只有打 tag 时才发布；普通 main 提交只保留工作流产物
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [binaries, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载全部二进制
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: 列出待发布文件
+        run: ls -lh artifacts
+
+      - name: 生成校验和
+        working-directory: artifacts
+        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          files: |
+            artifacts/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

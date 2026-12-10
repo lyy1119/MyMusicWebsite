@@ -155,6 +155,9 @@
 * 游客（未登录访客）访问分享**暂不实现**，与 1.4 节一致：`shares.allow_guest` 字段仅作为后续拓展的占位，当前所有分享内容都要求登录后访问。
 * 收听历史面向全部角色开放，听众（Audience）借此找回他人分享的内容；历史按「每人每曲一条」UPSERT 存储，不做逐次播放的流水记录。
 
+> CI：`.github/workflows/build.yml` 在每次 main 更新时编译多平台二进制并构建镜像（不发版），
+> 打 `v*` 标签时自动发布 Release。详见 [`DEVELOPMENT.md`](./DEVELOPMENT.md) 第 6.3 节。
+
 ### 四、 本地开发与运行
 
 #### 4.1 后端（Go + SQLite，Redis 可选）

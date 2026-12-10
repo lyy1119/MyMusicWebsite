@@ -501,6 +501,22 @@ docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/da
 
 镜像内已包含 ffmpeg/ffprobe；启动日志会打印媒体能力（`ffmpeg/ffprobe/编码器`）。
 
+### 6.3 持续集成（`.github/workflows/build.yml`）
+
+| 触发 | 行为 |
+| --- | --- |
+| push 到 `main` | 跑单测 → 交叉编译 4 个平台二进制 + 构建 Docker 镜像；**只产出工作流产物，不发 Release** |
+| push tag（`v*`） | 同上，另外把二进制与 `SHA256SUMS.txt` 发布到该 tag 的 GitHub Release |
+| 手动触发 | 同 `main` |
+
+- 产物命名：`MyMusicWebsite-<version>-<arch>[.exe]`
+  - tag 构建时 `version` 就是标签名（如 `v1.2.3`）
+  - 普通提交时 `version` 为 `main-<7 位短 SHA>`
+  - Windows 产物带 `.exe` 后缀
+- 平台矩阵：linux/amd64、linux/arm64、windows/amd64、windows/arm64
+- 镜像只在 CI 内构建校验（`push: false, load: true`），不推送到任何镜像仓库
+- 版本号通过 `-ldflags "-X main.version=<version>"` 注入，`/api/health` 会返回它
+
 ---
 
 ## 7. 需求覆盖情况（对照 `Readme.md`）
