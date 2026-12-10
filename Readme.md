@@ -77,14 +77,14 @@ docker exec mymusicwebsite cat /data/admin_credentials.txt
 
 | 平台 | 文件 |
 | --- | --- |
-| Linux x86_64 | `MyMusicWebsite-0.0.0-amd64` |
-| Linux ARM64 | `MyMusicWebsite-0.0.0-arm64` |
-| Windows x86_64 | `MyMusicWebsite-0.0.0-amd64.exe` |
-| Windows ARM64 | `MyMusicWebsite-0.0.0-arm64.exe` |
+| Linux x86_64 | `MyMusicWebsite-v0.0.0-amd64` |
+| Linux ARM64 | `MyMusicWebsite-v0.0.0-arm64` |
+| Windows x86_64 | `MyMusicWebsite-v0.0.0-amd64.exe` |
+| Windows ARM64 | `MyMusicWebsite-v0.0.0-arm64.exe` |
 
 ```bash
-chmod +x MyMusicWebsite-0.0.0-amd64
-./MyMusicWebsite-0.0.0-amd64
+chmod +x MyMusicWebsite-v0.0.0-amd64
+./MyMusicWebsite-v0.0.0-amd64
 ```
 
 二进制不含前端静态资源，需要把 `Web/dist` 与 `Admin/dist` 放在工作目录下，
@@ -104,12 +104,15 @@ docker compose up -d --build   # 或在本地构建镜像
 `main` 每次更新会自动编译多平台二进制并构建镜像（不发版）；打标签才会发布：
 
 ```bash
-git tag -a 0.0.0 -m "首个版本"
-git push origin 0.0.0
+git tag -a v0.0.0 -m "首个版本"
+git push origin v0.0.0
 ```
 
 CI 会：跑单测 → 编译 4 个平台二进制 → 推送多架构镜像到 `ghcr.io/lyy1119/mymusicwebsite`
-（标签 `0.0.0`、`v0.0.0`、`latest`）→ 创建 GitHub Release（附二进制与 `SHA256SUMS.txt`）。
+（镜像标签同时打 `v0.0.0`、`0.0.0`、`latest`）→ 创建 GitHub Release（附二进制与 `SHA256SUMS.txt`）。
+
+> 标签统一用 `v` 前缀（`v0.0.0`、`v1.2.3`）；二进制文件名里的 `<version>` 就是标签名，
+> 所以会是 `MyMusicWebsite-v0.0.0-amd64`。
 
 ---
 
