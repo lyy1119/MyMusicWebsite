@@ -147,6 +147,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/maintenance/gc", s.adminOnly(s.handleTriggerGC))
 	mux.HandleFunc("POST /api/admin/maintenance/covers", s.adminOnly(s.handleBackfillCovers))
 	mux.HandleFunc("POST /api/admin/maintenance/transcode", s.adminOnly(s.handleTranscodeMissing))
+	// 测速：判断慢在应用还是网络/代理
+	mux.HandleFunc("GET /api/admin/maintenance/speedtest", s.adminOnly(s.handleSpeedTest))
 
 	// 管理后台静态资源（Admin/dist），存在才挂载；生产由 Nginx 托管亦可。
 	s.mountStatic(mux)
@@ -203,15 +205,55 @@ func (s *Server) recover(next http.Handler) http.Handler {
 	})
 }
 
+// statusRecorder 记录响应状态码用于日志。
+//
+// 关键：它必须把内层的 ReadFrom / Flush / Unwrap 透出来，否则：
+//   - http.ServeContent 无法利用 sendfile 零拷贝，退化成 32 KB 的用户态拷贝
+//     （媒体流、封面、下载都走这条路，在 ARM/NAS 这类低算力设备上是明显的吞吐损失）
+//   - 流式响应无法及时 flush
+//   - http.ResponseController（设置超时/缓冲）失效
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status  int
+	written bool
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
+	if r.written {
+		return
+	}
+	r.written = true
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
 }
+
+func (r *statusRecorder) Write(p []byte) (int, error) {
+	if !r.written {
+		r.WriteHeader(http.StatusOK)
+	}
+	return r.ResponseWriter.Write(p)
+}
+
+// ReadFrom 透出内层的零拷贝能力（net/http 内部会优先使用）。
+func (r *statusRecorder) ReadFrom(src io.Reader) (int64, error) {
+	if !r.written {
+		r.WriteHeader(http.StatusOK)
+	}
+	if rf, ok := r.ResponseWriter.(io.ReaderFrom); ok {
+		return rf.ReadFrom(src)
+	}
+	return io.Copy(r.ResponseWriter, src)
+}
+
+// Flush 透出 Flusher，供流式响应使用。
+func (r *statusRecorder) Flush() {
+	if f, ok := r.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap 让 http.ResponseController 能拿到原始 ResponseWriter。
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 type ctxKey int
 

@@ -605,6 +605,29 @@ SPA 的所有路由都回落同一个 `index.html`，爬虫不执行 JS 时只�
 客户端侧（`Web/src/utils/meta.ts` 的 `usePageMeta`）在站内跳转时同步更新
 标题、描述与 OG 标签，保证标签页标题与分享预览随页面变化。
 
+### 7.4 传输性能与排障
+
+上传/流媒体都走 `net/http`，没有额外的缓冲或代理层；实测本地回环：
+
+| 场景 | 结果 |
+| --- | --- |
+| tus 单次 PATCH 写入 286 MiB | 约 0.6 s（≈500 MiB/s） |
+| 20 MB 直传 multipart | 约 0.1 s（≈170–230 MiB/s） |
+| `/stream` 读取 24 MB | 约 2.6 GB/s（page cache） |
+| `/api/admin/maintenance/speedtest?bytes=64MiB` | 约 2.8 GB/s |
+
+因此跨网络变慢时，先怀疑链路与反向代理，而不是业务代码。排障顺序：
+
+1. `curl -o /dev/null "<站点>/api/admin/maintenance/speedtest?bytes=67108864" -H "Authorization: Bearer <token>" -w '%{speed_download}\n'`
+   —— 直连后端与经过代理各测一次，两者差距大就说明瓶颈在代理
+2. 反向代理上：上传要 `proxy_request_buffering off`、`client_max_body_size` 足够大；
+   流媒体/下载要 `proxy_buffering off`（否则大文件被整段缓冲）
+3. 检查上行带宽（家用宽带常见 100–300 Mbps 下行、只有 20–40 Mbps 上行，对应 2–5 MB/s）
+
+实现上有一个容易被忽略的点：日志中间件包装的 `ResponseWriter`
+必须透出 `ReadFrom` / `Flush` / `Unwrap`，否则 `http.ServeContent` 用不上 `sendfile`，
+大流量下发会退化成 32 KB 的用户态拷贝（`statusRecorder` 已实现透传，并有单测覆盖）。
+
 ## 8. 测试
 
 Go 侧单测覆盖 8 个包（`go test ./...`，共 70+ 个用例）：

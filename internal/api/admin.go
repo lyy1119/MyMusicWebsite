@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -395,5 +396,40 @@ func asInt(v any) (int64, bool) {
 		return i, err == nil
 	default:
 		return 0, false
+	}
+}
+
+// handleSpeedTest 返回指定字节数的数据流，用于排查「上传/下载慢到底卡在哪一层」：
+// 直接打后端、以及经过反向代理各测一次，对比即可判断瓶颈在应用还是网络/代理。
+// 仅管理员可用，最多 64 MiB，避免被当成流量放大器。
+func (s *Server) handleSpeedTest(w http.ResponseWriter, r *http.Request) {
+	size := queryInt(r, "bytes", 8<<20)
+	if size < 1 {
+		size = 1
+	}
+	if size > 64<<20 {
+		size = 64 << 20
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(size))
+	// 明确禁止缓存，测速必须每次都真实传输
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.WriteHeader(http.StatusOK)
+
+	buf := make([]byte, 64<<10)
+	left := size
+	for left > 0 {
+		n := len(buf)
+		if left < n {
+			n = left
+		}
+		written, err := w.Write(buf[:n])
+		if err != nil {
+			return
+		}
+		left -= written
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
 	}
 }
