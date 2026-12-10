@@ -36,28 +36,50 @@ docker run -d --name mymusicwebsite \
 或写进 `docker-compose.yml`：
 
 ```yaml
+# 用法，需要repo下的example .env：cp .env.example .env && 填好 SMTP/JWT_SECRET，然后 docker compose up -d --build
 services:
   app:
     image: ghcr.io/lyy1119/mymusicwebsite:latest
     restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ADDR: ":8080"
+      DB_PATH: /data/app.db
+      MEDIA_ROOT: /data/media
+      ADMIN_DIST: /app/Admin/dist
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      DEV_MODE: "false"
     ports:
       - "8080:8080"
     volumes:
       - ./data:/data
-    environment:
-      JWT_SECRET: 换成随机字符串
-      TZ: Asia/Shanghai
-      # 需要邮件验证码时再填（不填则验证码打印到容器日志）
-      # SMTP_HOST: smtp.example.com
-      # SMTP_PORT: "465"
-      # SMTP_USER: noreply@example.com
-      # SMTP_PASS: 密码
-  # 可选：Redis 承载验证码与会话（不配置则退回进程内存，仅适合单实例试用）
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - mmw
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    container_name: mymusicwebsite-redis
+    restart: unless-stopped
+    # 会话与验证码要能跨重启存活，按 Readme 3.2 的约定开 AOF everysec
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
-      - ./redis:/data
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - mmw
 ```
 
 配上 Redis 时给 app 加 `REDIS_URL: redis://redis:6379/0`。
