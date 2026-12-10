@@ -80,6 +80,12 @@ services:
       retries: 10
     networks:
       - mmw
+
+volumes:
+  redisdata:
+
+networks:
+  mmw:
 ```
 首次启动会自动建库并生成管理员账号，**初始账号密码会打印在容器日志**，
 同时写入 `/data/admin_credentials.txt`（权限 0600）：
