@@ -4,6 +4,7 @@ import type { HistorySource, MediaEntrySummary, PlayQueueItem } from '../api/typ
 import { formatDuration, pickQuality, qualityLabel } from '../utils/format';
 import { AddToPlaylistDialog } from './AddToPlaylistDialog';
 import { Icon } from './Icon';
+import { usePlayEntry } from '../player/usePlayEntry';
 
 interface EntryRowProps {
   entry: MediaEntrySummary;
@@ -19,6 +20,7 @@ interface EntryRowProps {
  */
 export function EntryRow({ entry, queue, index, source = 'global' }: EntryRowProps) {
   const [adding, setAdding] = useState(false);
+  const playEntry = usePlayEntry(source);
   const quality = pickQuality(entry.qualities);
   const badge =
     entry.kind === 'mv' ? (entry.video_label ?? null) : quality ? qualityLabel(quality) : null;
@@ -60,15 +62,15 @@ export function EntryRow({ entry, queue, index, source = 'global' }: EntryRowPro
       </Link>
 
       <div className="entry-row__actions">
-        <Link
-          to={`/play/${entry.id}`}
-          state={{ queue, index, source }}
+        <button
+          type="button"
           className="icon-btn"
           aria-label={`播放 ${entry.title}`}
           title="播放"
+          onClick={() => playEntry(entry, queue, index)}
         >
           <Icon name="play" size={16} filled />
-        </Link>
+        </button>
         <button
           type="button"
           className="icon-btn"

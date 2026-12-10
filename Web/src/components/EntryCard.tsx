@@ -5,6 +5,7 @@ import { formatDuration, pickQuality, qualityLabel } from '../utils/format';
 import { AddToPlaylistDialog } from './AddToPlaylistDialog';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
+import { usePlayEntry } from '../player/usePlayEntry';
 
 interface EntryCardProps {
   entry: MediaEntrySummary;
@@ -20,6 +21,7 @@ interface EntryCardProps {
 export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardProps) {
   const quality = pickQuality(entry.qualities);
   const [adding, setAdding] = useState(false);
+  const playEntry = usePlayEntry(source);
 
   return (
     <div className="entry-card">
@@ -45,15 +47,19 @@ export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardP
       </Link>
 
       <div className="entry-card__actions">
-        <Link
-          to={`/play/${entry.id}`}
-          state={{ queue, index, source }}
-          className="entry-card__play"
+        <button
+          type="button"
+          className="icon-btn entry-card__play-btn"
           aria-label={`播放 ${entry.title}`}
-          onClick={(event) => event.stopPropagation()}
+          title="播放"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            playEntry(entry, queue, index);
+          }}
         >
-          <Icon name="play" size={18} filled />
-        </Link>
+          <Icon name="play" size={16} filled />
+        </button>
         <button
           type="button"
           className="icon-btn"

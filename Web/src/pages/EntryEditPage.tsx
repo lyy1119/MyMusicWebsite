@@ -1,0 +1,535 @@
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { getEntry, listEntries, regenerateCover, retranscodeEntry, updateEntry } from '../api/entries';
+import { listLyrics } from '../api/lyrics';
+import type { Lyric, MediaEntry, MediaEntrySummary, Visibility } from '../api/types';
+import { uploadDirect } from '../api/upload';
+import { useAuth } from '../auth/useAuth';
+import { CoverPickerDialog } from '../components/CoverPickerDialog';
+import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
+import { Icon } from '../components/Icon';
+import { SearchSelect, type SearchSelectOption } from '../components/SearchSelect';
+import { coverUrl } from '../utils/media';
+import { getErrorMessage } from '../utils/problem';
+
+const VISIBILITY_OPTIONS: { value: Visibility; label: string; hint: string }[] = [
+  { value: 'private', label: '私有', hint: '只有自己可见' },
+  { value: 'shared', label: '共享', hint: '登录用户可见' },
+  { value: 'global', label: '公开', hint: '所有人可见' },
+];
+
+/**
+ * 编辑条目的独立页面（替代原先的弹窗），空间更充裕：
+ * 基础信息、封面、歌词、MV/歌曲关联、以及重新转码等维护操作。
+ */
+export function EntryEditPage() {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const { me } = useAuth();
+
+  const [entry, setEntry] = useState<MediaEntry | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [title, setTitle] = useState('');
+  const [artist, setArtist] = useState('');
+  const [album, setAlbum] = useState('');
+  const [genre, setGenre] = useState('');
+  const [year, setYear] = useState('');
+  const [trackNo, setTrackNo] = useState('');
+  const [description, setDescription] = useState('');
+  const [visibility, setVisibility] = useState<Visibility>('private');
+
+  // 封面
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [coverFileId, setCoverFileId] = useState<string | null>(null);
+  const [coverFromEntryId, setCoverFromEntryId] = useState<string | null>(null);
+  const [coverRemoved, setCoverRemoved] = useState(false);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const initialHasCoverRef = useState({ has: false })[0];
+
+  // 歌词
+  const [lyricsId, setLyricsId] = useState('');
+  const [initialLyricsId, setInitialLyricsId] = useState<string | null>(null);
+  const [lyricOptions, setLyricOptions] = useState<Lyric[]>([]);
+  const [lyricQuery, setLyricQuery] = useState('');
+
+  // 关联条目
+  const [linkedId, setLinkedId] = useState('');
+  const [initialLinkedId, setInitialLinkedId] = useState<string | null>(null);
+  const [linkOptions, setLinkOptions] = useState<MediaEntrySummary[]>([]);
+  const [linkQuery, setLinkQuery] = useState('');
+
+  const [saving, setSaving] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [coverRegenerating, setCoverRegenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
+    getEntry(id)
+      .then((data) => {
+        if (cancelled) return;
+        setEntry(data);
+        setTitle(data.title);
+        setArtist(data.artist ?? '');
+        setAlbum(data.album ?? '');
+        setGenre(data.genre ?? '');
+        setYear(data.release_year ? String(data.release_year) : '');
+        setTrackNo(data.track_no ? String(data.track_no) : '');
+        setDescription(data.description ?? '');
+        setVisibility(data.visibility);
+        const hasCover = data.relations.some((relation) => relation.role === 'cover_large');
+        initialHasCoverRef.has = hasCover;
+        setCoverPreview(hasCover ? coverUrl(data.id) : null);
+        setCoverFileId(null);
+        setCoverFromEntryId(null);
+        setCoverRemoved(false);
+        const lyricId = data.lyrics?.id ?? '';
+        setLyricsId(lyricId);
+        setInitialLyricsId(lyricId);
+        const linked = (data.kind === 'song' ? data.linked_mv_id : data.linked_audio_id) ?? '';
+        setLinkedId(linked);
+        setInitialLinkedId(linked);
+        document.title = `编辑《${data.title}》 · 个人音乐站`;
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLoadError(getErrorMessage(err, '条目加载失败'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  // 歌词候选（服务端搜索，最多 100 条）
+  useEffect(() => {
+    let cancelled = false;
+    listLyrics({ page: 1, page_size: 100, q: lyricQuery.trim() || undefined })
+      .then((page) => {
+        if (!cancelled) setLyricOptions(page.items);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [lyricQuery]);
+
+  // 关联候选：歌曲找 MV，MV 找歌曲；限定为条目归属者可见范围
+  const linkKind = entry?.kind === 'song' ? 'mv' : 'song';
+  useEffect(() => {
+    if (!entry) return;
+    let cancelled = false;
+    listEntries({
+      page: 1,
+      page_size: 100,
+      kind: linkKind,
+      owner_id: entry.owner_id,
+      q: linkQuery.trim() || undefined,
+    })
+      .then((page) => {
+        if (!cancelled) setLinkOptions(page.items);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [entry, linkKind, linkQuery]);
+
+  const lyricChoices: SearchSelectOption[] = useMemo(() => {
+    const options = lyricOptions.map((lyric) => ({
+      value: lyric.id,
+      label: lyric.name,
+      hint: lyric.visibility === 'public' ? '公开' : '仅自己',
+    }));
+    // 当前挂的歌词不在搜索结果里时保留一项，避免看起来像被清空
+    if (lyricsId && !options.some((option) => option.value === lyricsId) && entry?.lyrics) {
+      options.unshift({
+        value: entry.lyrics.id,
+        label: entry.lyrics.name,
+        hint: entry.lyrics.visibility === 'public' ? '公开' : '仅自己',
+      });
+    }
+    return options;
+  }, [lyricOptions, lyricsId, entry]);
+
+  const linkChoices: SearchSelectOption[] = useMemo(() => {
+    const options = linkOptions.map((item) => ({
+      value: item.id,
+      label: item.title,
+      hint: item.artist ?? undefined,
+    }));
+    if (linkedId && !options.some((option) => option.value === linkedId)) {
+      options.unshift({ value: linkedId, label: '当前关联', hint: '不在候选中' });
+    }
+    return options;
+  }, [linkOptions, linkedId]);
+
+  const canEdit = entry != null && (me?.id === entry.owner_id || me?.role === 'admin');
+
+  async function handleCoverPicked(event: ChangeEvent<HTMLInputElement>) {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked || coverBusy) return;
+    if (!picked.type.startsWith('image/')) {
+      setError('请选择图片文件（jpg / png / webp）');
+      return;
+    }
+    setCoverBusy(true);
+    setError(null);
+    try {
+      const fileRef = await uploadDirect(picked).promise;
+      setCoverFileId(fileRef.id);
+      setCoverFromEntryId(null);
+      setCoverRemoved(false);
+      setCoverPreview(URL.createObjectURL(picked));
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '封面上传失败'));
+    } finally {
+      setCoverBusy(false);
+    }
+  }
+
+  const handleRegenerateCover = useCallback(async () => {
+    if (!entry || coverRegenerating) return;
+    setCoverRegenerating(true);
+    setError(null);
+    try {
+      await regenerateCover(entry.id);
+      setCoverFileId(null);
+      setCoverFromEntryId(null);
+      setCoverRemoved(false);
+      setCoverPreview(`${coverUrl(entry.id)}?v=${Date.now()}`);
+      setNotice('已用视频首帧重新生成封面');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '生成封面失败'));
+    } finally {
+      setCoverRegenerating(false);
+    }
+  }, [entry, coverRegenerating]);
+
+  const handleRetranscode = useCallback(async () => {
+    if (!entry || regenerating) return;
+    setRegenerating(true);
+    setError(null);
+    try {
+      const res = await retranscodeEntry(entry.id);
+      setNotice(`已排队 ${res.queued} 个转码任务，稍后刷新即可看到新产物`);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '触发转码失败'));
+    } finally {
+      setRegenerating(false);
+    }
+  }, [entry, regenerating]);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!entry || saving) return;
+    const nextTitle = title.trim();
+    if (!nextTitle) {
+      setError('标题不能为空');
+      return;
+    }
+
+    const payload = {
+      title: nextTitle,
+      artist: artist.trim(),
+      album: album.trim(),
+      genre: genre.trim(),
+      description: description.trim(),
+      visibility,
+    } as Parameters<typeof updateEntry>[1];
+
+    const yearValue = Number.parseInt(year, 10);
+    if (Number.isFinite(yearValue) && yearValue > 0) payload.release_year = yearValue;
+    else if (year.trim() === '') payload.release_year = 0;
+    const trackValue = Number.parseInt(trackNo, 10);
+    if (Number.isFinite(trackValue) && trackValue > 0) payload.track_no = trackValue;
+    else if (trackNo.trim() === '') payload.track_no = 0;
+
+    if (lyricsId !== (initialLyricsId ?? '')) payload.lyrics_id = lyricsId;
+    if (linkedId !== (initialLinkedId ?? '')) payload.linked_entry_id = linkedId;
+    if (coverFromEntryId) payload.cover_from_entry_id = coverFromEntryId;
+    else if (coverFileId) payload.cover_file_id = coverFileId;
+    else if (coverRemoved && initialHasCoverRef.has) payload.cover_file_id = '';
+
+    setSaving(true);
+    setError(null);
+    try {
+      await updateEntry(entry.id, payload);
+      navigate(`/entry/${entry.id}`, { replace: true });
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '保存失败'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="page page--immersive">
+        <Loading label="正在加载条目…" />
+      </div>
+    );
+  }
+
+  if (loadError || !entry) {
+    return (
+      <div className="page">
+        <EmptyState
+          title="无法加载条目"
+          description={loadError ?? '条目可能已被删除'}
+          action={
+            <Link to="/songs" className="btn btn--primary">
+              返回媒体库
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (!canEdit) {
+    return (
+      <div className="page">
+        <EmptyState title="无权限编辑" description="只有条目所有者或管理员可以编辑。" />
+      </div>
+    );
+  }
+
+  return (
+    <section className="page entry-edit">
+      <header className="page__head">
+        <div>
+          <h1 className="page__title">编辑条目</h1>
+          <p className="page__sub">{entry.title}</p>
+        </div>
+        <Link to={`/entry/${entry.id}`} className="icon-btn" aria-label="返回详情">
+          <Icon name="chevron-left" size={20} />
+        </Link>
+      </header>
+
+      {error && <ErrorBanner message={error} />}
+      {notice && <p className="notice-banner">{notice}</p>}
+
+      <form className="form entry-edit__form" onSubmit={handleSubmit}>
+        <div className="entry-edit__grid">
+          <label className="field">
+            <span className="field__label">标题</span>
+            <input
+              className="input"
+              value={title}
+              maxLength={200}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span className="field__label">艺术家</span>
+            <input
+              className="input"
+              value={artist}
+              maxLength={120}
+              onChange={(event) => setArtist(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span className="field__label">专辑</span>
+            <input
+              className="input"
+              value={album}
+              maxLength={120}
+              onChange={(event) => setAlbum(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span className="field__label">流派</span>
+            <input
+              className="input"
+              value={genre}
+              maxLength={60}
+              onChange={(event) => setGenre(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span className="field__label">年份</span>
+            <input
+              className="input"
+              value={year}
+              inputMode="numeric"
+              placeholder="如 2024"
+              onChange={(event) => setYear(event.target.value.replace(/[^0-9]/g, ''))}
+            />
+          </label>
+          <label className="field">
+            <span className="field__label">曲目号</span>
+            <input
+              className="input"
+              value={trackNo}
+              inputMode="numeric"
+              placeholder="如 3"
+              onChange={(event) => setTrackNo(event.target.value.replace(/[^0-9]/g, ''))}
+            />
+          </label>
+          <label className="field">
+            <span className="field__label">可见性</span>
+            <select
+              className="select select--block"
+              value={visibility}
+              onChange={(event) => setVisibility(event.target.value as Visibility)}
+            >
+              {VISIBILITY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label} · {option.hint}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <label className="field">
+          <span className="field__label">简介</span>
+          <textarea
+            className="input entry-edit__textarea"
+            value={description}
+            rows={4}
+            maxLength={2000}
+            placeholder="可选的介绍文字"
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </label>
+
+        <div className="entry-edit__section">
+          <h2 className="panel__title">封面</h2>
+          <div className="cover-edit">
+            <div className="cover-edit__preview">
+              {coverPreview ? (
+                <img src={coverPreview} alt="封面预览" />
+              ) : (
+                <span className="cover-edit__placeholder">无封面</span>
+              )}
+            </div>
+            <div className="cover-edit__actions">
+              <label className={`btn btn--ghost btn--sm${coverBusy ? ' is-busy' : ''}`}>
+                {coverBusy ? '上传中…' : '上传封面'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(event) => void handleCoverPicked(event)}
+                  disabled={coverBusy || saving}
+                />
+              </label>
+              <button type="button" className="link-btn" onClick={() => setPickerOpen(true)} disabled={saving}>
+                从其他作品选择
+              </button>
+              {entry.kind === 'mv' && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => void handleRegenerateCover()}
+                  disabled={saving || coverRegenerating}
+                >
+                  {coverRegenerating ? '生成中…' : '用视频首帧重新生成'}
+                </button>
+              )}
+              {coverPreview && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setCoverFileId(null);
+                    setCoverFromEntryId(null);
+                    setCoverPreview(null);
+                    setCoverRemoved(true);
+                  }}
+                  disabled={saving}
+                >
+                  移除封面
+                </button>
+              )}
+            </div>
+          </div>
+          <span className="field__hint">MV 默认用视频首帧自动生成 1:1 封面，可在这里替换。</span>
+        </div>
+
+        <div className="entry-edit__grid">
+          <div className="field">
+            <span className="field__label">歌词</span>
+            <SearchSelect
+              value={lyricsId}
+              options={lyricChoices}
+              emptyLabel="不挂歌词"
+              placeholder="搜索歌词名称"
+              disabled={saving}
+              onChange={setLyricsId}
+              onQueryChange={setLyricQuery}
+            />
+            <span className="field__hint">来自歌词库；输入关键词可搜索，条数多也不会难找。</span>
+          </div>
+
+          <div className="field">
+            <span className="field__label">{entry.kind === 'song' ? '关联 MV' : '关联歌曲'}</span>
+            <SearchSelect
+              value={linkedId}
+              options={linkChoices}
+              emptyLabel="不关联"
+              placeholder="搜索作品标题 / 艺术家"
+              disabled={saving}
+              onChange={setLinkedId}
+              onQueryChange={setLinkQuery}
+            />
+            <span className="field__hint">
+              关联后，音乐播放页会出现「看 MV」入口。
+            </span>
+          </div>
+        </div>
+
+        <div className="entry-edit__section">
+          <h2 className="panel__title">维护</h2>
+          <p className="field__hint">
+            重新转码会用当前码率上限重新生成网页版产物（原始文件不会被修改），
+            旧产物随后由回收站清理。视频会重转 1080p / 720p / 480p 三档。
+          </p>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => void handleRetranscode()}
+            disabled={regenerating}
+          >
+            <Icon name="repeat" size={15} /> {regenerating ? '排队中…' : '重新转码'}
+          </button>
+        </div>
+
+        <div className="panel__actions entry-edit__actions">
+          <Link to={`/entry/${entry.id}`} className="btn btn--ghost">
+            取消
+          </Link>
+          <button type="submit" className="btn btn--primary" disabled={saving}>
+            {saving ? '保存中…' : '保存'}
+          </button>
+        </div>
+      </form>
+
+      {pickerOpen && (
+        <CoverPickerDialog
+          excludeId={entry.id}
+          onClose={() => setPickerOpen(false)}
+          onPick={(picked) => {
+            setCoverFromEntryId(picked.id);
+            setCoverFileId(null);
+            setCoverRemoved(false);
+            setCoverPreview(`/api/media/entries/${encodeURIComponent(picked.id)}/cover?size=large`);
+            setPickerOpen(false);
+          }}
+        />
+      )}
+    </section>
+  );
+}

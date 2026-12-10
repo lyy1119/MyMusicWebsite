@@ -1426,3 +1426,65 @@ func normalizeServeMIME(mimeType string) string {
 		return mimeType
 	}
 }
+
+// handleRegenerateTranscode 手动触发单个条目重新转码（owner 或管理员）。
+// 视频：重转三档清晰度；音频：重转 AAC 两档 + Ogg 无损档。原始文件不动。
+func (s *Server) handleRegenerateTranscode(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	entry, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, "条目不存在", "")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+	if entry.OwnerID != user.ID && user.Role != "admin" {
+		writeProblem(w, http.StatusForbidden, "无权限", "只能重新转码自己的条目")
+		return
+	}
+
+	var video, audio *store.File
+	hasLossless := false
+	for i := range entry.Relations {
+		rel := &entry.Relations[i]
+		switch rel.Role {
+		case "video":
+			video = &rel.File
+		case "audio":
+			if rel.Source == "upload" {
+				audio = &rel.File
+			}
+			if derefStr(rel.Quality) == "lossless" || derefStr(rel.Quality) == "hires" {
+				hasLossless = true
+			}
+		}
+	}
+
+	queued := 0
+	if video != nil {
+		s.enqueueTranscodeForce(r.Context(), entry.ID, video.ID, true,
+			"video_web", "video_web_720", "video_web_low")
+		queued += 3
+	}
+	if audio != nil {
+		if hasLossless {
+			s.enqueueTranscodeForce(r.Context(), entry.ID, audio.ID, true,
+				"audio_hq", "audio_fluent", "audio_ogg")
+			queued += 3
+		} else {
+			s.enqueueTranscodeForce(r.Context(), entry.ID, audio.ID, true,
+				"audio_hq", "audio_fluent")
+			queued += 2
+		}
+	}
+	if queued == 0 {
+		writeProblem(w, http.StatusUnprocessableEntity, "无法转码", "该条目没有可转码的音视频关联")
+		return
+	}
+
+	s.store.InsertAudit(r.Context(), user.ID, "media.retranscode", "media_entry", entry.ID,
+		map[string]any{"queued": queued}, clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued})
+}

@@ -5,7 +5,6 @@ import type { MediaEntry, PlayLocationState } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { Cover } from '../components/Cover';
-import { EntryEditDialog } from '../components/EntryEditDialog';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { formatDuration, kindLabel, qualityLabel } from '../utils/format';
@@ -25,9 +24,9 @@ export function EntryDetailPage() {
   const [linked, setLinked] = useState<MediaEntry | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  const [reloadToken] = useState(0);
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState(false);
+
 
   useEffect(() => {
     let cancelled = false;
@@ -158,7 +157,7 @@ export function EntryDetailPage() {
           <Icon name="plus" size={16} /> 加入歌单
         </button>
         {canEdit && (
-          <button type="button" className="btn btn--ghost" onClick={() => setEditing(true)}>
+          <button type="button" className="btn btn--ghost" onClick={() => navigate(`/entry/${entry.id}/edit`)}>
             <Icon name="edit" size={16} /> 编辑
           </button>
         )}
@@ -245,18 +244,6 @@ export function EntryDetailPage() {
       )}
 
       {adding && <AddToPlaylistDialog entry={entry} onClose={() => setAdding(false)} />}
-
-      {editing && (
-        <EntryEditDialog
-          entry={entry}
-          onClose={() => setEditing(false)}
-          onSaved={(updated) => {
-            setEntry((current) => (current ? { ...current, ...updated } : updated));
-            // 歌词 / 关联可能在这次编辑里变了：重新拉一次详情
-            setReloadToken((token) => token + 1);
-          }}
-        />
-      )}
     </section>
   );
 }

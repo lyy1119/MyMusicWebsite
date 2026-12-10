@@ -21,6 +21,9 @@ const PlaylistDetailPage = lazy(() =>
 const EntryDetailPage = lazy(() =>
   import('./pages/EntryDetailPage').then((m) => ({ default: m.EntryDetailPage })),
 );
+const EntryEditPage = lazy(() =>
+  import('./pages/EntryEditPage').then((m) => ({ default: m.EntryEditPage })),
+);
 const LyricsPage = lazy(() =>
   import('./pages/LyricsPage').then((m) => ({ default: m.LyricsPage })),
 );
@@ -57,6 +60,7 @@ export function App() {
               <Route path="songs" element={<LibraryPage kind="song" />} />
               <Route path="mv" element={<LibraryPage kind="mv" />} />
               <Route path="entry/:id" element={<EntryDetailPage />} />
+              <Route path="entry/:id/edit" element={<EntryEditPage />} />
               <Route path="play/:id" element={<PlayPage />} />
               <Route path="lyrics" element={<LyricsPage />} />
               <Route path="playlists" element={<PlaylistsPage />} />

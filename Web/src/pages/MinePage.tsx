@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { deleteEntry, listEntries } from '../api/entries';
-import type { MediaEntry, MediaEntrySummary, SortOption } from '../api/types';
+import type { MediaEntrySummary, SortOption } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
-import { EntryEditDialog } from '../components/EntryEditDialog';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { ConfirmDialog } from '../components/Modal';
@@ -35,6 +34,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 /** 我的条目：当前用户创建的内容，可编辑元数据、可见性，或删除（进回收站）。 */
 export function MinePage() {
+  const navigate = useNavigate();
   const { me } = useAuth();
   const ownerId = me?.id ?? '';
 
@@ -47,7 +47,7 @@ export function MinePage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<MediaEntrySummary | null>(null);
+
   const [deleting, setDeleting] = useState<MediaEntrySummary | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
@@ -106,12 +106,6 @@ export function MinePage() {
     } finally {
       setLoadingMore(false);
     }
-  }
-
-  function handleSaved(updated: MediaEntry) {
-    setItems((current) =>
-      current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
-    );
   }
 
   async function handleDelete() {
@@ -239,7 +233,7 @@ export function MinePage() {
                     type="button"
                     className="icon-btn"
                     aria-label={`编辑 ${item.title}`}
-                    onClick={() => setEditing(item)}
+                    onClick={() => navigate(`/entry/${item.id}/edit`)}
                   >
                     <Icon name="edit" size={16} />
                   </button>
@@ -264,14 +258,6 @@ export function MinePage() {
             </div>
           )}
         </>
-      )}
-
-      {editing && (
-        <EntryEditDialog
-          entry={editing}
-          onClose={() => setEditing(null)}
-          onSaved={handleSaved}
-        />
       )}
 
       {deleting && (
