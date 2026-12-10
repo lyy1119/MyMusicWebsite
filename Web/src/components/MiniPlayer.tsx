@@ -15,6 +15,7 @@ import {
 import { formatSeconds } from '../utils/format';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
+import { QualityMenu } from './QualityMenu';
 
 /**
  * 全局播放器迷你条：非播放页且有当前曲目时贴在底部 Tab 栏上方。
@@ -57,14 +58,6 @@ export function MiniPlayer() {
 
   // 小播放器里的码率/清晰度切换：点击循环切到下一档
   const videoQualityOptions = qualityOptions(current, mode);
-  const currentQualityIndex = videoQualityOptions.findIndex((option) => option.value === quality);
-  const currentQualityLabel =
-    currentQualityIndex >= 0 ? videoQualityOptions[currentQualityIndex].label : '高清';
-  const cycleQuality = () => {
-    if (videoQualityOptions.length === 0) return;
-    const nextIndex = (currentQualityIndex + 1) % videoQualityOptions.length;
-    setQuality(videoQualityOptions[nextIndex].value);
-  };
 
   if (showVideo) {
     return (
@@ -96,14 +89,13 @@ export function MiniPlayer() {
           <Icon name={REPEAT_ICONS[repeatMode]} size={16} />
         </button>
         {videoQualityOptions.length > 1 && (
-          <button
-            type="button"
-            className="mini-player__quality"
-            aria-label="切换清晰度"
-            onClick={cycleQuality}
-          >
-            {currentQualityLabel}
-          </button>
+          <QualityMenu
+            options={videoQualityOptions}
+            value={quality}
+            onSelect={(next) => setQuality(next)}
+            hint="清晰度"
+            compact
+          />
         )}
         <button
           type="button"
@@ -158,14 +150,13 @@ export function MiniPlayer() {
         <Icon name={REPEAT_ICONS[repeatMode]} size={16} />
       </button>
       {videoQualityOptions.length > 1 && (
-        <button
-          type="button"
-          className="mini-player__quality"
-          aria-label="切换码率"
-          onClick={cycleQuality}
-        >
-          {currentQualityLabel}
-        </button>
+        <QualityMenu
+          options={videoQualityOptions}
+          value={quality}
+          onSelect={(next) => setQuality(next)}
+          hint="音质"
+          compact
+        />
       )}
       <button
         type="button"

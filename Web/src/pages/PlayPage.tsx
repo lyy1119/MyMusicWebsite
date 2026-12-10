@@ -10,6 +10,7 @@ import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
+import { QualityMenu } from '../components/QualityMenu';
 import { ShareButton } from '../components/ShareButton';
 import { PlayQueueDialog } from '../components/PlayQueueDialog';
 import {
@@ -509,20 +510,13 @@ export function PlayPage() {
   );
 
   const qualityChips =
-    !videoMode && qualityChoices.length > 1 ? (
-      <span className="player__quality" role="group" aria-label="码率">
-        {qualityChoices.map((option) => (
-          <button
-            key={String(option.value)}
-            type="button"
-            className={`quality-chip${activeQuality === option.value ? ' is-active' : ''}`}
-            aria-pressed={activeQuality === option.value}
-            onClick={() => setQuality(option.value)}
-          >
-            {option.label}
-          </button>
-        ))}
-      </span>
+    !videoMode && qualityChoices.length > 0 ? (
+      <QualityMenu
+        options={qualityChoices}
+        value={activeQuality}
+        onSelect={setQuality}
+        hint="音质"
+      />
     ) : null;
 
   const queueButton = (
@@ -688,30 +682,13 @@ export function PlayPage() {
             <span className="video-strip__time">{formatSeconds(displayDuration)}</span>
 
             {qualityChoices.length > 0 && (
-              <details className="video-strip__menu">
-                <summary className="video-strip__btn video-strip__btn--text">
-                  {activeQuality === 'fluent'
-                    ? '480P'
-                    : activeQuality === 'medium'
-                      ? '720P'
-                      : activeQuality === 'original'
-                        ? '原画'
-                        : '1080P'}
-                </summary>
-                <ul className="video-strip__menu-list">
-                  {qualityChoices.map((option) => (
-                    <li key={String(option.value)}>
-                      <button
-                        type="button"
-                        className={`video-strip__menu-item${activeQuality === option.value ? ' is-active' : ''}`}
-                        onClick={() => setQuality(option.value)}
-                      >
-                        {option.label}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
+              <QualityMenu
+                options={qualityChoices}
+                value={activeQuality}
+                onSelect={setQuality}
+                hint="清晰度"
+                compact
+              />
             )}
 
             <button
