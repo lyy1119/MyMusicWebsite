@@ -70,6 +70,8 @@ export function UploadPage() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const handleRef = useRef<UploadHandle | null>(null);
   const canceledRef = useRef(false);
+  /** 运行态用 ref：setState 是异步的，靠 state 判重会在快速双击时失效 */
+  const runningRef = useRef(false);
 
   useEffect(() => {
     document.title = '上传 · 个人音乐站';
@@ -90,6 +92,8 @@ export function UploadPage() {
   const remaining =
     quota && quota.limit_bytes >= 0 ? Math.max(0, quota.limit_bytes - quota.used_bytes) : null;
   const pendingCount = items.filter((item) => item.status === 'pending').length;
+  const errorCount = items.filter((item) => item.status === 'error').length;
+  const runnableCount = pendingCount + errorCount;
   const doneCount = items.filter((item) => item.status === 'done').length;
 
   function patch(id: string, next: Partial<QueueItem>) {
@@ -207,25 +211,32 @@ export function UploadPage() {
   }
 
   async function startUpload() {
-    if (running) return;
+    if (runningRef.current) return;
+    runningRef.current = true;
     canceledRef.current = false;
     setError(null);
     setRunning(true);
+
+    // 先把本轮要传的文件固定下来：
+    // 早期版本在循环里用 items.find(pending) 读状态，闭包里的 items 不会更新，
+    // 结果同一个文件被反复上传（进度 100% 后又回到 0），还会重复建条目。
+    const queue = items.filter(
+      (item) => item.status === 'pending' || item.status === 'error',
+    );
+
     try {
-      // 逐个上传：一次只跑一个，避免带宽互相抢占、进度也更清晰
-      for (;;) {
+      for (const item of queue) {
         if (canceledRef.current) break;
-        const next = items.find((item) => item.status === 'pending');
-        if (!next) break;
         try {
-          await uploadOne(next);
+          await uploadOne(item);
         } catch (err) {
           if (canceledRef.current) break;
-          patch(next.id, { status: 'error', error: getErrorMessage(err, '上传失败') });
-          setError(getErrorMessage(err, `${next.file.name} 上传失败`));
+          patch(item.id, { status: 'error', error: getErrorMessage(err, '上传失败') });
+          setError(getErrorMessage(err, `${item.file.name} 上传失败`));
         }
       }
     } finally {
+      runningRef.current = false;
       handleRef.current = null;
       setRunning(false);
       setItems((prev) => {
@@ -375,9 +386,13 @@ export function UploadPage() {
                   type="button"
                   className="btn btn--primary"
                   onClick={() => void startUpload()}
-                  disabled={pendingCount === 0}
+                  disabled={runnableCount === 0}
                 >
-                  {pendingCount > 0 ? `开始上传（${pendingCount}）` : '已全部完成'}
+                  {runnableCount > 0
+                    ? `开始上传（${runnableCount}）`
+                    : doneCount > 0
+                      ? '已全部完成'
+                      : '没有待上传文件'}
                 </button>
               </>
             )}
