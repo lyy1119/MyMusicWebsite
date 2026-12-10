@@ -4472,3 +4472,21 @@ body.player-fullscreen .mini-player {
     white-space: nowrap;
   }
 }
+
+/* 「我的」页面里的独立设置入口：整行任意位置都可点击 */
+.link-row--solo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 16px;
+  border-bottom: 0;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.link-row--solo:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-soft));
+}

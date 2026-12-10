@@ -1,26 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
-import type { ColorScheme } from '../api/types';
 import { ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
-import { PasswordDialog } from '../components/PasswordDialog';
 import { formatBytes, formatDateTime, formatPercent, roleLabel } from '../utils/format';
-import { getErrorMessage } from '../utils/problem';
 
-const THEME_OPTIONS: { value: ColorScheme; label: string }[] = [
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '深色' },
-  { value: 'auto', label: '跟随系统' },
-];
-
-/** 我的：资料、配额、主题切换、退出登录。 */
+/** 我的：账号资料、内容管理入口、上传配额、设置与退出登录。 */
 export function MePage() {
-  const { me, saveMe, reloadMe, signOut, setColorScheme, colorScheme } = useAuth();
-  const [displayName, setDisplayName] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [passwordOpen, setPasswordOpen] = useState(false);
+  const { me, signOut } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -28,54 +15,19 @@ export function MePage() {
     document.title = '我的 · 个人音乐站';
   }, []);
 
-  useEffect(() => {
-    setDisplayName(me?.display_name ?? '');
-  }, [me?.display_name]);
-
   if (!me) return <Loading label="正在加载账号信息…" />;
 
   const quota = me.quota ?? { limit_bytes: me.upload_limit_bytes, used_bytes: me.upload_used_bytes };
   const unlimited = quota.limit_bytes < 0;
   const ratio = unlimited || quota.limit_bytes === 0 ? 0 : Math.min(1, quota.used_bytes / quota.limit_bytes);
 
-  async function handleSaveName(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    setSaved(false);
-    const next = displayName.trim();
-    if (!next) {
-      setError('显示名称不能为空');
-      return;
-    }
-    if (next === me?.display_name) {
-      setSaved(true);
-      return;
-    }
-    setSaving(true);
-    try {
-      await saveMe({ display_name: next });
-      setSaved(true);
-      window.setTimeout(() => setSaved(false), 2000);
-    } catch (err) {
-      setError(getErrorMessage(err, '保存失败'));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleTheme(mode: ColorScheme) {
-    setError(null);
-    try {
-      await setColorScheme(mode);
-    } catch (err) {
-      setError(getErrorMessage(err, '主题设置未能同步到服务器，已回退'));
-    }
-  }
-
   async function handleSignOut() {
     setSigningOut(true);
+    setError(null);
     try {
       await signOut();
+    } catch {
+      setError('退出登录失败，请稍后重试');
     } finally {
       setSigningOut(false);
     }
@@ -185,49 +137,14 @@ export function MePage() {
         </p>
       </article>
 
-      <article className="panel">
-        <h2 className="panel__title">显示名称</h2>
-        <form className="form" onSubmit={handleSaveName}>
-          <label className="field">
-            <span className="sr-only">显示名称</span>
-            <input
-              className="input"
-              value={displayName}
-              maxLength={64}
-              onChange={(event) => {
-                setDisplayName(event.target.value);
-                setSaved(false);
-              }}
-              placeholder="显示名称"
-              disabled={saving}
-            />
-          </label>
-          <div className="panel__actions">
-            <button type="submit" className="btn btn--primary btn--sm" disabled={saving}>
-              {saving ? '保存中…' : '保存'}
-            </button>
-            {saved && <span className="form__notice">已保存</span>}
-          </div>
-        </form>
-      </article>
-
-      <article className="panel">
-        <h2 className="panel__title">主题</h2>
-        <div className="segmented" role="group" aria-label="主题模式">
-          {THEME_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={`segmented__item${colorScheme === option.value ? ' is-active' : ''}`}
-              aria-pressed={colorScheme === option.value}
-              onClick={() => void handleTheme(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <p className="page__sub">主题会同时保存在账号偏好与本地，换设备登录后保持一致。</p>
-      </article>
+      <Link to="/settings" className="panel link-row link-row--solo">
+        <Icon name="settings" size={19} />
+        <span className="link-row__text">
+          <span className="link-row__title">设置</span>
+          <span className="link-row__sub">显示名称、登录密码、主题、界面布局</span>
+        </span>
+        <Icon name="chevron-left" size={16} className="link-row__arrow" />
+      </Link>
 
       <article className="panel">
         <button type="button" className="btn btn--ghost btn--block" onClick={() => void handleSignOut()} disabled={signingOut}>
@@ -235,17 +152,6 @@ export function MePage() {
         </button>
       </article>
 
-      {passwordOpen && (
-        <PasswordDialog
-          email={me.email}
-          hasPassword={me.has_password}
-          onClose={() => setPasswordOpen(false)}
-          onSaved={() => {
-            setPasswordOpen(false);
-            void reloadMe();
-          }}
-        />
-      )}
     </section>
   );
 }
