@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getEntry, listEntries, regenerateCover, retranscodeEntry, updateEntry } from '../api/entries';
 import { listLyrics } from '../api/lyrics';
 import type { Lyric, MediaEntry, MediaEntrySummary, Visibility } from '../api/types';
@@ -10,6 +10,7 @@ import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { SearchSelect, type SearchSelectOption } from '../components/SearchSelect';
 import { coverUrl } from '../utils/media';
+import { useGoBack } from '../utils/navigation';
 import { getErrorMessage } from '../utils/problem';
 
 const VISIBILITY_OPTIONS: { value: Visibility; label: string; hint: string }[] = [
@@ -25,6 +26,8 @@ const VISIBILITY_OPTIONS: { value: Visibility; label: string; hint: string }[] =
 export function EntryEditPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const goBack = useGoBack(id ? `/entry/${id}` : '/mine');
   const { me } = useAuth();
 
   const [entry, setEntry] = useState<MediaEntry | null>(null);
@@ -264,7 +267,13 @@ export function EntryEditPage() {
     setError(null);
     try {
       await updateEntry(entry.id, payload);
-      navigate(`/entry/${entry.id}`, { replace: true });
+      // 保存后回到进入编辑页之前的位置（可能来自「我的条目」或详情页）；
+      // 直接打开编辑页时没有站内历史，退回详情页。
+      if (location.key !== 'default' && window.history.length > 1) {
+        navigate(-1);
+      } else {
+        navigate(`/entry/${entry.id}`, { replace: true });
+      }
     } catch (err: unknown) {
       setError(getErrorMessage(err, '保存失败'));
     } finally {
@@ -311,9 +320,9 @@ export function EntryEditPage() {
           <h1 className="page__title">编辑条目</h1>
           <p className="page__sub">{entry.title}</p>
         </div>
-        <Link to={`/entry/${entry.id}`} className="icon-btn" aria-label="返回详情">
+        <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
           <Icon name="chevron-left" size={20} />
-        </Link>
+        </button>
       </header>
 
       {error && <ErrorBanner message={error} />}
@@ -508,9 +517,9 @@ export function EntryEditPage() {
         </div>
 
         <div className="panel__actions entry-edit__actions">
-          <Link to={`/entry/${entry.id}`} className="btn btn--ghost">
+          <button type="button" className="btn btn--ghost" onClick={goBack}>
             取消
-          </Link>
+          </button>
           <button type="submit" className="btn btn--primary" disabled={saving}>
             {saving ? '保存中…' : '保存'}
           </button>

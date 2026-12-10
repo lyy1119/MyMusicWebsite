@@ -15,10 +15,12 @@ import { ConfirmDialog } from '../components/Modal';
 import { PlaylistFormDialog } from '../components/PlaylistFormDialog';
 import { formatDuration, formatRelative, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
+import { useGoBack } from '../utils/navigation';
 import { toPlayQueue } from '../utils/queue';
 
 /** 歌单详情：条目顺序调整、移除、播放全部、重命名 / 删除歌单。 */
 export function PlaylistDetailPage() {
+  const goBack = useGoBack('/playlists');
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { canUpload } = useAuth();
@@ -121,9 +123,9 @@ export function PlaylistDetailPage() {
     return (
       <section className="page">
         <div className="player__topbar">
-          <Link to="/playlists" className="icon-btn" aria-label="返回歌单列表">
+          <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
             <Icon name="chevron-left" size={20} />
-          </Link>
+          </button>
         </div>
         <Loading label="正在加载歌单…" />
       </section>
@@ -134,9 +136,9 @@ export function PlaylistDetailPage() {
     return (
       <section className="page">
         <div className="player__topbar">
-          <Link to="/playlists" className="icon-btn" aria-label="返回歌单列表">
+          <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
             <Icon name="chevron-left" size={20} />
-          </Link>
+          </button>
         </div>
         <ErrorBanner message={error ?? '歌单不存在'} />
         <EmptyState
@@ -155,9 +157,9 @@ export function PlaylistDetailPage() {
   return (
     <section className="page">
       <div className="player__topbar">
-        <Link to="/playlists" className="icon-btn" aria-label="返回歌单列表">
+        <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
           <Icon name="chevron-left" size={20} />
-        </Link>
+        </button>
         {canUpload ? (
           <div className="topbar__actions">
             <button type="button" className="icon-btn" aria-label="重命名歌单" onClick={() => setRenaming(true)}>

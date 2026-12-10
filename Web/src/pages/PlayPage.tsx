@@ -43,6 +43,7 @@ import { hasVideoRelation } from '../utils/media';
 import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
+import { useGoBack } from '../utils/navigation';
 
 const BLANK_DURATION = 0.1;
 
@@ -61,6 +62,7 @@ function repeatIconName(mode: keyof typeof REPEAT_ICONS) {
 export function PlayPage() {
   const { id = '' } = useParams();
   const { status: authStatus } = useAuth();
+  const goBack = useGoBack('/songs');
   const isGuest = authStatus === 'anonymous';
   const location = useLocation();
   const navigate = useNavigate();
@@ -413,9 +415,14 @@ export function PlayPage() {
     return (
       <div className="page page--immersive">
         <div className="player__topbar">
-          <Link to={isGuest ? '/login' : '/songs'} className="icon-btn" aria-label="返回">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="返回上一页"
+            onClick={isGuest ? () => navigate('/login') : goBack}
+          >
             <Icon name="chevron-left" size={20} />
-          </Link>
+          </button>
         </div>
         <ErrorBanner message={error ?? '作品不存在'} />
         <EmptyState
@@ -451,9 +458,9 @@ export function PlayPage() {
     >
       <div className="player">
         <div className="player__topbar">
-          <Link to={entry.kind === 'mv' ? '/mv' : '/songs'} className="icon-btn" aria-label="返回媒体库">
+          <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
             <Icon name="chevron-left" size={20} />
-          </Link>
+          </button>
           <span className="player__counter">
             {canSkip && queueIndex >= 0 ? `${queueIndex + 1} / ${queueLength}` : '正在播放'}
           </span>

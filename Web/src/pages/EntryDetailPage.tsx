@@ -11,6 +11,7 @@ import { ShareButton } from '../components/ShareButton';
 import { formatDuration, kindLabel, qualityLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
+import { useGoBack } from '../utils/navigation';
 
 /**
  * 条目详情页：点卡片先到这里，再决定播放 / 看 MV / 编辑。
@@ -61,14 +62,16 @@ export function EntryDetailPage() {
   }, [id, reloadToken]);
 
   const queue = useMemo(() => (entry ? toPlayQueue([entry]) : []), [entry]);
+  // 返回：优先浏览器历史，没有历史时按条目类型回到对应媒体库
+  const goBack = useGoBack(entry?.kind === 'mv' ? '/mv' : '/songs');
 
   if (loading && !entry) {
     return (
       <section className="page">
         <div className="player__topbar">
-          <Link to="/songs" className="icon-btn" aria-label="返回媒体库">
+          <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
             <Icon name="chevron-left" size={20} />
-          </Link>
+          </button>
         </div>
         <Loading label="正在加载作品…" />
       </section>
@@ -79,9 +82,9 @@ export function EntryDetailPage() {
     return (
       <section className="page">
         <div className="player__topbar">
-          <Link to="/songs" className="icon-btn" aria-label="返回媒体库">
+          <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
             <Icon name="chevron-left" size={20} />
-          </Link>
+          </button>
         </div>
         <ErrorBanner message={error ?? '作品不存在'} />
         <EmptyState
@@ -113,13 +116,9 @@ export function EntryDetailPage() {
   return (
     <section className="page">
       <div className="player__topbar">
-        <Link
-          to={entry.kind === 'mv' ? '/mv' : '/songs'}
-          className="icon-btn"
-          aria-label="返回媒体库"
-        >
+        <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
           <Icon name="chevron-left" size={20} />
-        </Link>
+        </button>
         <span className="icon-btn icon-btn--ghost" aria-hidden="true">
           {kindLabel(entry.kind)}
         </span>
