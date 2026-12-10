@@ -1,3 +1,118 @@
+# MyMusicWebsite · 个人音乐站
+
+自建的音乐 / MV 站点：上传、自动转码、歌单、歌词、封面管理、分享与访客访问。
+后端 Go 单文件可执行程序，前端 React PWA + Ant Design 管理台，数据用 SQLite，媒体处理用 FFmpeg。
+
+---
+
+## 获取与使用
+
+### 方式一：Docker 镜像（推荐）
+
+镜像发布在 GitHub Container Registry，内置 FFmpeg，支持 `linux/amd64` 与 `linux/arm64`。
+
+```bash
+# 最新版本
+docker pull ghcr.io/lyy1119/mymusicwebsite:latest
+
+# 指定版本（版本号见 Releases 页面）
+docker pull ghcr.io/lyy1119/mymusicwebsite:0.0.0
+```
+
+直接运行（数据与媒体文件都落在挂载的 `/data`）：
+
+```bash
+docker run -d --name mymusicwebsite \
+  -p 8080:8080 \
+  -v /srv/mymusicwebsite:/data \
+  -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e TZ=Asia/Shanghai \
+  ghcr.io/lyy1119/mymusicwebsite:latest
+```
+
+或写进 `docker-compose.yml`：
+
+```yaml
+services:
+  app:
+    image: ghcr.io/lyy1119/mymusicwebsite:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      JWT_SECRET: 换成随机字符串
+      TZ: Asia/Shanghai
+      # 需要邮件验证码时再填（不填则验证码打印到容器日志）
+      # SMTP_HOST: smtp.example.com
+      # SMTP_PORT: "465"
+      # SMTP_USER: noreply@example.com
+      # SMTP_PASS: 密码
+  # 可选：Redis 承载验证码与会话（不配置则退回进程内存，仅适合单实例试用）
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - ./redis:/data
+```
+
+配上 Redis 时给 app 加 `REDIS_URL: redis://redis:6379/0`。
+
+首次启动会自动建库并生成管理员账号，**初始账号密码会打印在容器日志**，
+同时写入 `/data/admin_credentials.txt`（权限 0600）：
+
+```bash
+docker logs mymusicwebsite 2>&1 | grep 初始管理员
+# 或
+docker exec mymusicwebsite cat /data/admin_credentials.txt
+```
+
+登录后请立即在「设置 → 账号 → 登录密码」里改成自己的密码。
+
+### 方式二：预编译二进制
+
+在 [Releases](../../releases) 页面下载对应平台的文件，命名规则为
+`MyMusicWebsite-<version>-<architecture>`（Windows 带 `.exe`）：
+
+| 平台 | 文件 |
+| --- | --- |
+| Linux x86_64 | `MyMusicWebsite-0.0.0-amd64` |
+| Linux ARM64 | `MyMusicWebsite-0.0.0-arm64` |
+| Windows x86_64 | `MyMusicWebsite-0.0.0-amd64.exe` |
+| Windows ARM64 | `MyMusicWebsite-0.0.0-arm64.exe` |
+
+```bash
+chmod +x MyMusicWebsite-0.0.0-amd64
+./MyMusicWebsite-0.0.0-amd64
+```
+
+二进制不含前端静态资源，需要把 `Web/dist` 与 `Admin/dist` 放在工作目录下，
+或用 `WEB_DIST` / `ADMIN_DIST` 指定路径。媒体处理依赖系统已安装的 ffmpeg / ffprobe
+（`FFMPEG_PATH` / `FFPROBE_PATH` 可指定路径）。下载后用 `SHA256SUMS.txt` 校验完整性。
+
+### 方式三：从源码构建
+
+```bash
+make frontend-build   # 构建 Web 与 Admin
+make build            # 编译 Go 单文件
+docker compose up -d --build   # 或在本地构建镜像
+```
+
+### 发布新版本（维护者）
+
+`main` 每次更新会自动编译多平台二进制并构建镜像（不发版）；打标签才会发布：
+
+```bash
+git tag -a 0.0.0 -m "首个版本"
+git push origin 0.0.0
+```
+
+CI 会：跑单测 → 编译 4 个平台二进制 → 推送多架构镜像到 `ghcr.io/lyy1119/mymusicwebsite`
+（标签 `0.0.0`、`v0.0.0`、`latest`）→ 创建 GitHub Release（附二进制与 `SHA256SUMS.txt`）。
+
+---
+
 
 ### 一、 项目需求详细定义
 
