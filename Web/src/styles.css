@@ -1249,6 +1249,9 @@ img {
   border: 1px solid var(--line-soft);
   border-radius: 18px;
   background: var(--surface);
+  /* 网格子项允许收缩，避免长歌词把整页撑出横向滚动 */
+  min-width: 0;
+  overflow: hidden;
 }
 
 .lyrics .panel__title {
@@ -1268,16 +1271,27 @@ img {
   height: 34dvh;
   min-height: 190px;
   padding: 30% 0;
+  /* 只允许竖向滚动：高亮行有轻微放大，若不锁住 x 轴会撑出横向滚动条 */
+  overflow-x: hidden;
   overflow-y: auto;
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
+  /* 竖向滚动条隐藏（仍可滚动/可滚轮/可触摸） */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
 }
 
+.lyrics__box::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
 .lyrics__line {
   margin: 0;
-  padding: 8px 4px;
+  padding: 8px 6px;
   text-align: center;
   font-size: 15px;
   line-height: 1.5;
@@ -1285,13 +1299,19 @@ img {
   opacity: 0.72;
   cursor: pointer;
   transition: color 0.2s ease, opacity 0.2s ease, transform 0.2s ease;
+  /* 超长歌词自动换行，不再横向滚动 */
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
 }
 
 .lyrics__line.is-active {
   color: var(--accent);
   font-weight: 700;
   opacity: 1;
-  transform: scale(1.03);
+  /* 放大比例收窄，配合 overflow-x: hidden 不会产生横向滚动 */
+  transform: scale(1.02);
 }
 
 /* ------------------------------ 上传 ------------------------------ */
