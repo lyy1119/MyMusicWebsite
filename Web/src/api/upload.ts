@@ -6,8 +6,13 @@ import type { FileRef, MediaEntryCreated, UploadResponse, UploadResult } from '.
 
 /** 单次 multipart 上限（后端约定 32 MB）。 */
 export const DIRECT_UPLOAD_LIMIT = 32 * 1024 * 1024;
-/** tus 分片大小：后端建议 5–10 MB。 */
-export const TUS_CHUNK_SIZE = 8 * 1024 * 1024;
+/**
+ * tus 分片大小。
+ *
+ * 跨网络（尤其经过反向代理）时，单片越小，单个请求持续的时间越短，
+ * 越不容易被链路抖动/中间设备超时切断；4 MB 在「次数」与「开销」之间比较平衡。
+ */
+export const TUS_CHUNK_SIZE = 4 * 1024 * 1024;
 
 export type UploadPhase = 'uploading' | 'finalizing';
 
@@ -129,80 +134,104 @@ export function uploadWithTus(
   file: File,
   onProgress?: (progress: UploadProgress) => void,
 ): UploadHandle {
-  let uploader: TusUpload | null = null;
+  const hint = kindHint(file);
   let aborted = false;
   let settled = false;
-  const hint = kindHint(file);
+  let current: TusUpload | null = null;
+  /** 已经因为「续传失败」重来过一次，避免来回重试 */
+  let restarted = false;
 
   const promise = new Promise<FileRef>((resolve, reject) => {
-    uploader = new TusUpload(file, {
-      endpoint: absoluteApiUrl('/media/uploads'),
-      chunkSize: TUS_CHUNK_SIZE,
-      retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
-      removeFingerprintOnSuccess: true,
-      metadata: {
-        filename: file.name,
-        ...(hint ? { kind_hint: hint } : {}),
-      },
-      onBeforeRequest: async (request: HttpRequest) => {
-        // 大文件上传常超过 access token 的 15 分钟有效期：
-        // 这里在每次请求前检查，快过期就先刷新，避免中途 401 导致续传失败。
-        let token = tokenStore.getAccessToken();
-        const exp = tokenExpiresAt(token);
-        if (token && exp > 0 && exp * 1000 - Date.now() < 60_000 && tokenStore.getRefreshToken()) {
-          try {
-            token = await refreshSession();
-          } catch {
-            // 刷新失败就继续用旧 token，服务端会给出 401，交由上层提示重新登录
+    /** allowResume=false 时忽略历史指纹，直接开一个新上传会话 */
+    const start = (allowResume: boolean) => {
+      const uploader = new TusUpload(file, {
+        endpoint: absoluteApiUrl('/media/uploads'),
+        chunkSize: TUS_CHUNK_SIZE,
+        // 网络抖动时多给几次机会：tus 默认重试次数偏少，弱网下很容易直接失败
+        retryDelays: [0, 1000, 3000, 5000, 10000, 20000, 30000, 60000],
+        // 重传时不查历史指纹：那条记录指向的上传会话可能已经不可用
+        storeFingerprintForResuming: allowResume,
+        removeFingerprintOnSuccess: true,
+        metadata: {
+          filename: file.name,
+          ...(hint ? { kind_hint: hint } : {}),
+        },
+        onBeforeRequest: async (request: HttpRequest) => {
+          // 大文件上传常超过 access token 的 15 分钟有效期：
+          // 每次请求前检查，快过期就先刷新，避免中途 401 导致续传失败。
+          let token = tokenStore.getAccessToken();
+          const exp = tokenExpiresAt(token);
+          if (token && exp > 0 && exp * 1000 - Date.now() < 60_000 && tokenStore.getRefreshToken()) {
+            try {
+              token = await refreshSession();
+            } catch {
+              // 刷新失败就继续用旧 token，服务端会返回 401，由上层提示重新登录
+            }
           }
-        }
-        if (token) request.setHeader('Authorization', `Bearer ${token}`);
-      },
-      onProgress: (bytesSent, bytesTotal) => {
-        onProgress?.({
-          phase: 'uploading',
-          percent: bytesTotal > 0 ? Math.min(99, Math.floor((bytesSent / bytesTotal) * 100)) : 0,
-          bytesSent,
-          bytesTotal,
-        });
-      },
-      onSuccess: () => {
-        if (aborted || settled) return;
-        onProgress?.({ phase: 'finalizing', percent: 99, bytesSent: file.size, bytesTotal: file.size });
-        const url = uploader?.url;
-        const uploadId = url ? uploadIdFromUrl(url) : '';
-        if (!uploadId) {
+          if (token) request.setHeader('Authorization', `Bearer ${token}`);
+        },
+        onProgress: (bytesSent, bytesTotal) => {
+          onProgress?.({
+            phase: 'uploading',
+            percent: bytesTotal > 0 ? Math.min(99, Math.floor((bytesSent / bytesTotal) * 100)) : 0,
+            bytesSent,
+            bytesTotal,
+          });
+        },
+        onSuccess: () => {
+          if (aborted || settled) return;
+          onProgress?.({ phase: 'finalizing', percent: 99, bytesSent: file.size, bytesTotal: file.size });
+          const url = uploader.url;
+          const uploadId = url ? uploadIdFromUrl(url) : '';
+          if (!uploadId) {
+            settled = true;
+            reject(new Error('上传完成但无法解析上传会话 ID'));
+            return;
+          }
+          waitForUploadResult(uploadId).then(
+            (ref) => {
+              if (aborted || settled) return;
+              settled = true;
+              resolve(ref);
+            },
+            (error: unknown) => {
+              if (aborted || settled) return;
+              settled = true;
+              reject(error instanceof Error ? error : new Error('服务端处理失败'));
+            },
+          );
+        },
+        onError: (error) => {
+          if (aborted || settled) return;
+          const message = error.message || '分片上传失败';
+          // 「续传」失败基本是 HEAD 探测没成功（连接被中间设备切断/代理超时等）。
+          // 这时不直接报错：丢掉历史指纹，换一个新会话从零重传一次，
+          // 否则用户会卡在 failed to resume upload 上无法继续。
+          const resumeFailed = /resume/i.test(message);
+          if (resumeFailed && allowResume && !restarted) {
+            restarted = true;
+            void uploader.abort().then(
+              () => start(false),
+              () => start(false),
+            );
+            return;
+          }
           settled = true;
-          reject(new Error('上传完成但无法解析上传会话 ID'));
-          return;
-        }
-        waitForUploadResult(uploadId).then(
-          (ref) => {
-            if (aborted || settled) return;
-            settled = true;
-            resolve(ref);
-          },
-          (error: unknown) => {
-            if (aborted || settled) return;
-            settled = true;
-            reject(error instanceof Error ? error : new Error('服务端处理失败'));
-          },
-        );
-      },
-      onError: (error) => {
-        if (aborted || settled) return;
-        settled = true;
-        reject(new Error(error.message || '分片上传失败'));
-      },
-    });
-    uploader.start();
+          reject(new Error(message));
+        },
+      });
+      current = uploader;
+      uploader.start();
+    };
+
+    start(true);
   });
 
   return {
     promise,
     abort: () => {
       aborted = true;
-      void uploader?.abort(true);
+      void current?.abort(true);
     },
   };
 }
