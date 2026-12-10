@@ -4301,7 +4301,8 @@ body.player-fullscreen .mini-player {
 @media (min-width: 720px) {
   .docknav {
     width: fit-content;
-    margin: 0 auto 10px;
+    /* 与旧版底部 Tab 一致：胶囊距视口底部 18px，与上方播放组件留 12px */
+    margin: 0 auto 18px;
     padding: 4px 10px;
     border: 1px solid var(--line);
     border-radius: 999px;
@@ -4355,13 +4356,29 @@ body.player-fullscreen .mini-player {
   flex-direction: column-reverse;
 }
 
-.nav--dock.player--dock .mini-player {
-  margin: 10px auto 0;
-}
+/* 组合间距统一放到下面的桌面媒体查询里，移动端导航是通栏条、贴底即可 */
 
-/* 组合：导航 dock + 播放经典 —— 导航在上、播放条贴最底 */
-.nav--dock.player--classic .docknav {
-  margin-bottom: 0;
+/* 组合间距（桌面端，导航为悬浮胶囊时才有意义）：
+   旧版「都 dock」的间距是「播放组件与导航之间 12px、导航距屏幕底部 18px」，这里沿用。 */
+@media (min-width: 720px) {
+  /* 都 dock：column-reverse 后视觉上是「播放胶囊在上、导航在下」 */
+  .nav--dock.player--dock .mini-player {
+    margin: 0 auto 12px;
+  }
+
+  .nav--dock.player--dock .docknav {
+    margin-bottom: 18px;
+  }
+
+  /* 导航 dock + 播放经典：导航在上，与下方贴底播放条留 12px */
+  .nav--dock.player--classic .docknav {
+    margin-bottom: 12px;
+  }
+
+  /* 导航经典 + 播放 dock：底部只有播放胶囊，留一点呼吸空间 */
+  .nav--classic.player--dock .mini-player {
+    margin-bottom: 16px;
+  }
 }
 
 /* ------------------------------ 内容区底部留白 ------------------------------ */
