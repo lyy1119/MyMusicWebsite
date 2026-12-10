@@ -64,8 +64,11 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request, index string
 	_, _ = io.WriteString(w, page)
 }
 
-// metadataForPath 只对「游客可见」的条目生成真实元数据，
-// 其余情况（私有/共享、条目不存在）返回通用站点信息，避免泄露标题。
+// metadataForPath 为条目详情页与播放页生成元数据。
+//
+// 这里不按可见性过滤：分享出去的链接（无论 global / shared / private）都应能在
+// 社交平台与搜索引擎里显示正确的标题、作者、专辑与封面，否则预览卡片只有站点名。
+// 可见性依旧限制「能不能播放/查看内容本身」，只是不再限制描述性元数据。
 func (s *Server) metadataForPath(r *http.Request, urlPath string) (seoMetadata, bool) {
 	var id string
 	switch {
@@ -79,10 +82,6 @@ func (s *Server) metadataForPath(r *http.Request, urlPath string) (seoMetadata, 
 
 	entry, err := s.store.GetEntry(r.Context(), id)
 	if err != nil || entry.DeletedAt != nil {
-		return seoMetadata{}, false
-	}
-	// 只给「公开」条目做富元数据；私有的连标题都不暴露
-	if entry.Visibility != "global" || !s.guestAccessEnabled(r.Context()) {
 		return seoMetadata{}, false
 	}
 

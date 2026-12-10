@@ -590,12 +590,14 @@ docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/da
 SPA 的所有路由都回落同一个 `index.html`，爬虫不执行 JS 时只能看到默认标题。
 因此前端路由的回落改由 `internal/api/seo.go` 的 `serveIndex` 处理：
 
-- 命中 `/entry/{id}` 或 `/play/{id}` 且条目 **对游客可见**（`visibility=global` + 站点开启游客访问）时，
+- 命中 `/entry/{id}` 或 `/play/{id}` 且条目存在时（**不按可见性过滤**，分享链接需要正确预览），
   在 `<!--seo-->` 占位处注入：`<title>`、`description`、`canonical`、
   `og:*`（type/title/description/url/image 512×512）、`image_src` 与 `itemprop=image`（64×64）、
   `twitter:*`、`music:musician` / `music:album` / `music:duration`，以及 JSON-LD
   （歌曲 `MusicRecording`、MV `VideoObject`，含 byArtist / inAlbum / duration / image）
-- 私有与共享条目**不注入**任何真实标题，避免泄露；不存在或已删除同样回退默认
+- 私有 / 共享条目同样注入标题与封面：描述性元数据对所有拿到链接的人可见，
+  但**内容本身**（音频/视频流、歌词）仍按可见性严格校验；
+  封面接口也因此允许匿名读取（社交平台抓取器没有登录态），条目不存在或已删除则回退默认元数据
 - 站点根地址由 `X-Forwarded-Proto` / `X-Forwarded-Host` 推导，适配反向代理
 - 注入过的页面返回 `Cache-Control: public, max-age=60`，其余为 `no-cache`
 

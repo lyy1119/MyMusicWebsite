@@ -674,14 +674,15 @@ func (s *Server) handleDeleteEntry(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- 播放与封面
 
+// handleEntryCover 输出封面。
+//
+// 封面属于「描述性元数据」：社交平台的抓取器不会带登录态，若这里要求可见性，
+// 分享链接的预览卡片就没有图。因此只要条目存在就允许取封面；
+// 内容本身（音频/视频流、歌词）仍然按可见性严格校验。
 func (s *Server) handleEntryCover(w http.ResponseWriter, r *http.Request) {
 	e, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
-	if err != nil {
+	if err != nil || e.DeletedAt != nil {
 		writeProblem(w, http.StatusNotFound, "条目不存在", "")
-		return
-	}
-	if err := s.checkEntryVisible(r.Context(), userFrom(r), e); err != nil {
-		writeProblem(w, http.StatusForbidden, "无法查看", err.Error())
 		return
 	}
 	role := "cover_large"

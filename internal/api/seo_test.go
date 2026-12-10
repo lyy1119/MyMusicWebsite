@@ -1,10 +1,15 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
 // TestInjectMetadata 验证标题/描述/社交卡片与 JSON-LD 的注入结果。
@@ -68,44 +73,42 @@ func TestInjectMetadataEscapes(t *testing.T) {
 	}
 }
 
-// TestMetadataForPathVisibility 验证只有公开条目才会生成富元数据。
-func TestMetadataForPathVisibility(t *testing.T) {
+// TestMetadataForPathAllEntries 验证私有/共享条目同样生成元数据（分享预览需要）。
+func TestMetadataForPathAllEntries(t *testing.T) {
 	env := newTestEnv(t)
 	owner := env.mkUser("u-seo", "seoowner", "seo@example.com", "user", "pass12345")
 
-	global := env.mkEntry("e-seo-g", owner.ID, "公开曲目", "global")
-	private := env.mkEntry("e-seo-p", owner.ID, "私有曲目", "private")
-	shared := env.mkEntry("e-seo-s", owner.ID, "共享曲目", "shared")
+	entries := map[string]string{
+		"global":  env.mkEntry("e-seo-g", owner.ID, "公开曲目", "global").ID,
+		"private": env.mkEntry("e-seo-p", owner.ID, "私有曲目", "private").ID,
+		"shared":  env.mkEntry("e-seo-s", owner.ID, "共享曲目", "shared").ID,
+	}
 
 	reqFor := func(path string) *http.Request {
 		return httptest.NewRequest(http.MethodGet, "https://music.example.com"+path, nil)
 	}
 
-	meta, ok := env.srv.metadataForPath(reqFor("/entry/"+global.ID), "/entry/"+global.ID)
-	if !ok {
-		t.Fatal("公开条目应生成元数据")
-	}
-	if meta.Title != "公开曲目" || !strings.HasPrefix(meta.ImageURL, "https://music.example.com/api/") {
-		t.Fatalf("元数据不符: %+v", meta)
-	}
-	if !strings.Contains(meta.ImageSmall, "size=small") {
-		t.Fatalf("应包含 64x64 小图地址: %s", meta.ImageSmall)
-	}
-
-	for _, e := range []struct {
-		name string
-		id   string
-	}{{"private", private.ID}, {"shared", shared.ID}} {
-		if _, ok := env.srv.metadataForPath(reqFor("/entry/"+e.id), "/entry/"+e.id); ok {
-			t.Fatalf("%s 条目不应生成富元数据（会泄露标题）", e.name)
+	for kind, id := range entries {
+		meta, ok := env.srv.metadataForPath(reqFor("/entry/"+id), "/entry/"+id)
+		if !ok {
+			t.Fatalf("%s 条目应生成元数据", kind)
+		}
+		if meta.Title == "" || !strings.HasPrefix(meta.ImageURL, "https://music.example.com/api/") {
+			t.Fatalf("%s 元数据不符: %+v", kind, meta)
+		}
+		if !strings.Contains(meta.ImageSmall, "size=small") {
+			t.Fatalf("%s 应包含 64x64 小图地址: %s", kind, meta.ImageSmall)
+		}
+		// 播放页路由同样生效
+		if _, ok := env.srv.metadataForPath(reqFor("/play/"+id), "/play/"+id); !ok {
+			t.Fatalf("%s 播放页应生成元数据", kind)
 		}
 	}
 
-	// 播放页路由同样生效
-	if _, ok := env.srv.metadataForPath(reqFor("/play/"+global.ID), "/play/"+global.ID); !ok {
-		t.Fatal("播放页应生成元数据")
+	// 不存在的条目与非条目路由不生成
+	if _, ok := env.srv.metadataForPath(reqFor("/entry/not-exist"), "/entry/not-exist"); ok {
+		t.Fatal("不存在的条目不应生成元数据")
 	}
-	// 非条目路由不生成
 	if _, ok := env.srv.metadataForPath(reqFor("/songs"), "/songs"); ok {
 		t.Fatal("列表页不应生成条目元数据")
 	}
@@ -133,5 +136,44 @@ func TestFormatDurationCN(t *testing.T) {
 		if got := formatDurationCN(in); got != want {
 			t.Fatalf("formatDurationCN(%d)=%q，期望 %q", in, got, want)
 		}
+	}
+}
+
+// TestCoverAvailableToGuests 验证封面无需登录也能取（社交平台抓取器没有登录态）。
+func TestCoverAvailableToGuests(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.mkUser("u-cov", "covowner", "cov@example.com", "user", "pass12345")
+
+	// 造一个真实存在的封面文件
+	coverFile := env.mkFile("file-cov", "sha-cov", "image", "image/png")
+	path := filepath.Join(env.srv.cfg.MediaRoot, coverFile.StoragePath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
+		t.Fatalf("write cover: %v", err)
+	}
+
+	entry, err := env.st.CreateEntry(context.Background(), store.Entry{
+		ID: "e-cov", Kind: "song", Title: "有封面的私有歌", OwnerID: owner.ID,
+		Visibility: "private", Status: "ready",
+	}, []store.NewRelation{
+		{FileID: coverFile.ID, Role: "cover_large", Source: "upload"},
+		{FileID: coverFile.ID, Role: "cover_small", Source: "upload"},
+	})
+	if err != nil {
+		t.Fatalf("create entry: %v", err)
+	}
+
+	for _, size := range []string{"large", "small"} {
+		rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/cover?size="+size, nil, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s 封面应对匿名可读，实际 %d %s", size, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 不存在的条目仍 404
+	if rec := env.do(http.MethodGet, "/api/media/entries/not-exist/cover", nil, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("不存在的条目应 404，实际 %d", rec.Code)
 	}
 }
