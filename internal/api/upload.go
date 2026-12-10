@@ -256,7 +256,20 @@ func (s *Server) handleTusHead(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleTusPatch 追加分片。
+//
+// 同时接受 PATCH 与「POST + X-HTTP-Method-Override: PATCH」两种形式：
+// 有些反向代理/WAF 会直接拦掉 PATCH 方法，客户端改用 POST 就能穿过。
 func (s *Server) handleTusPatch(w http.ResponseWriter, r *http.Request) {
+	if overridden := r.Header.Get("X-HTTP-Method-Override"); overridden != "" && r.Method != overridden {
+		// 只允许覆盖成 PATCH（避免被用来改写成 DELETE 之类）
+		if strings.EqualFold(overridden, http.MethodPatch) {
+			r.Method = http.MethodPatch
+		} else {
+			writeProblem(w, http.StatusBadRequest, "不支持的方法覆盖", "只允许覆盖为 PATCH")
+			return
+		}
+	}
 	if !s.tusOwned(w, r) {
 		return
 	}

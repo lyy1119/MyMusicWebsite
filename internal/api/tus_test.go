@@ -144,3 +144,57 @@ func b64(v string) string {
 	}
 	return out.String()
 }
+
+// TestTusPatchViaPostOverride 验证 POST + X-HTTP-Method-Override: PATCH 与 PATCH 等价，
+// 用于绕过会拦截 PATCH 的反向代理 / WAF。
+func TestTusPatchViaPostOverride(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-tus4", "tususer4", "tus4@example.com", "user", "pass12345")
+	tok := env.login("tususer4", "pass12345")
+
+	body := bytes.Repeat([]byte("q"), 1024)
+	rec := env.tusRequest(http.MethodPost, "/api/media/uploads", nil, tok, map[string]string{
+		"Upload-Length":   "2048",
+		"Upload-Metadata": "filename " + b64("override.mp3") + ",kind_hint " + b64("audio"),
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("创建会话应 201，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	path := strings.TrimPrefix(rec.Header().Get("Location"), "http://example.com")
+
+	// 用 POST + 覆盖头写入第一段
+	rec = env.tusRequest(http.MethodPost, path, body, tok, map[string]string{
+		"Upload-Offset":          "0",
+		"Content-Type":           "application/offset+octet-stream",
+		"X-HTTP-Method-Override": "PATCH",
+	})
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("POST 覆盖 PATCH 应 204，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Upload-Offset"); got != "1024" {
+		t.Fatalf("返回偏移应为 1024，实际 %s", got)
+	}
+
+	// HEAD 应反映真实进度
+	rec = env.tusRequest(http.MethodHead, path, nil, tok, nil)
+	if got := rec.Header().Get("Upload-Offset"); got != "1024" {
+		t.Fatalf("HEAD 偏移应为 1024，实际 %s", got)
+	}
+
+	// 第二段用普通 PATCH，两种方式可混用
+	rec = env.tusRequest(http.MethodPatch, path, body, tok, map[string]string{
+		"Upload-Offset": "1024",
+		"Content-Type":  "application/offset+octet-stream",
+	})
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("第二段 PATCH 应 204，实际 %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 不允许覆盖成非 PATCH
+	rec = env.tusRequest(http.MethodPost, path, nil, tok, map[string]string{
+		"X-HTTP-Method-Override": "DELETE",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("非法覆盖应 400，实际 %d", rec.Code)
+	}
+}

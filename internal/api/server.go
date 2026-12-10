@@ -113,6 +113,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/media/uploads", s.canUpload(s.handleTusPost))
 	mux.HandleFunc("HEAD /api/media/uploads/{id}", s.authed(s.handleTusHead))
 	mux.HandleFunc("PATCH /api/media/uploads/{id}", s.authed(s.handleTusPatch))
+	// tus 允许客户端用 POST + X-HTTP-Method-Override: PATCH 代替 PATCH：
+	// 部分反向代理/WAF 会拦掉 PATCH，走 POST 能绕过这类中间设备
+	mux.HandleFunc("POST /api/media/uploads/{id}", s.authed(s.handleTusPatch))
 	mux.HandleFunc("DELETE /api/media/uploads/{id}", s.authed(s.handleTusDelete))
 	mux.HandleFunc("GET /api/media/uploads/{id}/result", s.authed(s.handleUploadResult))
 
@@ -170,7 +173,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Headers",
-				"Authorization,Content-Type,Tus-Resumable,Upload-Length,Upload-Offset,Upload-Metadata,Upload-Defer-Length")
+				"Authorization,Content-Type,Tus-Resumable,Upload-Length,Upload-Offset,Upload-Metadata,Upload-Defer-Length,X-HTTP-Method-Override")
 			w.Header().Set("Access-Control-Expose-Headers",
 				"Location,Upload-Offset,Upload-Length,Tus-Resumable,Tus-Version,Tus-Extension")
 			// HEAD 用于 tus 的上传进度探测，必须显式允许，否则跨源部署时预检会失败

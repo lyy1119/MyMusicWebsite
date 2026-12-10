@@ -138,19 +138,26 @@ export function uploadWithTus(
   let aborted = false;
   let settled = false;
   let current: TusUpload | null = null;
-  /** 已经因为「续传失败」重来过一次，避免来回重试 */
+  /** 是否已经重试过一次（网络级失败时换新会话重来） */
   let restarted = false;
 
   const promise = new Promise<FileRef>((resolve, reject) => {
-    /** allowResume=false 时忽略历史指纹，直接开一个新上传会话 */
-    const start = (allowResume: boolean) => {
+    /** fresh=false 时表示这是一次「换新会话」的重试 */
+    const start = (fresh: boolean) => {
+      void fresh;
       const uploader = new TusUpload(file, {
         endpoint: absoluteApiUrl('/media/uploads'),
         chunkSize: TUS_CHUNK_SIZE,
         // 网络抖动时多给几次机会：tus 默认重试次数偏少，弱网下很容易直接失败
         retryDelays: [0, 1000, 3000, 5000, 10000, 20000, 30000, 60000],
-        // 重传时不查历史指纹：那条记录指向的上传会话可能已经不可用
-        storeFingerprintForResuming: allowResume,
+        // 用 POST + X-HTTP-Method-Override: PATCH 代替 PATCH：
+        // 有些反向代理/WAF 会拦 PATCH，服务端两种都支持
+        overridePatchMethod: true,
+        // 关键：不记录/不使用「断点续传指纹」。
+        // tus 恢复上传前会先发 HEAD，而 HEAD 在部分代理/WAF 上会被直接拦掉，
+        // 表现为 failed to resume upload（response code: n/a）。
+        // 关掉指纹后整个上传只用 POST（有 overridePatchMethod），兼容性最好。
+        storeFingerprintForResuming: false,
         removeFingerprintOnSuccess: true,
         metadata: {
           filename: file.name,
@@ -204,11 +211,10 @@ export function uploadWithTus(
         onError: (error) => {
           if (aborted || settled) return;
           const message = error.message || '分片上传失败';
-          // 「续传」失败基本是 HEAD 探测没成功（连接被中间设备切断/代理超时等）。
-          // 这时不直接报错：丢掉历史指纹，换一个新会话从零重传一次，
-          // 否则用户会卡在 failed to resume upload 上无法继续。
-          const resumeFailed = /resume/i.test(message);
-          if (resumeFailed && allowResume && !restarted) {
+          // 网络级失败（连接被代理/中间设备切断、续传探测失败等）不直接报错：
+          // 换一个新上传会话从零重传一次，避免用户被一条 Failed to fetch 卡死。
+          const networkish = /resume|HEAD|network|Failed to fetch|ProgressEvent/i.test(message);
+          if (networkish && !restarted) {
             restarted = true;
             void uploader.abort().then(
               () => start(false),
