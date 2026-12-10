@@ -34,6 +34,8 @@ func main() {
 	slog.SetDefault(logger)
 
 	cfg := config.Load()
+	// 把构建版本号同时暴露给 HTTP 层，/api/health 会返回它
+	api.Version = version
 
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {

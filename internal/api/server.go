@@ -22,6 +22,10 @@ import (
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
+// Version 是构建版本号，由 main 通过 -ldflags 注入后赋值；默认 dev。
+// /api/health 会返回它，便于确认线上跑的是哪个构建。
+var Version = "dev"
+
 type Server struct {
 	cfg       config.Config
 	store     *store.Store

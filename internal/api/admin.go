@@ -34,7 +34,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":         status,
-		"version":        "2.1.0",
+		"version":        Version,
 		"uptime_seconds": int64(time.Since(s.started).Seconds()),
 		"dependencies": map[string]string{
 			"sqlite":  sqliteState,
