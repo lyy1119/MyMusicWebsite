@@ -1,0 +1,563 @@
+# 开发文档 · MyMusicWebsite
+
+> 本文档面向接手维护的开发者，说明系统的总体设计、目录结构、数据模型、后端分层与命名约定、
+> 核心业务流程、全部 HTTP 接口，以及前端结构、部署方式与当前需求覆盖情况。
+>
+> 与之配套的文件：
+> - `Readme.md`：需求定义与阶段范围决策（**需求以它为准**）
+> - `openapi.yaml`：机器可读的接口定义（OpenAPI 3.1）
+> - `schema.sql`：数据库结构（启动时幂等执行）
+
+---
+
+## 1. 系统概览
+
+### 1.1 形态
+
+单个 Go 可执行程序同时承担 API 与静态资源托管：
+
+```
+浏览器/PWA ─┬─ /api/*  → Go HTTP 服务（chi 风格但使用标准库 ServeMux 1.22+）
+            ├─ /admin/*→ Admin/dist（React + Ant Design）
+            └─ /*      → Web/dist（React PWA）
+                        └─ 媒体实体文件 /data/media（Range 流式读取）
+```
+
+- 数据库：SQLite（`modernc.org/sqlite`，纯 Go、无 CGO）
+- 缓存/会话：Redis（`REDIS_URL`）；未配置时降级为进程内内存实现，仅适合开发
+- 媒体处理：ffmpeg / ffprobe（`os/exec` 异步调度）；缺失时功能降级而非崩溃
+- 大文件上传：内嵌 tusd v2 `UnroutedHandler`（tus 1.0），不额外部署进程
+
+### 1.2 主要目录
+
+| 路径 | 作用 |
+| --- | --- |
+| `main.go` | 装配：配置 → store → cache → auth → mail → GC worker → 转码 worker → HTTP |
+| `internal/config` | 环境变量与 `.env` 加载，默认值保证零配置可跑 |
+| `internal/api` | HTTP 层：路由、中间件、各业务 handler、转码 worker |
+| `internal/store` | 持久层：所有 SQL、实体结构、迁移 |
+| `internal/auth` | 认证域逻辑：密码哈希、邮箱验证码、JWT 签发/校验/刷新/吊销 |
+| `internal/media` | 媒体域逻辑：探测、哈希、标签、封面、转码、歌词编码 |
+| `internal/jobs` | 后台任务：孤儿文件回收（GC） |
+| `internal/mail` | SMTP 发信（未配置时验证码打到日志） |
+| `internal/cache` | Redis / 内存 KV 抽象 |
+| `schema.sql` + `schema_embed.go` | 结构定义与 `//go:embed` 嵌入 |
+| `Web/` | 主站 PWA（React 19 + Vite + TS） |
+| `Admin/` | 管理控制台（React + Ant Design，非 PWA，挂在 `/admin/`） |
+
+---
+
+## 2. 数据模型
+
+### 2.1 设计原则：实体与介质分离
+
+- **逻辑实体**：`media_entries`（歌曲/MV 的元数据）
+- **物理介质**：`files`（一条记录 = 一个磁盘文件，按 SHA-256 唯一）
+- **关联**：`media_relations`（一个条目挂多个文件：音频各档位、视频各清晰度、封面、歌词）
+- **引用计数**：`files.ref_count` 由触发器维护，归零后进入回收站（`orphaned_at`），由 GC 延迟物理删除
+
+这样同一份文件被多个条目复用时只占一份空间（秒传），删除条目也不会误删他人引用的文件。
+
+### 2.2 表清单（17 张表，含 `schema_migrations`）
+
+| 表 | 作用 | 备注 |
+| --- | --- | --- |
+| `users` | 账号 | 角色 `admin/user/audience`；`handle` 即登录 ID；TOTP 字段为占位 |
+| `settings` | 站点设置 | KV 存储，值为 JSON |
+| `user_preferences` | 用户偏好 | 主题 `color_scheme`、语言 |
+| `themes` | 主题 | **占位**（个性化主题暂缓） |
+| `totp_recovery_codes` | TOTP 恢复码 | **占位**（TOTP 暂缓） |
+| `files` | 物理文件 | `sha256` 唯一；`kind ∈ audio/video/lyrics/image/other` |
+| `media_entries` | 逻辑条目 | `kind ∈ song/mv`；`visibility ∈ private/shared/global` |
+| `media_relations` | 条目↔文件 | `role` + `quality` + `source`；唯一索引保证同档位唯一 |
+| `media_jobs` | 异步任务 | `transcode`（转码/封面）与 `gc_file`（回收） |
+| `playlists` / `playlist_items` | 歌单与条目 | 位置用浮点数，便于插队 |
+| `shares` / `share_grants` | 分享码 | **占位**（定向分享码未实现） |
+| `listen_history` | 收听历史 | 每人每曲一条 UPSERT |
+| `lyrics` | 歌词库 | 文件引用 + 私密/公开 + 编码 |
+| `audit_logs` | 审计 | 管理员操作留痕 |
+| `schema_migrations` | 迁移版本 | 记录已应用的版本 |
+
+### 2.3 `media_relations` 的角色与档位
+
+| role | quality | 含义 |
+| --- | --- | --- |
+| `audio` | `hires` / `lossless` | 原始无损/高解析（上传件，永不改写） |
+| `audio` | `lossless_ogg` | 无损音频的 Ogg 封装（只换容器） |
+| `audio` | `hq` / `fluent` | AAC 320k / 128k（网页兜底） |
+| `video` | — | 原始视频（永不改写） |
+| `video_web` | — | 1080p ≤2.2 Mbps |
+| `video_web_720` | — | 720p ≤1.3 Mbps |
+| `video_web_low` | — | 480p ≤0.7 Mbps |
+| `cover_large` / `cover_small` | — | 512×512 / 64×64 |
+| `lyrics` | — | 歌词文本 |
+
+`source ∈ upload / transcoded / extracted / replaced`，用于区分来源与展示逻辑。
+
+### 2.4 迁移策略
+
+启动时对 `schema.sql` 做一次**幂等执行**：所有 DDL 都是 `CREATE ... IF NOT EXISTS`，
+因此旧库缺失的表/索引/触发器会被自动补齐。之后依次执行：
+
+1. `ensureSchemaUpgrades`：列级变更（`ALTER TABLE ADD COLUMN`）
+2. `migrateRelationRoles`：`media_relations` 的 CHECK 约束变更用「建新表→搬数据→改名」重建
+3. `seedSettings`：插入默认设置（`INSERT OR IGNORE`）
+
+---
+
+## 3. 后端架构
+
+### 3.1 分层
+
+```
+main.go
+  └─ api.Server（HTTP 层，持有 *store.Store / *auth.Service / *mail.Sender / *cache.Store）
+        ├─ 中间件：cors → logRequest → recover → authed/optionalAuth/adminOnly
+        ├─ handlers：解析参数 → 校验 → 调用 store/media/auth → 输出 JSON/文件流
+        └─ 后台 worker：转码任务（StartTranscodeWorker）、GC（jobs.GCWorker）
+```
+
+**约定：HTTP 层不写 SQL，持久层不感知 HTTP。** 唯一例外是生成文件的注册
+（需要 sha 去重 + 磁盘落盘），因此放在 `api` 包内，但最终都调用 `store.CreateFile`。
+
+### 3.2 包职责
+
+| 包 | 职责 | 不做什么 |
+| --- | --- | --- |
+| `api` | 路由、鉴权、参数校验、DTO 组装、文件流、任务编排 | 不直接拼 SQL |
+| `store` | 实体结构、SQL、事务、触发器依赖、迁移 | 不引入 `net/http` |
+| `auth` | 密码哈希（Argon2id）、验证码、JWT、刷新/吊销 | 不知晓业务实体 |
+| `media` | ffprobe 探测、ID3/MP4/FLAC 标签、封面渲染、转码、歌词编码 | 不碰数据库 |
+| `jobs` | GC 常驻协程 | 不做业务判断 |
+| `mail` | SMTP 发送 | 不生成验证码 |
+| `cache` | KV：Get/Set/Del/Incr + TTL | 不定义业务键名 |
+
+### 3.3 命名约定
+
+#### 文件
+
+- 一个文件 = 一个业务域：`entries.go`（条目）、`files.go`（文件）、`lyrics.go`（歌词库）、
+  `playlists.go`（歌单）、`history.go`（历史）、`upload.go`（上传）、`worker.go`（异步任务）
+- 同一业务域的 HTTP handler 与持久层方法**同名不同包**，便于对照：
+  `api.handleCreateEntry` ↔ `store.CreateEntry`
+
+#### 类型与结构
+
+- 领域实体用单数名词、首字母大写：`Entry`、`File`、`Relation`、`Playlist`、`Lyric`、`Job`、`User`
+- 列表/分页返回统一为 `XxxPage { items, total, page, page_size }`
+- 请求体使用**匿名结构体**在 handler 内就地声明，字段带 `json` tag，
+  可空字段用指针（`*string`）区分「不传」与「传空」
+- 补丁类型显式命名为 `XxxPatch`（`EntryPatch`、`UserPatch`、`PlaylistPatch`），字段全为指针
+
+#### 函数
+
+- 导出的持久层方法：`动词 + 名词`，名词在后
+  - `CreateEntry` / `GetEntry` / `ListEntries` / `UpdateEntry` / `DeleteEntry`
+  - `AddRelation` / `DeleteEntryRelationsByRole` / `LinkEntries` / `DeleteEntryLink`
+  - `EnqueueJob` / `ClaimJob` / `FinishJob` / `DeleteFileIfOrphan`
+- 查询类语义化命名：`EntriesNeedingWebVideo`、`EntriesNeedingCover`、`EntriesHavingRole`
+- HTTP handler：`handle + 资源 + 动作`，返回 `http.HandlerFunc`
+  - `handleListEntries`、`handleGetEntry`、`handleUpdateEntry`、`handleEntryStream`
+  - 媒体类特殊：`handleEntryCover` / `handleEntryLyrics` / `serveRelation`（实际输出文件）
+- 内部辅助函数小写、语义化：`entryView`（实体 → 响应视图）、`ownedFile`（校验归属）、
+  `resolveCover`（解析封面来源）、`enqueueTranscodeForce`（入队并可强制重转）
+- 中间件以「提供的能力」命名：`authed`、`optionalAuth`、`adminOnly`、`canUpload`
+
+#### 变量
+
+- 上下文键用私有类型 + 短名：`ctxUser`、`ctxClaims`，读取函数 `userFrom(r)` / `claimsFrom(r)`
+- 常量化 magic value：`CoverLargeSize = 512`、`CoverSmallSize = 64`、`maxEntryFileBytes`
+- 领域词表固定（避免同义混用）：
+  - entry（条目）/ relation（关联）/ quality（音质档位）/ role（关联角色）
+  - visibility：`private` 私有、`shared` 共享（需登录）、`global` 公开
+  - orphan（孤儿文件）/ gc（回收）/ transcode（转码）/ variant（转码变体）
+
+#### 错误与响应
+
+- 错误统一走 RFC 7807 风格：`writeProblem(w, status, title, detail)`；
+  字段级错误用 `writeProblemFields`
+- 错误类型由 `store` 包导出：`ErrNotFound`、`ErrConflict`，HTTP 层用 `errors.Is` 映射状态码
+- 成功响应统一 `writeJSON`；无内容用 `204`
+
+### 3.4 核心流程
+
+#### 3.4.1 认证
+
+```
+POST /api/auth/request-code → auth.SendCode
+    ├─ 限流：ratelimit:email（60s）
+    ├─ 生成 6 位数字 → 只在 Redis 存 sha256 摘要（TTL 10min）
+    └─ 发送：SMTP 已配置则发信，否则打印到日志（CodesLoggedToStdout）
+
+POST /api/auth/login {type: email_code|password}
+    ├─ email_code：auth.VerifyCode（失败计数 + 锁定）
+    ├─ password：auth.VerifyPassword（Argon2id）
+    └─ auth.Issue → access(短) + refresh(长)；会话元数据存 Redis
+POST /api/auth/refresh：刷新令牌单飞校验，**旧 access 在 AccessTTL 内仍可用**（宽限期）
+POST /api/auth/logout：吊销当前 jti（Redis 黑名单）
+```
+
+#### 3.4.2 上传（小于 32MB 直传）
+
+```
+POST /api/media/upload (multipart)
+  ├─ 流式写临时文件 → media.HashFile(SHA-256)
+  ├─ 命中 files.sha256 → 秒传（新建引用关系前不计配额）
+  └─ 未命中 → ffprobe 探测 → store.CreateFile → 计入配额
+```
+
+#### 3.4.3 上传（大文件 tus）
+
+```
+POST   /api/media/uploads       → tusd 生成会话，状态存 Redis upload:{id}
+HEAD   /api/media/uploads/{id}  → 返回 Upload-Offset（续传）
+PATCH  /api/media/uploads/{id}  → 追加分片
+finish → finalizeUpload：哈希 + 探测 + 去重 + 配额结算
+```
+
+#### 3.4.4 创建条目
+
+```
+POST /api/media/entries
+  ├─ 校验 ownedFile（文件必须属于当前用户）
+  ├─ 拒绝非音视频（歌词/图片返回 422）
+  ├─ 建关系：audio(带 quality) 或 video
+  ├─ 封面：显式图片 > 内嵌标签 > （MV）视频首帧裁剪 1:1
+  ├─ 歌词：可同时挂 lyrics 关联
+  ├─ 入库 store.CreateEntry（触发器维护 ref_count）
+  └─ 入队转码：
+       song(hires/lossless) → audio_hq + audio_fluent + audio_ogg
+       song(hq)             → audio_fluent
+       mv                   → video_web + video_web_720 + video_web_low
+```
+
+#### 3.4.5 转码任务
+
+```
+api.StartTranscodeWorker（每 5s 轮询，入队后立即唤醒）
+  └─ store.ClaimJob(['transcode']) → processTranscodeJob
+       ├─ 变体表 transcodeTargets 决定参数（分辨率/码率上限/质量）
+       ├─ canUseSourceAsVariant：源已是 h264/mp4 且不超档 → 跳过（省一次有损转码）
+       ├─ 编码 → registerGeneratedPathCtx（SHA-256 去重入库）
+       ├─ force 时先删同角色旧关系，再挂新关系
+       └─ FinishJob(succeeded|failed)
+```
+
+#### 3.4.6 回收（GC）
+
+```
+删除条目 → 触发器递减 files.ref_count → 归零写 orphaned_at
+jobs.GCWorker（每 30s）
+  └─ store.ClaimGcJob → DeleteFileIfOrphan（事务内二次确认 ref_count=0）
+       ├─ 删 files 行 + 磁盘文件
+       └─ 期间被重新引用 → 任务标记 canceled，文件保留
+```
+
+#### 3.4.7 可见性与游客
+
+```
+checkEntryVisible(ctx, user, entry)
+  ├─ user != nil：admin/owner 可读；登录用户可读 shared/global
+  └─ user == nil：需 guest_access_enabled，且仅 global
+
+optionalAuth：只读媒体接口（详情/封面/歌词/流）有令牌则解析，无令牌按游客放行
+```
+
+### 3.5 函数索引（按文件）
+
+> 只列有实质逻辑的函数；`internal/api` 内以 `handle*` 开头的都是 HTTP handler。
+
+#### `internal/api/server.go`
+| 函数 | 说明 |
+| --- | --- |
+| `New(cfg, st, kv, authSvc, sender, logger)` | 构造 Server，初始化 tusd handler、上传临时目录 |
+| `Handler() http.Handler` | 组装路由与中间件链 |
+| `authed` / `optionalAuth` / `adminOnly` / `canUpload` / `canCreatePlaylist` | 鉴权中间件 |
+| `bearerToken(r)` | 解析 `Authorization`，容忍逗号合并的重复头（取最后一个） |
+| `writeProblem` / `writeJSON` / `decodeJSON` | 响应与请求体工具 |
+| `mountStatic` / `mountSPA` | 静态资源与 SPA 回退（带 `/api`、`/admin` 排除） |
+| `SetGCTrigger` / `SetTranscodeKick` | 注入 worker 唤醒钩子（由 main 装配） |
+
+#### `internal/api/entries.go`（核心业务，最长）
+| 函数 | 说明 |
+| --- | --- |
+| `handlePreviewEntry` | 上传后预览：探测结果 + 自动元数据，不建条目 |
+| `handleCreateEntry` | 建条目主流程（见 3.4.4） |
+| `handleListEntries` / `handleGetEntry` | 列表（分页/搜索/排序/kind/owner）与详情（含歌词对象） |
+| `handleUpdateEntry` | 补丁：元数据、可见性、转移归属、歌词、关联 MV、封面 |
+| `handleDeleteEntry` | 软删除，释放关联 |
+| `handleEntryCover` / `handleEntryStream` / `serveRelation` | 文件输出（Range） |
+| `entryView(e)` | 实体 → 响应视图：qualities、has_web_video*、video_label、lyrics_file_id、has_cover 等 |
+| `resolveCover` | 封面来源解析（显式图片 / 内嵌标签） |
+| `videoCoverRelations` | 视频首帧 → 1:1 封面（512/64） |
+| `replaceCover` | 替换封面为指定图片 |
+| `adoptCoverFromEntry` | 复用他人作品的封面（引用计数 +1，不复制） |
+| `regenerateVideoCover` | 重新生成首帧封面（手动 / 批量任务共用） |
+| `handleRegenerateTranscode` | 单条目强制重转（视频三档 / 音频三档） |
+| `videoQualityLabel` / `videoFilePlayable` | 画质标记与可播性判断 |
+| `normalizeServeMIME` | 统一 MIME（`audio/x-flac` → `audio/flac` 等） |
+| `checkEntryVisible` / `guestAccessEnabled` | 可见性与游客开关 |
+
+#### `internal/api/worker.go`
+| 函数 | 说明 |
+| --- | --- |
+| `StartTranscodeWorker(ctx)` | 常驻协程 |
+| `DrainTranscode(ctx)` | 处理一轮队列 |
+| `processTranscodeJob(ctx, job)` | 单个任务：解析 payload → 编码 → 入库 → 挂关系 |
+| `enqueueTranscode` / `enqueueTranscodeForce` | 入队（后者可强制重转） |
+| `canUseSourceAsVariant` | 判断源文件是否已满足某档位（跳过转码） |
+
+#### `internal/api/upload.go`
+`handleSmallUpload`（直传）、`handleTusPost/Head/Patch/Delete`、`finalizeUpload`（哈希+探测+去重+配额）、
+`checkQuota`、`saveUploadState/loadUploadState`（Redis 会话）、`tusSubPath`（路径重写）。
+
+#### `internal/api/auth_handlers.go`
+`handleRequestCode`、`handleLogin`、`handleRefresh`、`handleLogout`、`handleGetMe`、`handleUpdateMe`、`clientIP`。
+
+#### `internal/api/users.go` / `admin.go` / `playlists.go` / `lyrics.go` / `history.go`
+分别对应：用户管理、站点设置/统计/审计/运维任务、歌单 CRUD 与条目排序、歌词库、收听历史。
+
+#### `internal/store/*`
+- `store.go`：`Open/Close/Ping/Migrate/seedSettings`、用户 CRUD、设置、审计、统计、任务查询
+- `files.go`：`CreateFile/GetFileBySHA/ListFilesByOwner/AddUploadUsage`、`ensureSchemaUpgrades`
+- `entries.go`：条目 CRUD、`relationsFor`（批量取关联）、`AddRelation`、`LinkEntries`
+- `playlists.go` / `lyrics.go` / `history.go`：对应域 CRUD
+- `ids.go`：`newID()` 统一 UUID 生成
+
+#### `internal/media/*`
+- `media.go`：`HashFile`、`KindFor`、`DetectMIME`、`ContentPath`（内容寻址路径 `ab/cd/<sha><ext>`）、`ProbeFile`
+- `cover.go`：`DecodeImage`、`RenderCover`、`ExtractAudio`、`TranscodeVideoWith`、`TranscodeAudio`、
+  `TranscodeAudioToOgg`、`GenerateCoverFromVideo`、`H264Encoder`
+- `tags.go`：`ReadTags`（ID3/MP4/FLAC/Vorbis）、`GuessFromFilename`、`InferQuality`
+- `encoding.go`：`DecodeLyrics`、`NormalizeEncoding`（GB18030/Big5/UTF-16 自动识别）
+
+#### `internal/auth/auth.go`
+`HashPassword`/`VerifyPassword`（Argon2id）、`SendCode`/`VerifyCode`（限流+尝试次数）、
+`Issue`/`ParseAccess`/`Refresh`/`Logout`、登录失败计数。
+
+---
+
+## 4. HTTP API 参考
+
+统一约定：
+
+- 前缀 `/api`；请求/响应均为 JSON（文件流除外）
+- 鉴权：`Authorization: Bearer <access_token>`；媒体只读接口额外接受 `?access_token=`
+- 错误体：`{type, title, status, detail, fields?}`，`Content-Type: application/problem+json`
+- 分页参数：`page`（默认 1）、`page_size`（默认 20，上限 100）
+
+### 4.1 系统与认证
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/health` | 公开 | 健康检查：依赖状态（sqlite/redis/ffmpeg/ffprobe）、编码器、版本 |
+| GET | `/api/config` | 公开 | 站点公开配置（站点名、注册开关等） |
+| POST | `/api/auth/request-code` | 公开 | 发送邮箱验证码；`purpose ∈ login/password_change/email_change/account_init` |
+| POST | `/api/auth/login` | 公开 | `type=email_code`（email+code）或 `password`（identity+credential） |
+| POST | `/api/auth/refresh` | 公开 | 用 refresh_token 换新令牌对 |
+| POST | `/api/auth/logout` | 登录 | 吊销当前会话 |
+
+### 4.2 媒体与条目
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/media/upload` | 可上传 | 单次 multipart 上传（≤32MB） |
+| GET | `/api/media/files` | 可上传 | 我上传的文件列表（含去重信息） |
+| POST | `/api/media/uploads` | 可上传 | tus 建会话 |
+| HEAD/PATCH/DELETE | `/api/media/uploads/{id}` | 登录 | 查询偏移 / 追加分片 / 终止 |
+| GET | `/api/media/uploads/{id}/result` | 登录 | 收尾结果（最终 FileRef） |
+| POST | `/api/media/entries/preview` | 可上传 | 预览：不建条目的探测结果 |
+| POST | `/api/media/entries` | 可上传 | 建条目（见 3.4.4），返回条目 + `audio_entry?` |
+| GET | `/api/media/entries` | 登录 | 列表：`q` `kind` `sort` `owner_id` 分页 |
+| GET | `/api/media/entries/{id}` | 可选登录 | 详情（含 `lyrics` 对象）；游客仅 global |
+| PATCH | `/api/media/entries/{id}` | owner/admin | 元数据、`visibility`、`owner_id`(admin)、`lyrics_id`、`linked_entry_id`、`cover_file_id`、`cover_from_entry_id` |
+| DELETE | `/api/media/entries/{id}` | owner/admin | 软删除，文件进回收站 |
+| GET | `/api/media/entries/{id}/stream` | 可选登录 | 流式播放：`kind=audio\|video`、`quality=...` |
+| GET | `/api/media/entries/{id}/cover` | 可选登录 | 封面：`size=large\|small` |
+| GET | `/api/media/entries/{id}/lyrics` | 可选登录 | 歌词文本（已转 UTF-8，返回 `X-Lyrics-Encoding`） |
+| POST | `/api/media/entries/{id}/cover/regenerate` | owner/admin | 用视频首帧重生成封面 |
+| POST | `/api/media/entries/{id}/transcode` | owner/admin | 单条目强制重转 |
+
+**流媒体选路规则**
+
+| `kind` | `quality` | 实际文件 |
+| --- | --- | --- |
+| audio | 空 | AAC `hq` → Ogg 无损 → `fluent` → 任一转码产物 |
+| audio | `hq/fluent/lossless_ogg/lossless/hires` | 对应档位；缺失时回退到主关联 |
+| video | 空 / `high` | `video_web`（1080p）→ 原始 `video` |
+| video | `medium` | `video_web_720` → 1080p → 原始 |
+| video | `fluent` | `video_web_low` → 720p → 1080p → 原始 |
+| video | `original` | 原始 `video` |
+
+### 4.3 歌词库
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/lyrics` | 可上传 | 登记歌词文件（`file_id`，可选 `name`/`visibility`/`encoding`） |
+| GET | `/api/lyrics` | 登录 | 列表：`q`、`mine=1`、分页；返回自己的 + 公开的 |
+| PATCH | `/api/lyrics/{id}` | owner/admin | 改名 / 可见性 / 编码 |
+| DELETE | `/api/lyrics/{id}` | owner/admin | 删除登记并摘除所有指向该文件的歌词关联 |
+
+### 4.4 个人与历史
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/me` | 登录 | 当前用户 + 配额 + 偏好 |
+| PATCH | `/api/me` | 登录 | 改 `handle`（听众禁止）、`display_name`、`color_scheme`、`locale` |
+| POST | `/api/me/history` | 登录 | 上报播放进度（UPSERT，每人每曲一条） |
+| GET | `/api/me/history` | 登录 | 历史列表（最近/断点/次数） |
+| DELETE | `/api/me/history` | 登录 | 清空历史 |
+| DELETE | `/api/me/history/{entryId}` | 登录 | 删除某条历史 |
+
+### 4.5 歌单
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/playlists` | 登录 | 我的歌单（分页，带条目数） |
+| POST | `/api/playlists` | 非听众 | 新建 |
+| GET | `/api/playlists/{id}` | owner/admin | 详情（含条目摘要，已删除条目自动跳过） |
+| PATCH | `/api/playlists/{id}` | owner/admin | 改名/描述/封面 |
+| DELETE | `/api/playlists/{id}` | owner/admin | 软删除 |
+| POST | `/api/playlists/{id}/items` | owner/admin | 追加条目（重复 409） |
+| PATCH | `/api/playlists/{id}/items/{itemId}` | owner/admin | 调整 position（浮点） |
+| DELETE | `/api/playlists/{id}/items/{itemId}` | owner/admin | 移除条目 |
+
+### 4.6 用户管理（管理员）
+
+`GET /api/users`、`POST /api/users`、`GET|PATCH|DELETE /api/users/{id}`；
+`PATCH` 支持角色、状态、显示名、配额；降级最后一个管理员会被拒。
+
+### 4.7 站点管理（管理员）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET/PATCH | `/api/admin/settings` | 站点设置：`site_name`、`registration_open`、`default_upload_limit_bytes`、`gc_retention_hours`、`lyrics_encoding`、`guest_access_enabled` |
+| GET | `/api/admin/audit-logs` | 审计日志 |
+| GET | `/api/admin/stats` | 统计（用户/内容/存储） |
+| GET | `/api/admin/jobs` | 任务队列 |
+| POST | `/api/admin/maintenance/gc` | 触发一轮回收 |
+| POST | `/api/admin/maintenance/covers` | 批量补首帧封面（`?force=1` 覆盖已有） |
+| POST | `/api/admin/maintenance/transcode` | 批量补转码（`?force=1` 强制重转） |
+
+---
+
+## 5. 前端
+
+### 5.1 Web（主站 PWA）
+
+```
+src/
+  api/         axios 实例 + 各域接口封装（typed）
+  auth/        AuthProvider（status: loading|anonymous|authenticated）、token 存取、RequireAuth
+  player/      全局播放器：player.ts（状态与副作用）、queue.ts（队列纯逻辑）、hooks.ts、usePlayEntry.ts
+  components/  AppShell、MiniPlayer、EntryCard/EntryRow、Modal、SearchSelect、ShareButton…
+  pages/       LibraryPage、PlayPage、EntryDetailPage、EntryEditPage、PlaylistsPage、LyricsPage…
+  styles.css   单文件样式，CSS 变量主题
+```
+
+关键设计：
+
+- **全局播放器**：`<audio>`/`<video>` 常驻 `body`，通过 `useSyncExternalStore` 暴露快照；
+  切歌用单例状态机，视频用「fixed 覆盖层 + 占位框矩形同步」的方式显示（避免移动 DOM 节点导致的首帧不绘制）。
+- **播放队列**：`queue.ts` 提供纯函数（增删/移位规划），`player.ts` 执行副作用。
+- **PWA**：`vite-plugin-pwa` + Workbox，`navigateFallback` 排除 `/api`、`/admin`；
+  部署后旧 chunk 失效通过 `vite:preloadError` 自动重载，配合 `ErrorBoundary` 避免白屏。
+- **访客模式**：`/play/:id` 不在登录守卫内；游客态外壳只保留「媒体库」并显示登录入口。
+
+### 5.2 Admin（管理控制台）
+
+React + Ant Design，挂在 `/admin/`（Vite `base: '/admin/'`，非 PWA）。
+页面：仪表盘、用户、媒体库（含批量补转码/补封面）、上传、任务、审计、设置。
+
+---
+
+## 6. 部署与运维
+
+### 6.1 环境变量
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `ADDR` | `:8080` | 监听地址 |
+| `DB_PATH` | `./data/app.db` | SQLite 路径 |
+| `MEDIA_ROOT` | `./data/media` | 媒体实体根目录 |
+| `REDIS_URL` | 空 | 为空则用进程内内存实现（仅开发） |
+| `JWT_SECRET` | 随机 | 生产必须显式指定 |
+| `ADMIN_DIST` / `WEB_DIST` | `./Admin/dist` / `./Web/dist` | 前端产物 |
+| `DEV_MODE` | `true` | 开发模式（放宽 CORS 等） |
+| `ADMIN_ORIGINS` | 本地 5174 | 管理端开发时的跨域来源 |
+| `SMTP_HOST/PORT/USER/PASS/FROM` | 空 / 465 | 邮件；未配置时验证码打印到日志 |
+| `FFMPEG_PATH` / `FFPROBE_PATH` | PATH 内查找 | 自定义二进制位置 |
+
+### 6.2 构建与运行
+
+```bash
+make build            # 编译 Go 单文件（含 schema embed）
+make frontend-build   # 构建 Web 与 Admin 到各自的 dist
+make run              # 本地运行
+docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/data 卷）
+```
+
+镜像内已包含 ffmpeg/ffprobe；启动日志会打印媒体能力（`ffmpeg/ffprobe/编码器`）。
+
+---
+
+## 7. 需求覆盖情况（对照 `Readme.md`）
+
+### 7.1 已实现
+
+- 1.1 角色与权限：管理员建/删账号、内容管理（备注、删除）、上传限额、随机初始管理员；
+  使用者上传/歌单/改 ID；听众只读、不可改 ID、不可上传、不可建歌单；收听历史
+- 1.2 认证：邮箱验证码登录、令牌刷新与吊销、验证码限流与登录失败锁定
+  （密码登录的校验链路已具备，但**没有设置密码的入口**，见 7.2 第一条）
+- 1.3 上传与媒体：音视频分离（拆为独立条目）、多档转码、元数据/封面解析（512/64）、
+  封面可更换（上传/首帧生成/复用他人）、歌词上传与关联、SHA-256 秒传、引用计数 + 回收站
+- 1.4 分享：`private/shared/global` 三级可见性、分享链接、游客可看 global（含站点开关）
+- 1.5 前端：PWA 可安装、登录页、媒体库、播放页（含歌词）、上传页、管理员控制台；
+  内置白/黑主题
+- 1.6 部署：Docker 现场编译、Go 单文件、ffmpeg 内置、环境变量注入、SQLite 实体/介质分离
+
+### 7.2 未实现 / 与需求有差异（按优先级，均**未开发**）
+
+> 本节只做记录，供排期决策；补齐顺序建议：设置密码 → 定向分享码 / 歌单接收 →
+> 公开欢迎页 → 建号邮件与改邮箱 → 无损档位规格。
+
+| 需求 | 状态 | 说明 |
+| --- | --- | --- |
+| **1.2 设置/修改密码** | ❌ 缺失 | 没有「设置密码」接口；管理员建号时密码为空，因此密码登录实际不可用（账号仍可用邮箱验证码登录）。`password_change` 验证码用途已定义但未接线 |
+| **1.2 建号后邮件通知** | ❌ 缺失 | 创建用户时不发邮件（无邀请/引导邮件） |
+| **1.2 修改邮箱** | ❌ 缺失 | `email_change` 用途已定义，但没有接口 |
+| **1.2 敏感操作二次校验** | ❌ 缺失 | 依赖「修改密码」接口，随其一并缺 |
+| **1.4 分享码定向分享** | ❌ 缺失 | `shares` / `share_grants` 表为占位，无接口与前端 |
+| **1.1 歌单接收（`kind=received`）** | ❌ 缺失 | 歌单只有自建；听众「以歌单形式收取分享」无从实现 |
+| **1.5 公开欢迎页** | ❌ 缺失 | `/` 直接跳到需登录的媒体库，没有对公众开放的首页 |
+| **1.3 无损档位规格** | ⚠️ 差异 | 要求转出 FLAC 16/44.1；实现为「保留原文件 + Ogg 封装」，未降采样转码 |
+| **1.5 前端由 Nginx 托管** | ⚠️ 差异 | 实际由 Go 直接托管静态资源（少一个组件，功能等价） |
+| **1.6 前后端分离部署选项** | ⚠️ 部分 | 支持 `ADMIN_ORIGINS` 跨域，但没有独立的后端地址变量 |
+| 3.1 TOTP / 个性化主题 | ⏸ 暂缓 | 已按 Readme 记录，结构保留占位 |
+
+### 7.3 其他已知技术债
+
+- `openapi.yaml` 覆盖了主要接口，但新增的 `cover_file_id` / `cover_from_entry_id` 等字段说明可再细化
+- 表单与错误提示以 `react-hooks` 手写校验为主，没有统一表单库
+- 转码为单机串行队列，缺少并发上限配置（大量上传时会排队较久）
+- 没有集成测试（当前为 Go 单元测试 + 手工 API 验证）
+
+---
+
+## 8. 开发约定
+
+新增一个功能时的推荐顺序：
+
+1. **改 schema**：`schema.sql` 用 `IF NOT EXISTS` 追加表/索引；列级变更写进
+   `store.ensureSchemaUpgrades`；约束变更走 `migrate_relations.go` 式重建
+2. **写 store 方法**：命名 `动词+名词`，返回实体或 `ErrNotFound/ErrConflict`
+3. **写 handler**：在 `internal/api/<域>.go`，用匿名结构体解析请求、`writeProblem` 报错
+4. **注册路由**：`internal/api/server.go` 的 `Handler()`，注意选择正确的中间件
+   （`authed` / `optionalAuth` / `canUpload` / `adminOnly`）
+5. **补 `entryView`**：新增在列表/详情里要出现的字段
+6. **前端**：`api/types.ts` 加类型 → `api/<域>.ts` 加请求方法 → 页面/组件
+7. **测试**：`store`/`media`/`auth` 层有单测（`go test ./...`）；接口改动用 curl 验证
+8. **文档**：更新 `openapi.yaml` 与 `Readme.md` 的范围说明
+
+代码风格要点：Go 侧 `gofmt` + `go vet` 必须干净；前端 `tsc --noEmit` 无错误，
+组件保持函数式 + hooks，样式集中在 `styles.css` 并用 CSS 变量。
