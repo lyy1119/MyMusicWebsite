@@ -1329,6 +1329,14 @@ img {
   text-align: center;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+/* 拖拽文件悬停在投放区时高亮 */
+.dropzone.is-dragging {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  transform: scale(1.01);
 }
 
 .dropzone:hover {

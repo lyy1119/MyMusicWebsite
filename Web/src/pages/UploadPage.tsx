@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   DIRECT_UPLOAD_LIMIT,
@@ -33,6 +33,7 @@ const PHASE_TEXT: Record<Phase, string> = {
 export function UploadPage() {
   const { me, canUpload, reloadMe } = useAuth();
   const [file, setFile] = useState<File | null>(null);
+  const [dragActive, setDragActive] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +50,18 @@ export function UploadPage() {
 
   useEffect(() => {
     document.title = '上传 · 个人音乐站';
+  }, []);
+
+  // 兜底：整页禁止「把文件拖进来就打开文件」的默认行为，
+  // 否则拖到投放区以外的地方会让浏览器直接导航到该文件。
+  useEffect(() => {
+    const preventDefault = (event: Event) => event.preventDefault();
+    window.addEventListener('dragover', preventDefault);
+    window.addEventListener('drop', preventDefault);
+    return () => {
+      window.removeEventListener('dragover', preventDefault);
+      window.removeEventListener('drop', preventDefault);
+    };
   }, []);
 
   const busy = phase === 'uploading' || phase === 'finalizing' || phase === 'creating';
@@ -73,8 +86,7 @@ export function UploadPage() {
     if (inputRef.current) inputRef.current.value = '';
   }
 
-  function handlePick(event: ChangeEvent<HTMLInputElement>) {
-    const picked = event.target.files?.[0] ?? null;
+  function selectFile(picked: File | null) {
     uploadedRef.current = null;
     cancelledRef.current = false;
     setError(null);
@@ -82,6 +94,37 @@ export function UploadPage() {
     setProgress(0);
     setPhase('idle');
     setFile(picked);
+  }
+
+  function handlePick(event: ChangeEvent<HTMLInputElement>) {
+    selectFile(event.target.files?.[0] ?? null);
+    // 允许再次选择同一个文件
+    event.target.value = '';
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (file || busy) return;
+    event.dataTransfer.dropEffect = 'copy';
+    setDragActive(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    // 只有真正离开投放区（而不是进入子元素）才取消高亮
+    const next = event.relatedTarget as Node | null;
+    if (next && event.currentTarget.contains(next)) return;
+    setDragActive(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setDragActive(false);
+    if (file || busy) return;
+    const dropped = event.dataTransfer.files?.[0] ?? null;
+    if (dropped) selectFile(dropped);
   }
 
   function onProgress(next: UploadProgress) {
@@ -204,7 +247,13 @@ export function UploadPage() {
       {error && <ErrorBanner message={error} />}
 
       {!file && (
-        <label className="dropzone">
+        <label
+          className={`dropzone${dragActive ? ' is-dragging' : ''}`}
+          onDragEnter={handleDragOver}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
           <input
             ref={inputRef}
             type="file"
