@@ -3967,8 +3967,9 @@ body.player-fullscreen .mini-player {
  * 单列布局：让 .player 用 display:contents 把内部各块提升为页面直接子项，
  * 再用 order 重排成「顶栏 → 歌词/封面 → 信息 → 进度 → 控件 → 工具行 → 操作」。
  */
-.play--layout-lyrics,
-.play--layout-cover {
+/* 用 .play.play--layout-* 提高优先级，确保压过桌面媒体查询里的 .play 规则 */
+.play.play--layout-lyrics,
+.play.play--layout-cover {
   display: flex;
   flex-direction: column;
   /* 桌面媒体查询给 .play 设了 align-items: start，这里必须显式覆盖，
@@ -3977,6 +3978,10 @@ body.player-fullscreen .mini-player {
   gap: 14px;
   max-width: 760px;
   margin: 0 auto;
+}
+
+.play.play--layout-lyrics .lyrics {
+  width: 100%;
 }
 
 /* 单列模式下各块占满列宽；需要居中的单独处理 */
