@@ -11,6 +11,7 @@ import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { DownloadDialog } from '../components/DownloadDialog';
+import { LyricsLines } from '../components/LyricsLines';
 import { QualityMenu } from '../components/QualityMenu';
 import { ShareButton } from '../components/ShareButton';
 import { PlayQueueDialog } from '../components/PlayQueueDialog';
@@ -40,7 +41,7 @@ import {
   useVideoSlot,
   type PlayMode,
 } from '../player';
-import { findActiveLine, parseLrc, type LrcLine } from '../utils/lrc';
+import { findActiveBlock, parseLrc, type LyricBlock } from '../utils/lrc';
 import { coverUrl, hasVideoRelation } from '../utils/media';
 import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
@@ -93,7 +94,7 @@ export function PlayPage() {
   const [coverBgFailed, setCoverBgFailed] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
 
-  const [lyrics, setLyrics] = useState<LrcLine[]>([]);
+  const [lyrics, setLyrics] = useState<LyricBlock[]>([]);
   const [lyricsStatus, setLyricsStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
   const lyricsBoxRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
@@ -304,11 +305,11 @@ export function PlayPage() {
         if (cancelled) return;
         const text = typeof response.data === 'string' ? response.data : '';
         const parsed = parseLrc(text);
-        if (parsed.lines.length === 0) {
+        if (parsed.blocks.length === 0) {
           setLyrics([]);
           setLyricsStatus('empty');
         } else {
-          setLyrics(parsed.lines);
+          setLyrics(parsed.blocks);
           setLyricsStatus('ready');
         }
       })
@@ -399,7 +400,7 @@ export function PlayPage() {
   const progressPercent =
     displayDuration > 0 ? Math.min(100, Math.max(0, (shownPosition / displayDuration) * 100)) : 0;
   const activeIndex = useMemo(
-    () => (lyrics.length > 0 ? findActiveLine(lyrics, shownPosition) : -1),
+    () => (lyrics.length > 0 ? findActiveBlock(lyrics, shownPosition) : -1),
     [lyrics, shownPosition],
   );
 
@@ -839,18 +840,14 @@ export function PlayPage() {
           {lyricsStatus === 'error' && <p className="lyrics__hint">歌词加载失败</p>}
           {lyricsStatus === 'ready' && (
             <div className="lyrics__box" ref={lyricsBoxRef}>
-              {lyrics.map((line, lineIndex) => (
-                <p
-                  key={`${line.time}-${lineIndex}`}
-                  ref={(element) => {
-                    lineRefs.current[lineIndex] = element;
-                  }}
-                  className={`lyrics__line${lineIndex === activeIndex ? ' is-active' : ''}`}
-                  onClick={() => commitSeek(line.time)}
-                >
-                  {line.text}
-                </p>
-              ))}
+              <LyricsLines
+                blocks={lyrics}
+                activeIndex={activeIndex}
+                onSeek={(seconds) => commitSeek(seconds)}
+                onBlockRef={(index, element) => {
+                  lineRefs.current[index] = element;
+                }}
+              />
             </div>
           )}
         </section>

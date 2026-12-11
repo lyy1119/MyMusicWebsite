@@ -44,6 +44,19 @@ jobs:
       - name: go test
         run: go test ./... -count=1
 
+      - name: 安装 Node（前端单测）
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Web/package-lock.json
+
+      - name: 前端单测
+        working-directory: Web
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
   # ---------------------------------------------------------------- 交叉编译
   binaries:
     name: 编译 ${{ matrix.goos }}/${{ matrix.goarch }}

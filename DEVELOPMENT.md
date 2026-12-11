@@ -667,6 +667,16 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 必须透出 `ReadFrom` / `Flush` / `Unwrap`，否则 `http.ServeContent` 用不上 `sendfile`，
 大流量下发会退化成 32 KB 的用户态拷贝（`statusRecorder` 已实现透传，并有单测覆盖）。
 
+### 7.6 歌词渲染约定
+
+- 解析在 `Web/src/utils/lrc.ts`：`parseLrc` 先把带时间戳的行按时间排序，
+  再把**时间戳完全相同**的行合并成一个歌词块（`{ time, texts[] }`），不设容差，
+  避免把相邻两句误合并
+- 渲染在 `Web/src/components/LyricsLines.tsx`：一个块 = 一个 `<p class="lyrics__line">`，
+  块内每行一个 `<span class="lyrics__line-text">`，因此双语/合唱的同一时刻多行
+  会整块一起高亮、点击跳同一时间点
+- 无时间戳的续行**仍不支持**（按标准 LRC 忽略），需要双语请给每行各自的时间戳
+
 ## 8. 测试
 
 Go 侧单测覆盖 8 个包（`go test ./...`，共 70+ 个用例）：
@@ -681,6 +691,10 @@ Go 侧单测覆盖 8 个包（`go test ./...`，共 70+ 个用例）：
 | `internal/config` | `config_test.go` | 默认值、环境变量覆盖、`.env` 加载优先级、SMTP 判定、CSV 解析 |
 | `internal/jobs` | `gc_test.go` | GC 删除孤儿文件、保留有引用的文件 |
 | `internal/mail` | `mail_test.go` | 启用判定、From 回退、未配置时发送报错 |
+| `Web`（前端） | `src/utils/lrc.test.ts`、`src/components/LyricsLines.test.tsx` | LRC 解析与同时间戳分组、`findActiveBlock` 定位；歌词列表渲染出的 HTML 结构（每块一个 `<p>`、块内多 `<span>`、只有当前块带 `is-active`、文本转义） |
+
+前端单测用 Vitest（`npm test`），渲染测试基于 `renderToStaticMarkup`，不依赖 jsdom。
+CI 的 `test` 任务在跑完 Go 测试后会执行 `npm ci && npm test`。
 
 约定：API 层测试用 `newTestEnv(t)` 构造「临时 SQLite + 内存 KV + 真实路由」，
 直接打 HTTP，不 mock store；需要验证码时调用 `auth.Service.SendCode` 并清理限流键。
