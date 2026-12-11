@@ -18,7 +18,7 @@ BUILDFLAGS := -trimpath -ldflags "$(LDFLAGS)"
 
 IMAGE   ?= mymusicwebsite:local
 
-.PHONY: help build build-linux build-all run vet test fmt check admin-install admin-dev admin-build web-install web-dev web-build frontend-build docker-build docker-run docker-up docker-down clean
+.PHONY: help build build-linux build-all web-package run vet test fmt check admin-install admin-dev admin-build web-install web-dev web-build frontend-build docker-build docker-run docker-up docker-down clean
 
 help:
 	@echo "make build          本机静态编译到 ./$(BINARY)"
@@ -32,6 +32,7 @@ help:
 	@echo "make web-install    安装主站 PWA 依赖"
 	@echo "make web-dev        主站 PWA 开发服务器（:5173）"
 	@echo "make web-build      构建主站 PWA 到 Web/dist"
+	@echo "make web-package    把 Web/dist + Admin/dist 打成可直接解压使用的静态资源包"
 	@echo "make frontend-build 一次构建管理台 + 主站"
 	@echo "make docker-build   本地构建镜像（多阶段：前端构建 + 静态编译 + alpine/ffmpeg）"
 	@echo "make docker-up      docker compose 起 app + redis"
@@ -87,6 +88,29 @@ web-build:
 	cd Web && npm run build
 
 frontend-build: admin-build web-build
+
+# 把前端产物打成发布包：解压到二进制所在目录后即可直接运行
+web-package: frontend-build
+	@mkdir -p $(DIST)/web-pkg/Web $(DIST)/web-pkg/Admin
+	@cp -r Web/dist $(DIST)/web-pkg/Web/dist
+	@cp -r Admin/dist $(DIST)/web-pkg/Admin/dist
+	@printf '%s\n' \
+	  '把 Web 与 Admin 两个目录整体放到「启动二进制时的当前工作目录」下：' \
+	  '' \
+	  '  <你的目录>/' \
+	  '  ├── $(BINARY)-$(VERSION)' \
+	  '  ├── Web/dist/...' \
+	  '  └── Admin/dist/...' \
+	  '' \
+	  '然后在该目录执行：./$(BINARY)-$(VERSION)' \
+	  '' \
+	  '若想放到别处，用环境变量指定：' \
+	  '  WEB_DIST=/path/to/Web/dist ADMIN_DIST=/path/to/Admin/dist' \
+	  > $(DIST)/web-pkg/README-放置说明.txt
+	@tar -czf $(DIST)/mymusicwebsite-web-$(VERSION).tar.gz -C $(DIST)/web-pkg .
+	@( command -v zip >/dev/null && cd $(DIST)/web-pkg && zip -qr ../mymusicwebsite-web-$(VERSION).zip . ) || true
+	@ls -lh $(DIST)/mymusicwebsite-web-$(VERSION).*
+
 
 docker-build:
 	docker build -t $(IMAGE) .

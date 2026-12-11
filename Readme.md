@@ -120,14 +120,47 @@ docker exec mymusicwebsite cat /data/admin_credentials.txt
 | Windows x86_64 | `MyMusicWebsite-v0.0.0-amd64.exe` |
 | Windows ARM64 | `MyMusicWebsite-v0.0.0-arm64.exe` |
 
-```bash
-chmod +x MyMusicWebsite-v0.0.0-amd64
-./MyMusicWebsite-v0.0.0-amd64
+#### 前端静态资源包（二进制必须配套）
+
+**二进制本身不含前端页面**，只包含 Go 程序。同一个 Release 里另有前端资源包：
+
+| 平台 | 文件 |
+| --- | --- |
+| Linux / macOS | `mymusicwebsite-web-v0.0.0.tar.gz` |
+| Windows | `mymusicwebsite-web-v0.0.0.zip` |
+
+把**二进制和前端包解压到同一个目录**（程序按「当前工作目录」查找前端）：
+
+```
+你的目录/
+├── MyMusicWebsite-v0.0.0-amd64     ← 二进制
+├── README-放置说明.txt
+├── Web/dist/...                    ← 主站（含 index.html）
+└── Admin/dist/...                  ← 管理后台
 ```
 
-二进制不含前端静态资源，需要把 `Web/dist` 与 `Admin/dist` 放在工作目录下，
-或用 `WEB_DIST` / `ADMIN_DIST` 指定路径。媒体处理依赖系统已安装的 ffmpeg / ffprobe
-（`FFMPEG_PATH` / `FFPROBE_PATH` 可指定路径）。下载后用 `SHA256SUMS.txt` 校验完整性。
+```bash
+tar -xzf mymusicwebsite-web-v0.0.0.tar.gz -C /srv/mymusicwebsite
+cp MyMusicWebsite-v0.0.0-amd64 /srv/mymusicwebsite/
+cd /srv/mymusicwebsite
+chmod +x MyMusicWebsite-v0.0.0-amd64
+JWT_SECRET=$(openssl rand -hex 32) DEV_MODE=false ./MyMusicWebsite-v0.0.0-amd64
+```
+
+Windows（资源管理器右键解压 `.zip` 也行）：
+
+```bat
+tar -xzf mymusicwebsite-web-v0.0.0.zip
+set "JWT_SECRET=换成随机字符串" && set "DEV_MODE=false" && MyMusicWebsite-v0.0.0-amd64.exe
+```
+
+- 想放到别处：`WEB_DIST=/path/to/Web/dist`、`ADMIN_DIST=/path/to/Admin/dist` 指定即可
+- 目录不存在时前端**不会挂载**（访问页面会 404），日志里也不会有明显报错，注意别漏解压
+- 只想更新前端时，替换 `Web/dist` 与 `Admin/dist` 后刷新即可，不用重新下载二进制
+- 本地也可以自己打一份：`make web-package` → `dist/mymusicwebsite-web-<版本>.tar.gz` / `.zip`
+
+媒体处理依赖系统已安装的 ffmpeg / ffprobe（`FFMPEG_PATH` / `FFPROBE_PATH` 可指定路径）。
+下载后用 `SHA256SUMS.txt` 校验完整性。
 
 #### 直接运行二进制时的环境变量
 

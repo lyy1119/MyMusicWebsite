@@ -126,6 +126,90 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+
+  # ---------------------------------------------------------------- 前端静态资源包
+  # 二进制本身不含前端：这里单独打一份 Web/Admin 的 dist 包，
+  # 下载后解压到二进制所在目录即可直接运行。
+  web:
+    name: 打包前端静态资源
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            Web/package-lock.json
+            Admin/package-lock.json
+
+      - name: 计算版本号
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME}-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 构建 Web
+        working-directory: Web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: 构建 Admin
+        working-directory: Admin
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: 打包
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # 只带构建产物，源码不进包
+          staging="staging"
+          mkdir -p "$staging/Web" "$staging/Admin"
+          cp -r Web/dist "$staging/Web/dist"
+          cp -r Admin/dist "$staging/Admin/dist"
+          # 包内附一份放置说明（用 printf 生成，避免 heredoc 与 YAML 块缩进冲突）
+          printf '%s\n' \
+            '把 Web 与 Admin 两个目录整体放到「启动二进制时的当前工作目录」下：' \
+            '' \
+            '  <你的目录>/' \
+            '  ├── MyMusicWebsite-vX.Y.Z-amd64' \
+            '  ├── Web/dist/...' \
+            '  └── Admin/dist/...' \
+            '' \
+            '然后在该目录执行：./MyMusicWebsite-vX.Y.Z-amd64' \
+            '' \
+            '若想放到别处，用环境变量指定：' \
+            '  WEB_DIST=/path/to/Web/dist ADMIN_DIST=/path/to/Admin/dist' \
+            > "$staging/README-放置说明.txt"
+          TAR="mymusicwebsite-web-${VERSION}.tar.gz"
+          ZIP="mymusicwebsite-web-${VERSION}.zip"
+          tar -czf "$TAR" -C "$staging" .
+          ( command -v zip >/dev/null || (apt-get update -qq && apt-get install -y -qq zip >/dev/null) )
+          (cd "$staging" && zip -qr "../$ZIP" .)
+          ls -lh "$TAR" "$ZIP"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist-${{ steps.version.outputs.version }}
+          path: |
+            mymusicwebsite-web-${{ steps.version.outputs.version }}.tar.gz
+            mymusicwebsite-web-${{ steps.version.outputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
   # ---------------------------------------------------------------- Docker 镜像
   docker:
     name: 构建 Docker 镜像
@@ -226,7 +310,7 @@ jobs:
     name: 发布 Release
     # 只有打 tag（v*）时才发布；普通 main 提交只保留工作流产物
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [binaries, docker]
+    needs: [binaries, docker, web]
     runs-on: ubuntu-latest
     steps:
       - name: 下载全部二进制
@@ -234,6 +318,13 @@ jobs:
         with:
           # 只取二进制产物：buildx 还会额外产生一个 *.dockerbuild 内部产物，不该进 Release
           pattern: ${{ env.BINARY_NAME }}-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: 下载前端静态资源包
+        uses: actions/download-artifact@v4
+        with:
+          pattern: web-dist-*
           path: artifacts
           merge-multiple: true
 
@@ -289,9 +380,26 @@ jobs:
 
             ### 二进制
 
-            下载对应平台的 `MyMusicWebsite-${{ github.ref_name }}-<arch>[.exe]`，
-            同目录放置 `Web/dist`、`Admin/dist`（或通过 `WEB_DIST` / `ADMIN_DIST` 指定），
-            然后运行 `./MyMusicWebsite-${{ github.ref_name }}-amd64`。
+            二进制本身**不含前端**，需要配套的静态资源包
+            `mymusicwebsite-web-${{ github.ref_name }}.tar.gz`（Windows 用 `.zip`）。
+
+            解压后目录结构（二进制与两个 dist 目录同级）：
+
+            ```
+            你的目录/
+            ├── MyMusicWebsite-${{ github.ref_name }}-amd64
+            ├── Web/dist/...
+            └── Admin/dist/...
+            ```
+
+            然后在**该目录**执行 `./MyMusicWebsite-${{ github.ref_name }}-amd64`。
+            程序按「当前工作目录」查找前端（`WEB_DIST` / `ADMIN_DIST` 可覆盖）。
+
+            ```bash
+            tar -xzf mymusicwebsite-web-${{ github.ref_name }}.tar.gz
+            chmod +x MyMusicWebsite-${{ github.ref_name }}-amd64
+            JWT_SECRET=$(openssl rand -hex 32) DEV_MODE=false ./MyMusicWebsite-${{ github.ref_name }}-amd64
+            ```
 
             校验和见 `SHA256SUMS.txt`。
 
