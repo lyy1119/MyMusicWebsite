@@ -129,6 +129,90 @@ chmod +x MyMusicWebsite-v0.0.0-amd64
 或用 `WEB_DIST` / `ADMIN_DIST` 指定路径。媒体处理依赖系统已安装的 ffmpeg / ffprobe
 （`FFMPEG_PATH` / `FFPROBE_PATH` 可指定路径）。下载后用 `SHA256SUMS.txt` 校验完整性。
 
+#### 直接运行二进制时的环境变量
+
+程序有两种配置来源，**进程环境变量优先**：
+
+1. 进程环境变量（下面各 shell 的写法）
+2. **当前工作目录**下的 `.env` 文件（自动加载，可 `cp .env.example .env` 后修改）
+
+支持的全部变量：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `ADDR` | `:8080` | 监听地址 |
+| `DB_PATH` | `./data/app.db` | SQLite 数据库路径（目录会自动创建） |
+| `MEDIA_ROOT` | `./data/media` | 媒体文件目录 |
+| `JWT_SECRET` | 空 | 会话签名密钥，**生产必填**，建议 `openssl rand -hex 32` |
+| `DEV_MODE` | `true` | **生产务必设为 `false`**（开发模式会放宽 CORS、验证码打印到日志） |
+| `REDIS_URL` | 空 | 形如 `redis://:密码@127.0.0.1:6379/0`；留空退回进程内存，仅适合单实例 |
+| `WEB_DIST` | `./Web/dist` | 主站静态资源目录 |
+| `ADMIN_DIST` | `./Admin/dist` | 管理后台静态资源目录 |
+| `ADMIN_ORIGINS` | `http://localhost:5174,http://127.0.0.1:5174` | 管理后台允许的来源（逗号分隔） |
+| `SMTP_HOST` | 空 | 邮件服务器 |
+| `SMTP_PORT` | `465` | 邮件端口（SSL） |
+| `SMTP_USER` / `SMTP_PASS` | 空 | 发信账号 / 密码 |
+| `SMTP_FROM` | 同 `SMTP_USER` | 发件人 |
+| `FFMPEG_PATH` / `FFPROBE_PATH` | 空 | 显式指定 ffmpeg / ffprobe 路径；留空则从 `PATH` 查找 |
+
+**bash / zsh（Linux、macOS、WSL）**
+
+```bash
+# ① 只在这一次命令生效
+JWT_SECRET=abcdef DEV_MODE=false ./MyMusicWebsite-v0.0.0-amd64
+
+# ② 当前终端会话内都生效
+export JWT_SECRET=abcdef
+export DEV_MODE=false
+./MyMusicWebsite-v0.0.0-amd64
+
+# ③ 用 .env（推荐，和 docker compose 共用同一份）
+cp .env.example .env && vi .env
+./MyMusicWebsite-v0.0.0-amd64
+```
+
+**PowerShell（Windows）**
+
+```powershell
+# ① 只在这一次命令生效（同一行用分号）
+$env:JWT_SECRET="abcdef"; $env:DEV_MODE="false"; .\MyMusicWebsite-v0.0.0-amd64.exe
+
+# ② 当前 PowerShell 会话内都生效
+$env:JWT_SECRET = "abcdef"
+$env:DEV_MODE   = "false"
+.\MyMusicWebsite-v0.0.0-amd64.exe
+
+# ③ 写入用户环境变量（之后新开的终端都生效，需要重新打开终端）
+[Environment]::SetEnvironmentVariable("JWT_SECRET", "abcdef", "User")
+
+# 查看当前值
+$env:JWT_SECRET
+```
+
+**cmd（Windows 命令提示符）**
+
+```bat
+REM ① 只在这一次命令生效（同一行用 && 连接）
+set "JWT_SECRET=abcdef" && set "DEV_MODE=false" && MyMusicWebsite-v0.0.0-amd64.exe
+
+REM ② 当前 cmd 窗口内都生效
+set "JWT_SECRET=abcdef"
+set "DEV_MODE=false"
+MyMusicWebsite-v0.0.0-amd64.exe
+
+REM ③ 写入用户环境变量（之后新开的窗口都生效）
+setx JWT_SECRET "abcdef"
+```
+
+**容易踩的坑**
+
+- `set "KEY=VALUE"` 一定要用引号包住整行：写成 `set KEY = VALUE` 时，`KEY` 和 `VALUE` 会**带上空格**，程序读到的就是不正确的值。
+- `.env` 是按**当前工作目录**找的，不是可执行文件所在目录。用 systemd / 计划任务启动时，要么设 `WorkingDirectory`，要么直接把变量写进服务定义。
+- `.env` 只支持 `KEY=VALUE` 与整行 `#` 注释；**不要把注释写在值的后面**（`ADDR=:8080  # 注释` 会把注释当成值的一部分）。
+- `.env` 里的值两侧的引号会被去掉（`KEY="v"` 等价于 `KEY=v`），但变量引用（`${VAR}`）不会被展开。
+- 已存在的环境变量**不会**被 `.env` 覆盖，所以「临时用环境变量试一下、长期靠 `.env`」可以并存。
+- Windows 上如果没把 ffmpeg 放进 `PATH`，请显式设置 `FFMPEG_PATH` 与 `FFPROBE_PATH`（转码、封面、时长探测都依赖它们）。
+
 ### 方式三：从源码构建
 
 ```bash
