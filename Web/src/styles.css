@@ -4700,9 +4700,13 @@ body.player-fullscreen .mini-player {
  * 表现为「开了封面背景后左右两栏顶部不对齐，不开就正常」。
  * 因此粘性定位的卡片只用半透明底色模拟毛玻璃，非粘性的歌词面板才用真正的 backdrop-filter。
  */
+/* 播放器容器本身不加底色：歌曲页的封面+信息、MV 页的控制区都直接浮在模糊背景上，
+   只有下面单列的「信息卡片」（MV）和歌词面板保留底 */
 .play--cover-bg .player {
-  background: rgba(22, 22, 31, 0.62);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .play--cover-bg .lyrics {
@@ -4713,13 +4717,37 @@ body.player-fullscreen .mini-player {
 }
 
 [data-theme='light'] .play--cover-bg .player {
-  background: rgba(255, 255, 255, 0.68);
-  border-color: rgba(0, 0, 0, 0.06);
+  background: transparent;
+  border-color: transparent;
 }
 
 [data-theme='light'] .play--cover-bg .lyrics {
   background: rgba(255, 255, 255, 0.60);
   border-color: rgba(0, 0, 0, 0.06);
+}
+
+/* MV 页：视频信息单独做成带底的卡片，控制区保持透明 */
+.play--cover-bg.play--video .player__info {
+  padding: 12px 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(22, 22, 31, 0.58);
+  backdrop-filter: blur(16px) saturate(1.12);
+  -webkit-backdrop-filter: blur(16px) saturate(1.12);
+}
+
+[data-theme='light'] .play--cover-bg.play--video .player__info {
+  border-color: rgba(0, 0, 0, 0.06);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+/* 视频控制条（进度/清晰度/全屏）在 MV 封面背景下不要整条底色，
+   只保留各个按钮自己的小胶囊 */
+.play--cover-bg.play--video .video-strip {
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* 双栏布局：显式保证两列顶部对齐，不受 sticky/滤镜影响 */
