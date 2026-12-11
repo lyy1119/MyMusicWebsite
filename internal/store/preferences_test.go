@@ -144,3 +144,54 @@ func TestPreferencesAccent(t *testing.T) {
 		t.Fatalf("恢复默认失败: %q", again.Accent)
 	}
 }
+
+func TestPreferencesCoverBackground(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	if _, err := st.CreateUser(ctx, User{
+		ID: "u-bg", Handle: "bguser", Email: "bg@x.cn", Role: "user", Status: "active",
+		UploadLimitBytes: -1,
+	}, ""); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	// 默认：关闭，但两个作用域为 true、模糊 40
+	prefs, err := st.GetPreferences(ctx, "u-bg")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if prefs.CoverBackground {
+		t.Fatal("默认应关闭封面背景")
+	}
+	if !prefs.CoverBackgroundSongs || !prefs.CoverBackgroundMV {
+		t.Fatalf("默认两个作用域都应为 true: %+v", prefs)
+	}
+	if prefs.CoverBackgroundBlur != CoverBlurDefault {
+		t.Fatalf("默认模糊应为 %d，实际 %d", CoverBlurDefault, prefs.CoverBackgroundBlur)
+	}
+
+	// 打开并按需关闭 MV、调整模糊
+	on, off, blur := true, false, 24
+	got, err := st.UpdatePreferences(ctx, "u-bg", PreferencesPatch{
+		CoverBackground: &on, CoverBackgroundMV: &off, CoverBackgroundBlur: &blur,
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if !got.CoverBackground || got.CoverBackgroundMV || got.CoverBackgroundBlur != 24 {
+		t.Fatalf("更新结果不符: %+v", got)
+	}
+	// 未传的字段保持
+	if !got.CoverBackgroundSongs {
+		t.Fatalf("歌曲作用域应保持 true: %+v", got)
+	}
+
+	// 重新读取应一致
+	again, err := st.GetPreferences(ctx, "u-bg")
+	if err != nil {
+		t.Fatalf("get again: %v", err)
+	}
+	if again != got {
+		t.Fatalf("读回不一致: %+v vs %+v", again, got)
+	}
+}

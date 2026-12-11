@@ -75,6 +75,13 @@ export interface Preferences {
   player_style: UIStyle;
   /** 控件主题色 #rrggbb；空串表示用内置默认色 */
   accent: string;
+  /** 播放页是否用封面做毛玻璃背景 */
+  cover_background: boolean;
+  /** 分别控制歌曲页 / MV 页是否生效 */
+  cover_background_songs: boolean;
+  cover_background_mv: boolean;
+  /** 背景模糊强度（px） */
+  cover_background_blur: number;
 }
 
 export interface Quota {
@@ -96,6 +103,10 @@ export interface UpdateMePayload {
   nav_style?: UIStyle;
   player_style?: UIStyle;
   accent?: string;
+  cover_background?: boolean;
+  cover_background_songs?: boolean;
+  cover_background_mv?: boolean;
+  cover_background_blur?: number;
 }
 
 /* ------------------------------- 媒体 ------------------------------- */

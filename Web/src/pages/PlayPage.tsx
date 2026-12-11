@@ -69,7 +69,7 @@ function repeatIconName(mode: keyof typeof REPEAT_ICONS) {
 
 export function PlayPage() {
   const { id = '' } = useParams();
-  const { status: authStatus } = useAuth();
+  const { status: authStatus, uiPrefs } = useAuth();
   const goBack = useGoBack('/songs');
   const isGuest = authStatus === 'anonymous';
   const location = useLocation();
@@ -89,6 +89,8 @@ export function PlayPage() {
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   const [addingToPlaylist, setAddingToPlaylist] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  // 封面图加载失败（例如接口 404）时同样回退到普通主题背景
+  const [coverBgFailed, setCoverBgFailed] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
 
   const [lyrics, setLyrics] = useState<LrcLine[]>([]);
@@ -428,6 +430,19 @@ export function PlayPage() {
     box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   }, [activeIndex]);
 
+  useEffect(() => {
+    setCoverBgFailed(false);
+  }, [id]);
+
+  // 封面毛玻璃背景：客户端按偏好决定是否渲染。
+  // 没有封面时（has_cover 为 false 或封面接口 404）自动回退到普通主题背景。
+  const coverBgEnabled =
+    uiPrefs.coverBackground &&
+    !coverBgFailed &&
+    !!entry &&
+    entry.has_cover !== false &&
+    (entry.kind === 'mv' ? uiPrefs.coverBackgroundMV : uiPrefs.coverBackgroundSongs);
+
   // 页面元数据：服务端首屏已注入，站内跳转时由这里更新。
   // 注意：必须放在任何提前 return 之前，否则 loading 与 loaded 两次渲染的
   // hooks 数量不同，React 会报 #310（Rendered more hooks than during the previous render）。
@@ -597,8 +612,27 @@ export function PlayPage() {
     <div
       className={`page page--immersive play${videoMode ? ' play--video' : ''}${
         webFullscreen ? ' is-web-fullscreen' : ''
-      }${!videoMode && layout !== 'split' ? ` play--layout-${layout}` : ''}`}
+      }${!videoMode && layout !== 'split' ? ` play--layout-${layout}` : ''}${
+        coverBgEnabled ? ' play--cover-bg' : ''
+      }`}
+      style={
+        coverBgEnabled
+          ? ({ ['--cover-blur' as string]: `${uiPrefs.coverBackgroundBlur}px` } as CSSProperties)
+          : undefined
+      }
     >
+      {coverBgEnabled && entry && (
+        // 背景层：封面铺满 + 模糊 + 主题色蒙版，纯 CSS 渲染，不参与交互
+        <div className="cover-bg" aria-hidden="true">
+          <img
+            className="cover-bg__image"
+            src={coverUrl(entry.id, 'large')}
+            alt=""
+            onError={() => setCoverBgFailed(true)}
+          />
+          <span className="cover-bg__scrim" />
+        </div>
+      )}
       <div className="player">
         <div className="player__topbar">
           <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>

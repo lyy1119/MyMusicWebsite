@@ -28,12 +28,26 @@ export interface AuthContextValue {
 export interface UIPrefs {
   navStyle: UIStyle;
   playerStyle: UIStyle;
+  /** 播放页封面毛玻璃背景 */
+  coverBackground: boolean;
+  coverBackgroundSongs: boolean;
+  coverBackgroundMV: boolean;
+  /** 模糊强度（px） */
+  coverBackgroundBlur: number;
 }
 
 /** 三种取值的默认值：都走「经典」（顶栏导航 + 贴底播放条） */
 export const DEFAULT_UI_PREFS: UIPrefs = {
   navStyle: 'classic',
   playerStyle: 'classic',
+  coverBackground: false,
+  coverBackgroundSongs: true,
+  coverBackgroundMV: true,
+  coverBackgroundBlur: 40,
 };
+
+/** 模糊强度可调范围（与后端 store.CoverBlur* 保持一致） */
+export const COVER_BLUR_MIN = 0;
+export const COVER_BLUR_MAX = 80;
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

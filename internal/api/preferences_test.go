@@ -116,3 +116,47 @@ func TestAccentPreferenceHTTP(t *testing.T) {
 		t.Fatalf("重置失败: %v", prefs)
 	}
 }
+
+// TestCoverBackgroundPreferencesHTTP 验证封面背景偏好的读写与校验。
+func TestCoverBackgroundPreferencesHTTP(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-cbg", "cbguser", "cbg@example.com", "user", "pass12345")
+	tok := env.login("cbguser", "pass12345")
+
+	prefs := decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())["preferences"].(map[string]any)
+	if prefs["cover_background"] != false {
+		t.Fatalf("默认应关闭: %v", prefs)
+	}
+	if prefs["cover_background_blur"].(float64) != 40 {
+		t.Fatalf("默认模糊应为 40: %v", prefs["cover_background_blur"])
+	}
+
+	rec := env.do(http.MethodPatch, "/api/me", map[string]any{
+		"cover_background":       true,
+		"cover_background_songs": true,
+		"cover_background_mv":    false,
+		"cover_background_blur":  55,
+	}, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("更新应 200，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	prefs = decodeJSONBody(t, rec.Body.Bytes())["preferences"].(map[string]any)
+	if prefs["cover_background"] != true || prefs["cover_background_mv"] != false ||
+		prefs["cover_background_blur"].(float64) != 55 {
+		t.Fatalf("偏好未更新: %v", prefs)
+	}
+
+	// 重新拉取保持
+	prefs = decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())["preferences"].(map[string]any)
+	if prefs["cover_background_blur"].(float64) != 55 {
+		t.Fatalf("未持久化: %v", prefs)
+	}
+
+	// 越界模糊值应 422
+	for _, bad := range []int{-1, 81} {
+		rec := env.do(http.MethodPatch, "/api/me", map[string]any{"cover_background_blur": bad}, tok)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("模糊值 %d 应 422，实际 %d", bad, rec.Code)
+		}
+	}
+}

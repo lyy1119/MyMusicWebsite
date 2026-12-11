@@ -232,6 +232,11 @@ type mePreferences struct {
 	PlayerStyle string `json:"player_style"`
 	// Accent 控件主题色（#rrggbb），空串表示使用内置默认色
 	Accent string `json:"accent"`
+	// 播放页封面毛玻璃背景
+	CoverBackground      bool `json:"cover_background"`
+	CoverBackgroundSongs bool `json:"cover_background_songs"`
+	CoverBackgroundMV    bool `json:"cover_background_mv"`
+	CoverBackgroundBlur  int  `json:"cover_background_blur"`
 }
 
 type meQuota struct {
@@ -243,11 +248,15 @@ func newMeResponse(u store.User, prefs store.Preferences) meResponse {
 	return meResponse{
 		User: u,
 		Preferences: mePreferences{
-			ColorScheme: prefs.ColorScheme,
-			Locale:      prefs.Locale,
-			NavStyle:    prefs.NavStyle,
-			PlayerStyle: prefs.PlayerStyle,
-			Accent:      prefs.Accent,
+			ColorScheme:          prefs.ColorScheme,
+			Locale:               prefs.Locale,
+			NavStyle:             prefs.NavStyle,
+			PlayerStyle:          prefs.PlayerStyle,
+			Accent:               prefs.Accent,
+			CoverBackground:      prefs.CoverBackground,
+			CoverBackgroundSongs: prefs.CoverBackgroundSongs,
+			CoverBackgroundMV:    prefs.CoverBackgroundMV,
+			CoverBackgroundBlur:  prefs.CoverBackgroundBlur,
 		},
 		Quota: meQuota{LimitBytes: u.UploadLimitBytes, UsedBytes: u.UploadUsedBytes},
 	}
@@ -273,6 +282,11 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		NavStyle    *string `json:"nav_style"`
 		PlayerStyle *string `json:"player_style"`
 		Accent      *string `json:"accent"`
+
+		CoverBackground      *bool `json:"cover_background"`
+		CoverBackgroundSongs *bool `json:"cover_background_songs"`
+		CoverBackgroundMV    *bool `json:"cover_background_mv"`
+		CoverBackgroundBlur  *int  `json:"cover_background_blur"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -341,6 +355,26 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		prefsPatch.Accent = &accent
+	}
+	// 封面毛玻璃背景：开关、歌曲/MV 是否生效、模糊强度
+	if body.CoverBackground != nil {
+		prefsPatch.CoverBackground = body.CoverBackground
+	}
+	if body.CoverBackgroundSongs != nil {
+		prefsPatch.CoverBackgroundSongs = body.CoverBackgroundSongs
+	}
+	if body.CoverBackgroundMV != nil {
+		prefsPatch.CoverBackgroundMV = body.CoverBackgroundMV
+	}
+	if body.CoverBackgroundBlur != nil {
+		blur := *body.CoverBackgroundBlur
+		if blur < store.CoverBlurMin || blur > store.CoverBlurMax {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败",
+				fmt.Sprintf("cover_background_blur 需在 %d-%d 之间", store.CoverBlurMin, store.CoverBlurMax),
+				[]fieldErr{{Field: "cover_background_blur", Code: "invalid", Message: "超出取值范围"}})
+			return
+		}
+		prefsPatch.CoverBackgroundBlur = &blur
 	}
 
 	updated, err := s.store.UpdateUser(r.Context(), me.ID, patch)

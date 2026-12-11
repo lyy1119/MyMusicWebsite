@@ -465,6 +465,12 @@ src/
   旧内核不支持时整条变量会失效，表现为「部分控件突然没颜色」。
   三处保证一致：`index.html` 首屏内联脚本（防闪烁）、`applyTheme`（切明暗时重算）、
   `AuthProvider` 的状态派生 effect（任何路径改到 accent 都会重新应用到 DOM）。
+- **封面毛玻璃背景**：偏好 `cover_background` + 作用域 `cover_background_songs` / `cover_background_mv`
+  + 强度 `cover_background_blur`(0-80px)，全部由服务端存储、客户端渲染。
+  渲染条件：开关开启 && 该类型页面启用 && 条目 `has_cover` 为真；
+  封面加载失败（`onError`）或没有封面时**不渲染背景层**，自动回退到普通主题背景。
+  实现为一个 `position: fixed` 的图片层（`filter: blur(var(--cover-blur))` + 主题色蒙版，
+  保证文字可读），页面内容用一个 `z-index` 提升盖在其上。
 
 - **全局播放器**：`<audio>`/`<video>` 常驻 `body`，通过 `useSyncExternalStore` 暴露快照；
   切歌用单例状态机，视频用「fixed 覆盖层 + 占位框矩形同步」的方式显示（避免移动 DOM 节点导致的首帧不绘制）。

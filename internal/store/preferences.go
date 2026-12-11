@@ -25,7 +25,21 @@ type Preferences struct {
 	PlayerStyle string `json:"player_style"`
 	// Accent 控件主题色（#rrggbb）；空串表示用内置默认色
 	Accent string `json:"accent"`
+	// CoverBackground 播放页是否用封面做毛玻璃背景
+	CoverBackground bool `json:"cover_background"`
+	// CoverBackgroundSongs / CoverBackgroundMV 分别控制歌曲页与 MV 页是否生效
+	CoverBackgroundSongs bool `json:"cover_background_songs"`
+	CoverBackgroundMV    bool `json:"cover_background_mv"`
+	// CoverBackgroundBlur 背景模糊强度（px，0 表示不模糊）
+	CoverBackgroundBlur int `json:"cover_background_blur"`
 }
+
+// 封面背景模糊强度的取值范围与默认值（前端滑条共用）。
+const (
+	CoverBlurMin     = 0
+	CoverBlurMax     = 80
+	CoverBlurDefault = 40
+)
 
 // DefaultPreferences 是没有任何记录时的回退值，保证接口永远返回可用配置。
 func DefaultPreferences() Preferences {
@@ -35,16 +49,25 @@ func DefaultPreferences() Preferences {
 		NavStyle:    StyleClassic,
 		PlayerStyle: StyleClassic,
 		Accent:      "",
+		// 默认关闭；打开后默认对歌曲与 MV 都生效，模糊 40px
+		CoverBackground:      false,
+		CoverBackgroundSongs: true,
+		CoverBackgroundMV:    true,
+		CoverBackgroundBlur:  CoverBlurDefault,
 	}
 }
 
 // PreferencesPatch 只更新传入的字段。
 type PreferencesPatch struct {
-	ColorScheme *string
-	Locale      *string
-	NavStyle    *string
-	PlayerStyle *string
-	Accent      *string
+	ColorScheme          *string
+	Locale               *string
+	NavStyle             *string
+	PlayerStyle          *string
+	Accent               *string
+	CoverBackground      *bool
+	CoverBackgroundSongs *bool
+	CoverBackgroundMV    *bool
+	CoverBackgroundBlur  *int
 }
 
 // extendedPrefs 是 prefs_json 里承载的扩展偏好。
@@ -52,6 +75,11 @@ type extendedPrefs struct {
 	NavStyle    string `json:"nav_style"`
 	PlayerStyle string `json:"player_style"`
 	Accent      string `json:"accent"`
+	// 指针：区分「老数据里没有这个字段」与「显式 false」
+	CoverBackground      *bool `json:"cover_background,omitempty"`
+	CoverBackgroundSongs *bool `json:"cover_background_songs,omitempty"`
+	CoverBackgroundMV    *bool `json:"cover_background_mv,omitempty"`
+	CoverBackgroundBlur  *int  `json:"cover_background_blur,omitempty"`
 }
 
 func (s *Store) GetPreferences(ctx context.Context, userID string) (Preferences, error) {
@@ -85,6 +113,18 @@ func (s *Store) GetPreferences(ctx context.Context, userID string) (Preferences,
 				prefs.PlayerStyle = ext.PlayerStyle
 			}
 			prefs.Accent = ext.Accent
+			if ext.CoverBackground != nil {
+				prefs.CoverBackground = *ext.CoverBackground
+			}
+			if ext.CoverBackgroundSongs != nil {
+				prefs.CoverBackgroundSongs = *ext.CoverBackgroundSongs
+			}
+			if ext.CoverBackgroundMV != nil {
+				prefs.CoverBackgroundMV = *ext.CoverBackgroundMV
+			}
+			if ext.CoverBackgroundBlur != nil {
+				prefs.CoverBackgroundBlur = *ext.CoverBackgroundBlur
+			}
 		}
 	}
 	return prefs, nil
@@ -110,11 +150,27 @@ func (s *Store) UpdatePreferences(ctx context.Context, userID string, patch Pref
 	if patch.Accent != nil {
 		current.Accent = *patch.Accent
 	}
+	if patch.CoverBackground != nil {
+		current.CoverBackground = *patch.CoverBackground
+	}
+	if patch.CoverBackgroundSongs != nil {
+		current.CoverBackgroundSongs = *patch.CoverBackgroundSongs
+	}
+	if patch.CoverBackgroundMV != nil {
+		current.CoverBackgroundMV = *patch.CoverBackgroundMV
+	}
+	if patch.CoverBackgroundBlur != nil {
+		current.CoverBackgroundBlur = *patch.CoverBackgroundBlur
+	}
 
 	ext, err := json.Marshal(extendedPrefs{
-		NavStyle:    current.NavStyle,
-		PlayerStyle: current.PlayerStyle,
-		Accent:      current.Accent,
+		NavStyle:             current.NavStyle,
+		PlayerStyle:          current.PlayerStyle,
+		Accent:               current.Accent,
+		CoverBackground:      &current.CoverBackground,
+		CoverBackgroundSongs: &current.CoverBackgroundSongs,
+		CoverBackgroundMV:    &current.CoverBackgroundMV,
+		CoverBackgroundBlur:  &current.CoverBackgroundBlur,
 	})
 	if err != nil {
 		return current, fmt.Errorf("序列化偏好: %w", err)

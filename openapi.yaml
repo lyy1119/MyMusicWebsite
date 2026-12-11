@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.12.0
+  version: 3.13.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1926,6 +1926,20 @@ components:
                   type: string
                   description: "控件主题色（#rrggbb），空串表示使用内置默认色"
                   example: "#3d5afe"
+                cover_background:
+                  type: boolean
+                  description: 播放页是否用作品封面做毛玻璃背景（客户端渲染；无封面时自动回退普通主题）
+                cover_background_songs:
+                  type: boolean
+                  description: 封面背景是否对歌曲页生效
+                cover_background_mv:
+                  type: boolean
+                  description: 封面背景是否对 MV 页生效
+                cover_background_blur:
+                  type: integer
+                  minimum: 0
+                  maximum: 80
+                  description: 背景模糊强度（px）
             quota:
               type: object
               properties:
@@ -1945,6 +1959,10 @@ components:
           type: string
           description: "控件主题色（#rrggbb），传空串恢复默认"
           example: "#12b886"
+        cover_background: {type: boolean}
+        cover_background_songs: {type: boolean}
+        cover_background_mv: {type: boolean}
+        cover_background_blur: {type: integer, minimum: 0, maximum: 80}
 
     FileRef:
       type: object

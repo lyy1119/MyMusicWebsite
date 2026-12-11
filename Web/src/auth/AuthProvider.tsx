@@ -170,6 +170,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       navStyle: (me?.preferences?.nav_style as UIStyle) ?? DEFAULT_UI_PREFS.navStyle,
       playerStyle: (me?.preferences?.player_style as UIStyle) ?? DEFAULT_UI_PREFS.playerStyle,
+      coverBackground: me?.preferences?.cover_background ?? DEFAULT_UI_PREFS.coverBackground,
+      coverBackgroundSongs:
+        me?.preferences?.cover_background_songs ?? DEFAULT_UI_PREFS.coverBackgroundSongs,
+      coverBackgroundMV: me?.preferences?.cover_background_mv ?? DEFAULT_UI_PREFS.coverBackgroundMV,
+      coverBackgroundBlur:
+        me?.preferences?.cover_background_blur ?? DEFAULT_UI_PREFS.coverBackgroundBlur,
     }),
     [me],
   );
@@ -179,6 +185,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const payload: UpdateMePayload = {};
     if (patch.navStyle) payload.nav_style = patch.navStyle;
     if (patch.playerStyle) payload.player_style = patch.playerStyle;
+    if (patch.coverBackground !== undefined) payload.cover_background = patch.coverBackground;
+    if (patch.coverBackgroundSongs !== undefined)
+      payload.cover_background_songs = patch.coverBackgroundSongs;
+    if (patch.coverBackgroundMV !== undefined)
+      payload.cover_background_mv = patch.coverBackgroundMV;
+    if (patch.coverBackgroundBlur !== undefined)
+      payload.cover_background_blur = patch.coverBackgroundBlur;
     if (Object.keys(payload).length === 0) return;
     const next = await updateMe(payload);
     setMe(next);

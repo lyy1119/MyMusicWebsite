@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ColorScheme, UIStyle } from '../api/types';
+import { COVER_BLUR_MAX, COVER_BLUR_MIN, type UIPrefs } from '../auth/context';
 import { useAuth } from '../auth/useAuth';
 import { Icon, type IconName } from '../components/Icon';
 import { PasswordDialog } from '../components/PasswordDialog';
@@ -78,7 +79,7 @@ export function SettingsPage() {
     }
   }
 
-  async function handleStyle(patch: { navStyle?: UIStyle; playerStyle?: UIStyle }) {
+  async function handleStyle(patch: Partial<UIPrefs>) {
     setStyleBusy(true);
     setError(null);
     try {
@@ -286,6 +287,73 @@ export function SettingsPage() {
                 <p className="page__sub">
                   {PLAYER_STYLES.find((o) => o.value === uiPrefs.playerStyle)?.hint}
                 </p>
+              </article>
+
+              <article className="panel">
+                <h2 className="panel__title">封面背景</h2>
+                <p className="page__sub">
+                  用当前作品的封面填充播放页背景，并做毛玻璃模糊；没有封面的作品自动回退到普通主题背景。
+                </p>
+
+                <label className="switch-row">
+                  <span className="switch-row__label">启用封面背景</span>
+                  <input
+                    type="checkbox"
+                    className="switch"
+                    checked={uiPrefs.coverBackground}
+                    disabled={styleBusy}
+                    onChange={(event) => void handleStyle({ coverBackground: event.target.checked })}
+                  />
+                </label>
+
+                <div className={`cover-bg-options${uiPrefs.coverBackground ? '' : ' is-disabled'}`}>
+                  <p className="field__label">生效范围</p>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={uiPrefs.coverBackgroundSongs}
+                      disabled={styleBusy || !uiPrefs.coverBackground}
+                      onChange={(event) =>
+                        void handleStyle({ coverBackgroundSongs: event.target.checked })
+                      }
+                    />
+                    歌曲页面
+                  </label>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={uiPrefs.coverBackgroundMV}
+                      disabled={styleBusy || !uiPrefs.coverBackground}
+                      onChange={(event) => void handleStyle({ coverBackgroundMV: event.target.checked })}
+                    />
+                    MV 页面
+                  </label>
+
+                  <label className="field cover-blur">
+                    <span className="field__label">
+                      模糊强度 <span className="muted">{uiPrefs.coverBackgroundBlur}px</span>
+                    </span>
+                    <input
+                      type="range"
+                      className="player__range"
+                      min={COVER_BLUR_MIN}
+                      max={COVER_BLUR_MAX}
+                      step={1}
+                      value={uiPrefs.coverBackgroundBlur}
+                      disabled={styleBusy || !uiPrefs.coverBackground}
+                      style={{
+                        ['--progress' as string]: `${
+                          ((uiPrefs.coverBackgroundBlur - COVER_BLUR_MIN) /
+                            (COVER_BLUR_MAX - COVER_BLUR_MIN)) *
+                          100
+                        }%`,
+                      }}
+                      onChange={(event) =>
+                        void handleStyle({ coverBackgroundBlur: Number(event.target.value) })
+                      }
+                    />
+                  </label>
+                </div>
               </article>
 
               <article className="panel">
