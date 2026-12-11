@@ -4222,6 +4222,15 @@ body.player-fullscreen .mini-player {
   top: calc(100% + 8px);
 }
 
+/* 弹层通过 Portal 挂到 body 上：fixed 定位 + 高层级，
+   避免被 MV 的视频覆盖层（z-index 31）或 overflow 裁掉 */
+.quality-menu__list.is-portal {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  z-index: 120;
+}
+
 .quality-menu__item {
   width: 100%;
   display: flex;
@@ -4649,6 +4658,10 @@ body.player-fullscreen .mini-player {
 
 .play--cover-bg {
   position: relative;
+  /* 建立独立层叠上下文，背景层用负 z-index 落到所有内容之下；
+     注意不能用「给每个子元素加 z-index」的写法：单列布局里 .player 是
+     display: contents（不生成盒子），它的子元素会被背景层盖住，
+     表现就是歌词/封面布局下播放控件整片消失。 */
   isolation: isolate;
 }
 
@@ -4656,7 +4669,7 @@ body.player-fullscreen .mini-player {
 .cover-bg {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   overflow: hidden;
   pointer-events: none;
 }
@@ -4679,19 +4692,67 @@ body.player-fullscreen .mini-player {
   opacity: 0.62;
 }
 
-/* 让页面内容盖在背景之上 */
-.play--cover-bg > *:not(.cover-bg) {
-  position: relative;
-  z-index: 1;
-}
-
-/* 封面背景下的卡片/面板稍微加一点毛玻璃质感 */
+/* 封面背景下的卡片/控件：半透明 + 背景模糊，和背景融为一体 */
 .play--cover-bg .player,
 .play--cover-bg .lyrics {
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  backdrop-filter: blur(18px) saturate(1.1);
-  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  background: rgba(22, 22, 31, 0.55);
+  border-color: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(20px) saturate(1.15);
+  -webkit-backdrop-filter: blur(20px) saturate(1.15);
 }
+
+[data-theme='light'] .play--cover-bg .player,
+[data-theme='light'] .play--cover-bg .lyrics {
+  background: rgba(255, 255, 255, 0.60);
+  border-color: rgba(0, 0, 0, 0.06);
+}
+
+/* 各类按钮：给一层轻薄底色，避免"浮在模糊背景上的一片纯文字" */
+.play--cover-bg .player__topbar .icon-btn,
+.play--cover-bg .player__btn,
+.play--cover-bg .queue-btn,
+.play--cover-bg .repeat-btn,
+.play--cover-bg .quality-trigger,
+.play--cover-bg .video-strip,
+.play--cover-bg .video-strip__btn {
+  background: rgba(30, 27, 44, 0.55);
+  border-color: rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+}
+
+[data-theme='light'] .play--cover-bg .player__topbar .icon-btn,
+[data-theme='light'] .play--cover-bg .player__btn,
+[data-theme='light'] .play--cover-bg .queue-btn,
+[data-theme='light'] .play--cover-bg .repeat-btn,
+[data-theme='light'] .play--cover-bg .quality-trigger,
+[data-theme='light'] .play--cover-bg .video-strip,
+[data-theme='light'] .play--cover-bg .video-strip__btn {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+/* 主播放键保持实心主题色，作为视觉锚点 */
+.play--cover-bg .player__btn--main {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+
+/* 纯文字按钮（加入歌单 / 顺序播放 等）不加底色，保持轻量 */
+.play--cover-bg .link-btn {
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* 进度条两侧时间与音质文字在浅色蒙版上要有对比度 */
+.play--cover-bg .player__time,
+.play--cover-bg .player__quality .quality-trigger__label {
+  color: var(--text);
+}
+
 
 /* ------------------------------ 设置页：开关与滑条 ------------------------------ */
 

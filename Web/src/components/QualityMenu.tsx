@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 
 export interface QualityOption {
@@ -32,14 +33,44 @@ export function QualityMenu({
 }: QualityMenuProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  /** 弹出层的 fixed 坐标（渲染到 body，避免被视频覆盖层/overflow 裁掉） */
+  const [pos, setPos] = useState<{ top: number; left: number; minWidth: number } | null>(null);
+  const menuRef = useRef<HTMLUListElement | null>(null);
+
+  const measure = useCallback(() => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setPos({
+      left: Math.max(8, Math.min(rect.right - 140, window.innerWidth - 8 - 140)),
+      top: direction === 'down' ? rect.bottom + 8 : rect.top - 8,
+      minWidth: 140,
+    });
+  }, [direction]);
 
   const current = options.find((option) => option.value === value);
   const currentLabel = current?.label ?? hint ?? '音质';
 
+  useLayoutEffect(() => {
+    if (open) measure();
+  }, [open, measure]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onDocClick = (event: MouseEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!wrapRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
@@ -64,6 +95,7 @@ export function QualityMenu({
   return (
     <div className="quality-menu" ref={wrapRef}>
       <button
+        ref={triggerRef}
         type="button"
         className={`quality-trigger${compact ? ' is-compact' : ''}${open ? ' is-open' : ''}`}
         aria-haspopup="listbox"
@@ -73,11 +105,19 @@ export function QualityMenu({
         <span className="quality-trigger__label">{currentLabel}</span>
       </button>
 
-      {open && (
-        <ul
-          className={`quality-menu__list${direction === 'down' ? ' is-down' : ''}`}
-          role="listbox"
-        >
+      {open &&
+        createPortal(
+          <ul
+            ref={menuRef}
+            className={`quality-menu__list is-portal${direction === 'down' ? ' is-down' : ''}`}
+            role="listbox"
+            style={{
+              top: pos ? (direction === 'down' ? pos.top : undefined) : -9999,
+              bottom: pos && direction !== 'down' ? window.innerHeight - pos.top : undefined,
+              left: pos?.left ?? -9999,
+              minWidth: pos?.minWidth,
+            }}
+          >
           {options.map((option) => {
             const active = option.value === value;
             return (
@@ -98,8 +138,9 @@ export function QualityMenu({
               </li>
             );
           })}
-        </ul>
-      )}
+          </ul>,
+          document.body,
+        )}
     </div>
   );
 }

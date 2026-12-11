@@ -469,8 +469,12 @@ src/
   + 强度 `cover_background_blur`(0-80px)，全部由服务端存储、客户端渲染。
   渲染条件：开关开启 && 该类型页面启用 && 条目 `has_cover` 为真；
   封面加载失败（`onError`）或没有封面时**不渲染背景层**，自动回退到普通主题背景。
-  实现为一个 `position: fixed` 的图片层（`filter: blur(var(--cover-blur))` + 主题色蒙版，
-  保证文字可读），页面内容用一个 `z-index` 提升盖在其上。
+  实现为一个 `position: fixed` 的图片层（`filter: blur(var(--cover-blur))` + 主题色蒙版）。
+  **层级坑**：背景层必须用 `z-index: -1` + 页面容器 `isolation: isolate`，
+  不能给"每个直接子元素"设 `z-index: 1`——单列布局里 `.player` 是 `display: contents`
+  不生成盒子，它的子元素会被背景层整片盖住（表现为播放控件消失）。
+- **播放页控件外观**：开启封面背景时，播放器/歌词面板与各类按钮改为半透明 + `backdrop-filter`，
+  主播放键保持实心主题色作为视觉锚点；未开启时维持原样。
 
 - **全局播放器**：`<audio>`/`<video>` 常驻 `body`，通过 `useSyncExternalStore` 暴露快照；
   切歌用单例状态机，视频用「fixed 覆盖层 + 占位框矩形同步」的方式显示（避免移动 DOM 节点导致的首帧不绘制）。
