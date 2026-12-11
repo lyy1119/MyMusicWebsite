@@ -24,13 +24,17 @@ type Entry struct {
 	OwnerID            string  `json:"owner_id"`
 	Visibility         string  `json:"visibility"`
 	// Downloadable 是否允许他人下载各码率文件（由上传者/管理员控制）
-	Downloadable bool       `json:"downloadable"`
-	Status       string     `json:"status"`
-	PlayCount    int64      `json:"play_count"`
-	CreatedAt    int64      `json:"created_at"`
-	UpdatedAt    int64      `json:"updated_at"`
-	DeletedAt    *int64     `json:"deleted_at,omitempty"`
-	Relations    []Relation `json:"relations,omitempty"`
+	Downloadable bool `json:"downloadable"`
+	// AllowedQualities 允许播放的画质白名单（按 kind 分组，JSON）：
+	// {"audio":["hq","fluent"],"video":["medium"]}
+	// 为空串表示未做限制（全部允许）；某个 kind 存在但数组为空表示该类型禁止播放。
+	AllowedQualities string     `json:"allowed_qualities_raw,omitempty"`
+	Status           string     `json:"status"`
+	PlayCount        int64      `json:"play_count"`
+	CreatedAt        int64      `json:"created_at"`
+	UpdatedAt        int64      `json:"updated_at"`
+	DeletedAt        *int64     `json:"deleted_at,omitempty"`
+	Relations        []Relation `json:"relations,omitempty"`
 }
 
 // Relation 是实体与物理文件的关联，附带文件信息便于前端直接展示。
@@ -55,15 +59,17 @@ type NewRelation struct {
 
 const entryColumns = `id, kind, title, artist, album, track_no, release_year, genre,
 	description, admin_note, linked_mv_entry_id, linked_audio_entry_id,
-	owner_id, visibility, downloadable, status, play_count, created_at, updated_at, deleted_at`
+	owner_id, visibility, downloadable, allowed_qualities, status, play_count, created_at, updated_at, deleted_at`
 
 func scanEntry(sc interface{ Scan(...any) error }) (Entry, error) {
 	var e Entry
 	var artist, album, genre, desc, note, linkedMV, linkedAudio sql.NullString
 	var trackNo, year, deleted sql.NullInt64
+	var allowed sql.NullString
 	err := sc.Scan(&e.ID, &e.Kind, &e.Title, &artist, &album, &trackNo, &year, &genre,
 		&desc, &note, &linkedMV, &linkedAudio, &e.OwnerID, &e.Visibility, &e.Downloadable,
-		&e.Status, &e.PlayCount, &e.CreatedAt, &e.UpdatedAt, &deleted)
+		&allowed, &e.Status, &e.PlayCount, &e.CreatedAt, &e.UpdatedAt, &deleted)
+	e.AllowedQualities = allowed.String
 	if err != nil {
 		return e, err
 	}
@@ -91,13 +97,13 @@ func (s *Store) CreateEntry(ctx context.Context, e Entry, rels []NewRelation) (E
 	if _, err := tx.ExecContext(ctx, `INSERT INTO media_entries
 		(id, kind, title, artist, album, track_no, release_year, genre, description,
 		 admin_note, linked_mv_entry_id, linked_audio_entry_id, owner_id, visibility,
-		 downloadable, status)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 downloadable, allowed_qualities, status)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		e.ID, e.Kind, e.Title, nullStrPtr(e.Artist), nullStrPtr(e.Album),
 		nullIntPtr(e.TrackNo), nullIntPtr(e.ReleaseYear), nullStrPtr(e.Genre),
 		nullStrPtr(e.Description), nullStrPtr(e.AdminNote),
 		nullStrPtr(e.LinkedMVEntryID), nullStrPtr(e.LinkedAudioEntryID),
-		e.OwnerID, e.Visibility, boolToInt(e.Downloadable), e.Status); err != nil {
+		e.OwnerID, e.Visibility, boolToInt(e.Downloadable), e.AllowedQualities, e.Status); err != nil {
 		if isUniqueErr(err) {
 			return Entry{}, ErrConflict
 		}
@@ -306,8 +312,10 @@ type EntryPatch struct {
 	AdminNote          *string
 	Visibility         *string
 	Downloadable       *bool
-	TrackNo            *int64
-	ReleaseYear        *int64
+	// AllowedQualities 画质白名单 JSON；nil 表示不修改
+	AllowedQualities *string
+	TrackNo          *int64
+	ReleaseYear      *int64
 }
 
 func (s *Store) UpdateEntry(ctx context.Context, id string, p EntryPatch) (Entry, error) {
@@ -352,6 +360,10 @@ func (s *Store) UpdateEntry(ctx context.Context, id string, p EntryPatch) (Entry
 	if p.Visibility != nil {
 		sets = append(sets, "visibility = ?")
 		args = append(args, *p.Visibility)
+	}
+	if p.AllowedQualities != nil {
+		sets = append(sets, "allowed_qualities = ?")
+		args = append(args, *p.AllowedQualities)
 	}
 	if p.Downloadable != nil {
 		sets = append(sets, "downloadable = ?")

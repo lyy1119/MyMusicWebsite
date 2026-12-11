@@ -528,6 +528,9 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		LinkedEntryID    *string `json:"linked_entry_id"`
 		CoverFileID      *string `json:"cover_file_id"`
 		CoverFromEntryID *string `json:"cover_from_entry_id"`
+		// AllowedQualities 画质白名单：{"audio":[...],"video":[...]}
+		// 传 null 表示清除限制（恢复全部允许）
+		AllowedQualities *map[string][]string `json:"allowed_qualities"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -551,6 +554,21 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "目标用户不存在")
 			return
 		}
+	}
+
+	// 画质白名单：严格校验取值，防止写入未知档位
+	var allowedQualitiesJSON *string
+	if body.AllowedQualities != nil {
+		encoded, msg := validateAllowedQualities(*body.AllowedQualities)
+		if msg != "" {
+			writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", msg)
+			return
+		}
+		// 传空对象 {} 表示清除限制（恢复全部允许）
+		if encoded == "{}" {
+			encoded = ""
+		}
+		allowedQualitiesJSON = &encoded
 	}
 
 	// 封面：取用另一个可见条目的封面（不复制文件，直接复用同一份，引用计数 +1）
@@ -642,8 +660,9 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		OwnerID: body.OwnerID,
 		Title:   body.Title, Artist: body.Artist, Album: body.Album, Genre: body.Genre,
 		Description: body.Description, AdminNote: body.AdminNote, Visibility: body.Visibility,
-		Downloadable: body.Downloadable,
-		TrackNo:      body.TrackNo, ReleaseYear: body.ReleaseYear,
+		Downloadable:     body.Downloadable,
+		AllowedQualities: allowedQualitiesJSON,
+		TrackNo:          body.TrackNo, ReleaseYear: body.ReleaseYear,
 	})
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "更新失败", err.Error())
@@ -750,7 +769,19 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wantKind := firstNonEmpty(r.URL.Query().Get("kind"), "audio")
-	wantQuality := r.URL.Query().Get("quality")
+	if wantKind != "audio" && wantKind != "video" {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "kind 只能是 audio 或 video")
+		return
+	}
+	wantQuality := normalizeQuality(wantKind, r.URL.Query().Get("quality"))
+
+	// 上传者可以关掉某些画质：这里严格校验，绕不过去（直接改 URL 也一样）
+	if wantQuality != "" && !entryAllowsQuality(e, wantKind, wantQuality) {
+		writeProblem(w, http.StatusForbidden, "该画质已关闭",
+			"上传者未开放这个画质，请换一档播放")
+		return
+	}
+	restricted := kindRestricted(e, wantKind)
 
 	// 视频选路：quality=fluent 取低码率网页版；其余优先网页通用版，最后回退原始文件
 	roleWanted := "video"
@@ -764,18 +795,33 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		case "original":
 			prefer = []string{"video"}
 		}
+		foundRole := false
 		for _, role := range prefer {
-			found := false
 			for i := range e.Relations {
-				if e.Relations[i].Role == role {
-					roleWanted = role
-					found = true
-					break
+				rel := &e.Relations[i]
+				if rel.Role != role {
+					continue
 				}
-			}
-			if found {
+				// 「自动」档位也要遵守白名单：被关掉的档位直接跳过
+				if restricted && !entryAllowsQuality(e, "video", relationQualityKey(rel)) {
+					continue
+				}
+				roleWanted = role
+				foundRole = true
 				break
 			}
+			if foundRole {
+				break
+			}
+		}
+		if !foundRole {
+			if restricted {
+				writeProblem(w, http.StatusForbidden, "该画质已关闭",
+					"上传者未开放任何可播放的清晰度")
+				return
+			}
+			writeProblem(w, http.StatusNotFound, "没有可播放的视频文件", "")
+			return
 		}
 	}
 
@@ -786,6 +832,10 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		preferred := []string{"hq", "lossless_ogg", "fluent"}
 		var webFallback *store.Relation
 		for _, want := range preferred {
+			// 被上传者关掉的档位不能作为「自动」的兜底
+			if restricted && !entryAllowsQuality(e, "audio", want) {
+				continue
+			}
 			for i := range e.Relations {
 				rel := &e.Relations[i]
 				if rel.Role == "audio" && rel.Source == "transcoded" && derefStr(rel.Quality) == want {
@@ -799,10 +849,15 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		}
 		if webFallback == nil {
 			for i := range e.Relations {
-				if e.Relations[i].Role == "audio" && e.Relations[i].Source == "transcoded" {
-					webFallback = &e.Relations[i]
-					break
+				rel := &e.Relations[i]
+				if rel.Role != "audio" || rel.Source != "transcoded" {
+					continue
 				}
+				if restricted && !entryAllowsQuality(e, "audio", relationQualityKey(rel)) {
+					continue
+				}
+				webFallback = rel
+				break
 			}
 		}
 		if webFallback != nil {
@@ -819,6 +874,9 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if wantKind == "video" && rel.Role != roleWanted {
+			continue
+		}
+		if restricted && !entryAllowsQuality(e, wantKind, relationQualityKey(rel)) {
 			continue
 		}
 		if rel.Quality != nil && wantQuality != "" && *rel.Quality == wantQuality {
@@ -952,6 +1010,8 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		// 下载：是否开放由上传者控制；开放时给出各码位文件供前端列成菜单
 		"downloadable":     e.Downloadable,
 		"download_options": downloadOptions(e),
+		// 画质白名单：null 表示不限制；存在时前端只能在这些档位里切换
+		"allowed_qualities": allowedQualitiesForView(e),
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -161,6 +162,14 @@ func (s *Store) ensureSchemaUpgrades(ctx context.Context) error {
 	}
 
 	// v12：条目是否允许下载（由上传者控制）
+	if has, err := s.hasColumn(ctx, "media_entries", "allowed_qualities"); err != nil {
+		return err
+	} else if !has {
+		if _, err := s.db.ExecContext(ctx,
+			`ALTER TABLE media_entries ADD COLUMN allowed_qualities TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("添加 allowed_qualities 列: %w", err)
+		}
+	}
 	if has, err := s.hasColumn(ctx, "media_entries", "downloadable"); err != nil {
 		return err
 	} else if !has {

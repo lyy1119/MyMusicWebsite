@@ -19,6 +19,11 @@ import type {
   RecordHistoryPayload,
 } from '../api/types';
 import { coverUrl, streamUrl } from '../utils/media';
+import {
+  audioQualityOptions,
+  videoQualityOptions,
+  type QualityOption,
+} from '../utils/qualities';
 import { appendQueueItem, planQueueRemoval, type QueueTrackInput } from './queue';
 
 export type { QueueTrackInput, QueueRemovalPlan } from './queue';
@@ -75,6 +80,8 @@ function persistRepeatMode(mode: RepeatMode): void {
 }
 
 export interface PlayerTrack {
+  /** 上传者允许的画质白名单；undefined 表示不限制 */
+  allowedQualities?: { audio?: string[]; video?: string[] } | null;
   id: string;
   title: string;
   artist: string | null;
@@ -440,6 +447,7 @@ export function playerTrackFromEntry(entry: MediaEntry): PlayerTrack {
     hasWebVideoLow: entry.has_web_video_low,
     hasOriginalVideo: entry.has_original_video,
     originalVideoLabel: entry.original_video_label,
+    allowedQualities: entry.allowed_qualities ?? null,
   };
 }
 
@@ -672,37 +680,11 @@ export function cycleRepeatMode(): RepeatMode {
 }
 
 /** 当前曲目可切换的码率/清晰度选项；空数组表示没得选。 */
-export function qualityOptions(
-  track: PlayerTrack | null,
-  mode: PlayMode,
-): { value: string | null; label: string }[] {
+export function qualityOptions(track: PlayerTrack | null, mode: PlayMode): QualityOption[] {
   if (!track) return [];
-  if (mode === 'video') {
-    const options: { value: string | null; label: string }[] = [];
-    if (track.hasWebVideoLow) options.push({ value: 'fluent', label: '流畅 480p' });
-    if (track.hasWebVideo720) options.push({ value: 'medium', label: '标清 720p' });
-    if (track.hasWebVideo) options.push({ value: 'high', label: '高清 1080p' });
-    // 原始文件可直接播放时，始终提供「原画」档（码率最高，适合局域网/大屏）
-    if (track.hasOriginalVideo) {
-      const label = track.originalVideoLabel ? `原画 ${track.originalVideoLabel}` : '原画';
-      options.push({ value: 'original', label });
-    }
-    return options;
-  }
-  const ordered: Quality[] = ['hires', 'lossless', 'lossless_ogg', 'hq', 'fluent'];
-  const labels: Record<string, string> = {
-    hires: 'Hi-Res',
-    lossless: '无损',
-    lossless_ogg: '无损 Ogg',
-    hq: '高品质',
-    fluent: '流畅',
-  };
-  const options = ordered
-    .filter((q) => track.qualities.includes(q))
-    .map((q) => ({ value: q as string | null, label: labels[q] }));
-  // 有损条目默认走自动（网页兜底），因此补一个「自动」
-  options.push({ value: null, label: '自动' });
-  return options;
+  // 具体过滤逻辑在 utils/qualities.ts（纯函数，便于单测）；
+  // 上传者关掉的档位不会出现在菜单里，后端也会二次校验。
+  return mode === 'video' ? videoQualityOptions(track) : audioQualityOptions(track);
 }
 
 export function resume(): void {

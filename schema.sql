@@ -234,6 +234,8 @@ CREATE TABLE IF NOT EXISTS media_entries (
                  CHECK (visibility IN ('private', 'shared', 'global')),
     -- 是否允许他人下载原始/各码率文件；由上传者或管理员开关
     downloadable INTEGER NOT NULL DEFAULT 0,
+    -- 画质白名单 JSON：{"audio":[...],"video":[...]}；空串表示不限制
+    allowed_qualities TEXT NOT NULL DEFAULT '',
     status       TEXT NOT NULL DEFAULT 'processing'
                  CHECK (status IN ('processing', 'ready', 'failed', 'deleted')),
     play_count   INTEGER NOT NULL DEFAULT 0 CHECK (play_count >= 0),

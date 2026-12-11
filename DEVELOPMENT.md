@@ -677,7 +677,21 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   同时作为用户偏好 `volume`(0-100) 存服务端，拖动结束才写回，避免频繁请求
 - 首屏用 localStorage 缓存立即生效，登录后以服务端偏好为准
 
-### 7.7 歌词渲染约定
+### 7.7 可播放画质白名单（上传者控制）
+
+- 条目表新增 `allowed_qualities TEXT`（JSON，`{"audio":[...],"video":[...]}`）：
+  - 空串 ⇒ 不限制；某类型未列出 ⇒ 该类型不限制；列出空数组 ⇒ 该类型全部禁止
+  - 画质键用客户端取值：音频 `hires/lossless/lossless_ogg/hq/fluent`，
+    视频 `high/medium/fluent/original`（`low/720/1080p` 等别名会归一）
+- 服务端（`internal/api/qualities.go`）是唯一权威：
+  - `GET /stream`：指定 `quality` 但不在白名单 ⇒ **403**；`quality` 为空（自动）时
+    逐级回退并**跳过被关闭的档位**，所以"自动"也绕不过去
+  - `GET /download`：同样校验，被关闭的码率不能通过下载接口拿到
+  - `PATCH /entries/{id}`：取值严格校验，未知档位 422；传 `{}` 清除限制
+- 前端（`Web/src/utils/qualities.ts`）只负责把被关闭的档位从菜单里去掉
+  （纯函数，带单测）；即使有人直接改 URL，也会被后端拦住
+
+### 7.8 歌词渲染约定
 
 - 解析在 `Web/src/utils/lrc.ts`：`parseLrc` 先把带时间戳的行按时间排序，
   再把**时间戳完全相同**的行合并成一个歌词块（`{ time, texts[] }`），不设容差，

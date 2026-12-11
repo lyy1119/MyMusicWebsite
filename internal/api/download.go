@@ -202,6 +202,16 @@ func (s *Server) handleEntryDownload(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "码率不可用", "该码率没有对应文件")
 		return
 	}
+	// 画质白名单同样适用于下载：被上传者关掉的档位不能通过下载接口拿到
+	dlKind := "audio"
+	if rel.Role != "audio" {
+		dlKind = "video"
+	}
+	if !entryAllowsQuality(e, dlKind, relationQualityKey(rel)) {
+		writeProblem(w, http.StatusForbidden, "该码率已关闭",
+			"上传者未开放这个码率的文件")
+		return
+	}
 
 	absPath, err := s.absMediaPath(rel.File.StoragePath)
 	if err != nil {

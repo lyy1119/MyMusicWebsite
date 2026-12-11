@@ -12,6 +12,12 @@ import { SearchSelect, type SearchSelectOption } from '../components/SearchSelec
 import { coverUrl } from '../utils/media';
 import { useGoBack } from '../utils/navigation';
 import { getErrorMessage } from '../utils/problem';
+import {
+  AUDIO_QUALITY_LABELS,
+  AUDIO_QUALITY_ORDER,
+  VIDEO_QUALITY_LABELS,
+  VIDEO_QUALITY_ORDER,
+} from '../utils/qualities';
 
 const VISIBILITY_OPTIONS: { value: Visibility; label: string; hint: string }[] = [
   { value: 'private', label: '私有', hint: '只有自己可见' },
@@ -55,6 +61,9 @@ export function EntryEditPage() {
   // 歌词
   const [lyricsId, setLyricsId] = useState('');
   const [initialLyricsId, setInitialLyricsId] = useState<string | null>(null);
+  /** 允许播放的画质（null 表示不限制） */
+  const [allowedAudio, setAllowedAudio] = useState<string[] | null>(null);
+  const [allowedVideo, setAllowedVideo] = useState<string[] | null>(null);
   const [lyricOptions, setLyricOptions] = useState<Lyric[]>([]);
   const [lyricQuery, setLyricQuery] = useState('');
 
@@ -98,6 +107,8 @@ export function EntryEditPage() {
         const linked = (data.kind === 'song' ? data.linked_mv_id : data.linked_audio_id) ?? '';
         setLinkedId(linked);
         setInitialLinkedId(linked);
+        setAllowedAudio(data.allowed_qualities?.audio ?? null);
+        setAllowedVideo(data.allowed_qualities?.video ?? null);
         document.title = `编辑《${data.title}》 · 个人音乐站`;
       })
       .catch((err: unknown) => {
@@ -145,6 +156,49 @@ export function EntryEditPage() {
       cancelled = true;
     };
   }, [entry, linkKind, linkQuery]);
+
+  // 该条目实际拥有的画质（只有存在的档位才需要勾选）
+  const availableAudio = useMemo(() => {
+    if (!entry) return [] as string[];
+    const set = new Set<string>();
+    for (const rel of entry.relations ?? []) {
+      if (rel.role !== 'audio') continue;
+      set.add(rel.quality ?? 'hires');
+    }
+    return AUDIO_QUALITY_ORDER.filter((q) => set.has(q)) as string[];
+  }, [entry]);
+  const availableVideo = useMemo(() => {
+    if (!entry) return [] as string[];
+    const set = new Set<string>();
+    for (const rel of entry.relations ?? []) {
+      if (rel.role === 'video_web_low') set.add('fluent');
+      if (rel.role === 'video_web_720') set.add('medium');
+      if (rel.role === 'video_web') set.add('high');
+      if (rel.role === 'video') set.add('original');
+    }
+    return VIDEO_QUALITY_ORDER.filter((q) => set.has(q)) as string[];
+  }, [entry]);
+
+  const isAllowed = (kind: 'audio' | 'video', quality: string): boolean => {
+    const list = kind === 'audio' ? allowedAudio : allowedVideo;
+    return list === null || list.includes(quality);
+  };
+
+  const toggleQuality = (kind: 'audio' | 'video', quality: string, available: string[]) => {
+    const current = kind === 'audio' ? allowedAudio : allowedVideo;
+    // null 表示当前全允许：展开成完整列表再取消勾选
+    const base = current ?? available;
+    const next = base.includes(quality)
+      ? base.filter((q) => q !== quality)
+      : [...base, quality];
+    if (next.length === 0) {
+      setError('至少要保留一个可播放画质，否则该作品无法播放');
+      return;
+    }
+    setError(null);
+    if (kind === 'audio') setAllowedAudio(next);
+    else setAllowedVideo(next);
+  };
 
   const lyricChoices: SearchSelectOption[] = useMemo(() => {
     const options = lyricOptions.map((lyric) => ({
@@ -256,6 +310,22 @@ export function EntryEditPage() {
     const trackValue = Number.parseInt(trackNo, 10);
     if (Number.isFinite(trackValue) && trackValue > 0) payload.track_no = trackValue;
     else if (trackNo.trim() === '') payload.track_no = 0;
+
+    // 画质白名单：全选时视为「不限制」（发送空对象清除），否则只提交勾选的档位
+    const allAudio = availableAudio.every((q) => isAllowed('audio', q));
+    const allVideo = availableVideo.every((q) => isAllowed('video', q));
+    if (allAudio && allVideo) {
+      payload.allowed_qualities = {};
+    } else {
+      payload.allowed_qualities = {
+        ...(availableAudio.length > 0 && !allAudio
+          ? { audio: availableAudio.filter((q) => isAllowed('audio', q)) }
+          : {}),
+        ...(availableVideo.length > 0 && !allVideo
+          ? { video: availableVideo.filter((q) => isAllowed('video', q)) }
+          : {}),
+      };
+    }
 
     if (lyricsId !== (initialLyricsId ?? '')) payload.lyrics_id = lyricsId;
     if (linkedId !== (initialLinkedId ?? '')) payload.linked_entry_id = linkedId;
@@ -498,6 +568,53 @@ export function EntryEditPage() {
               关联后，音乐播放页会出现「看 MV」入口。
             </span>
           </div>
+        </div>
+
+        <div className="entry-edit__section">
+          <h2 className="panel__title">可播放画质</h2>
+          <p className="field__hint">
+            取消勾选的档位将无法播放或下载；后端会强制校验，直接改播放链接也会被拒绝。
+            该作品实际存在的档位才会列出来。
+          </p>
+          {availableAudio.length > 0 && (
+            <div className="quality-gate">
+              <span className="field__label">音频</span>
+              <div className="quality-gate__list">
+                {availableAudio.map((quality) => (
+                  <label key={quality} className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={isAllowed('audio', quality)}
+                      disabled={saving}
+                      onChange={() => toggleQuality('audio', quality, availableAudio)}
+                    />
+                    {AUDIO_QUALITY_LABELS[quality] ?? quality}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          {availableVideo.length > 0 && (
+            <div className="quality-gate">
+              <span className="field__label">视频清晰度</span>
+              <div className="quality-gate__list">
+                {availableVideo.map((quality) => (
+                  <label key={quality} className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={isAllowed('video', quality)}
+                      disabled={saving}
+                      onChange={() => toggleQuality('video', quality, availableVideo)}
+                    />
+                    {VIDEO_QUALITY_LABELS[quality] ?? quality}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          {availableAudio.length === 0 && availableVideo.length === 0 && (
+            <p className="field__hint">该作品还没有可播放的文件。</p>
+          )}
         </div>
 
         <div className="entry-edit__section">

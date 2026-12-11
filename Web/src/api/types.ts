@@ -9,10 +9,14 @@ export type EntryStatus = 'processing' | 'ready' | 'failed' | 'deleted';
 export type RelationRole =
   | 'audio'
   | 'video'
-  /** 后端转码出的浏览器通用版本（H.264/AAC MP4） */
+  /** 后端转码出的浏览器通用版本（H.264/AAC MP4）：1080p / 720p / 480p */
   | 'video_web'
+  | 'video_web_720'
+  | 'video_web_low'
   | 'lyrics'
   | 'cover_large'
+  /** 媒体库卡片用的 128×128 封面 */
+  | 'cover_medium'
   | 'cover_small';
 export type RelationSource = 'upload' | 'transcoded' | 'extracted' | 'replaced';
 export type FileKind = 'audio' | 'video' | 'lyrics' | 'image' | 'other';
@@ -131,6 +135,12 @@ export interface DownloadOption {
   ext: string;
 }
 
+/** 画质白名单：audio 与 video 各自一组客户端画质键 */
+export interface AllowedQualities {
+  audio?: string[];
+  video?: string[];
+}
+
 export interface MediaEntrySummary {
   id: string;
   kind: EntryKind;
@@ -142,6 +152,11 @@ export interface MediaEntrySummary {
   visibility: Visibility;
   /** 上传者是否开放下载（详情页展示下载入口） */
   downloadable?: boolean;
+  /**
+   * 允许播放的画质白名单（按类型分组）。null/undefined 表示不限制。
+   * 存在时前端只能在这些档位里切换，后端也会严格拦截其它档位。
+   */
+  allowed_qualities?: AllowedQualities | null;
   owner_id: string;
   play_count: number;
   qualities: Quality[];
@@ -235,6 +250,8 @@ export interface UpdateEntryPayload {
   visibility?: Visibility;
   /** 是否允许他人下载（由上传者或管理员设置） */
   downloadable?: boolean;
+  /** 画质白名单；传 {} 表示清除限制 */
+  allowed_qualities?: AllowedQualities;
   track_no?: number;
   release_year?: number;
   /** 歌词库记录 id；传空串表示解除已挂歌词 */
