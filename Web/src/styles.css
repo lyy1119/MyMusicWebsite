@@ -4922,3 +4922,116 @@ body.player-fullscreen .mini-player {
 .cover-blur .player__range {
   margin-top: 6px;
 }
+
+/* ------------------------------ 顶栏右侧（音量 + 导航） ------------------------------ */
+
+.topbar__right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.topnav + .volume,
+.topbar__right > .topnav {
+  margin-left: 0;
+}
+
+/* ------------------------------ 音量控制 ------------------------------ */
+
+.volume {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/* 弹层 Portal 到顶层更稳，但这里层级简单，直接绝对定位即可 */
+.volume__panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -6px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.volume__value {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-soft);
+}
+
+/* 竖直滑条：用旋转实现，兼容性好：
+   容器固定高度，input 旋转 -90° 后水平拖动即等于竖直调节 */
+.volume__slider {
+  --volume-height: 120px;
+  width: var(--volume-height);
+  height: 24px;
+  margin: calc((var(--volume-height) - 24px) / 2) calc((24px - var(--volume-height)) / 2);
+  transform: rotate(-90deg);
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.volume__mute {
+  font-size: 12px;
+  padding: 2px 6px;
+}
+
+/* 移动端：滑条高度取 80vh，方便微调 */
+@media (max-width: 720px) {
+  .volume__panel {
+    position: fixed;
+    top: 50%;
+    right: 12px;
+    transform: translateY(-50%);
+    padding: 16px 12px;
+  }
+
+  .volume__slider {
+    --volume-height: 80vh;
+    height: 32px;
+    margin-left: calc((32px - 80vh) / 2);
+    margin-right: calc((32px - 80vh) / 2);
+  }
+
+  .volume__value {
+    font-size: 14px;
+  }
+}
+
+/* ------------------------------ 隐藏页面滚动条 ------------------------------ */
+
+/* 仍可滚动（滚轮/触摸/键盘），只是不显示滚动条 */
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* 元素级滚动容器同样隐藏滚动条（歌词框、弹层等） */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}

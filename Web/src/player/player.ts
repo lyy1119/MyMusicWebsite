@@ -107,6 +107,8 @@ export interface PlayerSnapshot {
   quality: string | null;
   /** 循环方式 */
   repeatMode: RepeatMode;
+  /** 输出音量 0..1 */
+  volume: number;
 }
 
 /** 目标位置贴着开头就不必 seek。 */
@@ -153,12 +155,44 @@ if (typeof document !== 'undefined' && document.body) {
   document.body.appendChild(videoEl);
 }
 
+/** 音量本地缓存 key；服务端偏好为准，这里只是让首屏立刻生效 */
+const VOLUME_STORAGE_KEY = 'pmusic_volume';
+
+function loadVolume(): number {
+  try {
+    const raw = localStorage.getItem(VOLUME_STORAGE_KEY);
+    const value = raw === null ? Number.NaN : Number(raw);
+    if (Number.isFinite(value) && value >= 0 && value <= 1) return value;
+  } catch {
+    // 隐私模式忽略
+  }
+  return 1;
+}
+
 function activeEl(): HTMLMediaElement {
   return snapshot.mode === 'video' ? videoEl : audioEl;
 }
 
 function inactiveEl(): HTMLMediaElement {
   return snapshot.mode === 'video' ? audioEl : videoEl;
+}
+
+/** 把音量同步到两个媒体元素（切歌、切换音视频时也保持一致）。 */
+function applyVolume(volume: number): void {
+  audioEl.volume = volume;
+  videoEl.volume = volume;
+}
+
+/** 设置输出音量（0..1）：作用于音频与视频，并写入本地缓存。 */
+export function setVolume(next: number): void {
+  const volume = Math.min(1, Math.max(0, Number.isFinite(next) ? next : 1));
+  applyVolume(volume);
+  try {
+    localStorage.setItem(VOLUME_STORAGE_KEY, String(volume));
+  } catch {
+    // 忽略
+  }
+  update({ volume });
 }
 
 /** 停掉并卸载某个元素（清 src 才能真正止住声音与下载）。 */
@@ -346,7 +380,11 @@ let snapshot: PlayerSnapshot = {
   miniVideoOpen: true,
   quality: null,
   repeatMode: loadRepeatMode(),
+  volume: loadVolume(),
 };
+
+// 模块初始化：先把音量应用到媒体元素
+applyVolume(snapshot.volume);
 
 /** 下一首元素拿到元数据后要跳到的位置（原始值，加载时再 clamp）。 */
 let pendingSeekSec: number | null = null;

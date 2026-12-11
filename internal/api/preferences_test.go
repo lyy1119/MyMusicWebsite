@@ -160,3 +160,43 @@ func TestCoverBackgroundPreferencesHTTP(t *testing.T) {
 		}
 	}
 }
+
+// TestVolumePreferenceHTTP 验证音量偏好读写与取值范围校验。
+func TestVolumePreferenceHTTP(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-vol", "voluser", "vol@example.com", "user", "pass12345")
+	tok := env.login("voluser", "pass12345")
+
+	prefs := decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())["preferences"].(map[string]any)
+	if prefs["volume"].(float64) != 100 {
+		t.Fatalf("默认音量应为 100，实际 %v", prefs["volume"])
+	}
+
+	rec := env.do(http.MethodPatch, "/api/me", map[string]any{"volume": 45}, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("更新音量应 200，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	prefs = decodeJSONBody(t, rec.Body.Bytes())["preferences"].(map[string]any)
+	if prefs["volume"].(float64) != 45 {
+		t.Fatalf("音量应更新为 45，实际 %v", prefs["volume"])
+	}
+
+	// 重新拉取应持久化
+	prefs = decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())["preferences"].(map[string]any)
+	if prefs["volume"].(float64) != 45 {
+		t.Fatalf("音量未持久化: %v", prefs["volume"])
+	}
+
+	// 静音（0）是合法值
+	if rec := env.do(http.MethodPatch, "/api/me", map[string]any{"volume": 0}, tok); rec.Code != http.StatusOK {
+		t.Fatalf("音量 0 应允许，实际 %d", rec.Code)
+	}
+
+	// 越界应 422
+	for _, bad := range []int{-1, 101} {
+		rec := env.do(http.MethodPatch, "/api/me", map[string]any{"volume": bad}, tok)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("音量 %d 应 422，实际 %d", bad, rec.Code)
+		}
+	}
+}

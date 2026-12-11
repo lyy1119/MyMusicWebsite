@@ -82,6 +82,8 @@ export interface Preferences {
   cover_background_mv: boolean;
   /** 背景模糊强度（px） */
   cover_background_blur: number;
+  /** 输出音量 0-100 */
+  volume: number;
 }
 
 export interface Quota {
@@ -107,6 +109,7 @@ export interface UpdateMePayload {
   cover_background_songs?: boolean;
   cover_background_mv?: boolean;
   cover_background_blur?: number;
+  volume?: number;
 }
 
 /* ------------------------------- 媒体 ------------------------------- */

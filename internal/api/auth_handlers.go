@@ -237,6 +237,8 @@ type mePreferences struct {
 	CoverBackgroundSongs bool `json:"cover_background_songs"`
 	CoverBackgroundMV    bool `json:"cover_background_mv"`
 	CoverBackgroundBlur  int  `json:"cover_background_blur"`
+	// Volume 输出音量 0-100
+	Volume int `json:"volume"`
 }
 
 type meQuota struct {
@@ -257,6 +259,7 @@ func newMeResponse(u store.User, prefs store.Preferences) meResponse {
 			CoverBackgroundSongs: prefs.CoverBackgroundSongs,
 			CoverBackgroundMV:    prefs.CoverBackgroundMV,
 			CoverBackgroundBlur:  prefs.CoverBackgroundBlur,
+			Volume:               prefs.Volume,
 		},
 		Quota: meQuota{LimitBytes: u.UploadLimitBytes, UsedBytes: u.UploadUsedBytes},
 	}
@@ -287,6 +290,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		CoverBackgroundSongs *bool `json:"cover_background_songs"`
 		CoverBackgroundMV    *bool `json:"cover_background_mv"`
 		CoverBackgroundBlur  *int  `json:"cover_background_blur"`
+		Volume               *int  `json:"volume"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -375,6 +379,16 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		prefsPatch.CoverBackgroundBlur = &blur
+	}
+	if body.Volume != nil {
+		volume := *body.Volume
+		if volume < store.VolumeMin || volume > store.VolumeMax {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败",
+				fmt.Sprintf("volume 需在 %d-%d 之间", store.VolumeMin, store.VolumeMax),
+				[]fieldErr{{Field: "volume", Code: "invalid", Message: "超出取值范围"}})
+			return
+		}
+		prefsPatch.Volume = &volume
 	}
 
 	updated, err := s.store.UpdateUser(r.Context(), me.ID, patch)

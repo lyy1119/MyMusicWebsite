@@ -32,6 +32,8 @@ type Preferences struct {
 	CoverBackgroundMV    bool `json:"cover_background_mv"`
 	// CoverBackgroundBlur 背景模糊强度（px，0 表示不模糊）
 	CoverBackgroundBlur int `json:"cover_background_blur"`
+	// Volume 输出音量（0-100），跨设备保持
+	Volume int `json:"volume"`
 }
 
 // 封面背景模糊强度的取值范围与默认值（前端滑条共用）。
@@ -39,6 +41,13 @@ const (
 	CoverBlurMin     = 0
 	CoverBlurMax     = 80
 	CoverBlurDefault = 40
+)
+
+// 音量取值范围与默认值。
+const (
+	VolumeMin     = 0
+	VolumeMax     = 100
+	VolumeDefault = 100
 )
 
 // DefaultPreferences 是没有任何记录时的回退值，保证接口永远返回可用配置。
@@ -54,6 +63,7 @@ func DefaultPreferences() Preferences {
 		CoverBackgroundSongs: true,
 		CoverBackgroundMV:    true,
 		CoverBackgroundBlur:  CoverBlurDefault,
+		Volume:               VolumeDefault,
 	}
 }
 
@@ -68,6 +78,7 @@ type PreferencesPatch struct {
 	CoverBackgroundSongs *bool
 	CoverBackgroundMV    *bool
 	CoverBackgroundBlur  *int
+	Volume               *int
 }
 
 // extendedPrefs 是 prefs_json 里承载的扩展偏好。
@@ -80,6 +91,7 @@ type extendedPrefs struct {
 	CoverBackgroundSongs *bool `json:"cover_background_songs,omitempty"`
 	CoverBackgroundMV    *bool `json:"cover_background_mv,omitempty"`
 	CoverBackgroundBlur  *int  `json:"cover_background_blur,omitempty"`
+	Volume               *int  `json:"volume,omitempty"`
 }
 
 func (s *Store) GetPreferences(ctx context.Context, userID string) (Preferences, error) {
@@ -125,6 +137,9 @@ func (s *Store) GetPreferences(ctx context.Context, userID string) (Preferences,
 			if ext.CoverBackgroundBlur != nil {
 				prefs.CoverBackgroundBlur = *ext.CoverBackgroundBlur
 			}
+			if ext.Volume != nil {
+				prefs.Volume = *ext.Volume
+			}
 		}
 	}
 	return prefs, nil
@@ -162,6 +177,9 @@ func (s *Store) UpdatePreferences(ctx context.Context, userID string, patch Pref
 	if patch.CoverBackgroundBlur != nil {
 		current.CoverBackgroundBlur = *patch.CoverBackgroundBlur
 	}
+	if patch.Volume != nil {
+		current.Volume = *patch.Volume
+	}
 
 	ext, err := json.Marshal(extendedPrefs{
 		NavStyle:             current.NavStyle,
@@ -171,6 +189,7 @@ func (s *Store) UpdatePreferences(ctx context.Context, userID string, patch Pref
 		CoverBackgroundSongs: &current.CoverBackgroundSongs,
 		CoverBackgroundMV:    &current.CoverBackgroundMV,
 		CoverBackgroundBlur:  &current.CoverBackgroundBlur,
+		Volume:               &current.Volume,
 	})
 	if err != nil {
 		return current, fmt.Errorf("序列化偏好: %w", err)

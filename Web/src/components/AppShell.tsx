@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { useMiniPlayerVisible, usePlayer } from '../player';
 import { Icon, type IconName } from './Icon';
+import { VolumeControl } from './VolumeControl';
 import { MiniPlayer } from './MiniPlayer';
 
 interface NavItem {
@@ -38,7 +39,7 @@ const NAV_ITEMS: NavItem[] = [
  *   nav=classic               → 底部只剩播放组件
  */
 export function AppShell() {
-  const { me, canUpload, status, uiPrefs } = useAuth();
+  const { me, canUpload, status, uiPrefs, setUIPrefs } = useAuth();
   const isGuest = status === 'anonymous';
   const location = useLocation();
 
@@ -101,16 +102,27 @@ export function AppShell() {
           <span className="brand__name">个人音乐站</span>
         </Link>
 
-        {!navDock && (
-          <nav className="topnav" aria-label="主导航">
-            {navLinks}
-            {isGuest && (
-              <Link to="/login" className="btn btn--ghost btn--sm topnav__login">
-                登录
-              </Link>
-            )}
-          </nav>
-        )}
+        <div className="topbar__right">
+          {/* 音量按钮固定放顶栏右侧，不随导航样式变化；
+              经典样式下位于导航左侧（更靠内） */}
+          <VolumeControl
+            preference={me?.preferences?.volume}
+            onCommit={(volume) => {
+              void setUIPrefs({ volume: Math.round(volume * 100) }).catch(() => undefined);
+            }}
+          />
+
+          {!navDock && (
+            <nav className="topnav" aria-label="主导航">
+              {navLinks}
+              {isGuest && (
+                <Link to="/login" className="btn btn--ghost btn--sm topnav__login">
+                  登录
+                </Link>
+              )}
+            </nav>
+          )}
+        </div>
       </header>
 
       <main className="app-main">

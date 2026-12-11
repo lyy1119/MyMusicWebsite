@@ -176,6 +176,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       coverBackgroundMV: me?.preferences?.cover_background_mv ?? DEFAULT_UI_PREFS.coverBackgroundMV,
       coverBackgroundBlur:
         me?.preferences?.cover_background_blur ?? DEFAULT_UI_PREFS.coverBackgroundBlur,
+      volume: me?.preferences?.volume ?? DEFAULT_UI_PREFS.volume,
     }),
     [me],
   );
@@ -192,6 +193,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       payload.cover_background_mv = patch.coverBackgroundMV;
     if (patch.coverBackgroundBlur !== undefined)
       payload.cover_background_blur = patch.coverBackgroundBlur;
+    if (patch.volume !== undefined) payload.volume = Math.round(patch.volume);
     if (Object.keys(payload).length === 0) return;
     const next = await updateMe(payload);
     setMe(next);

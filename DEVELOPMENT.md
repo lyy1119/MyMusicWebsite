@@ -667,7 +667,17 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 必须透出 `ReadFrom` / `Flush` / `Unwrap`，否则 `http.ServeContent` 用不上 `sendfile`，
 大流量下发会退化成 32 KB 的用户态拷贝（`statusRecorder` 已实现透传，并有单测覆盖）。
 
-### 7.6 歌词渲染约定
+### 7.6 音量控制
+
+- 顶栏右侧固定一个音量按钮（`components/VolumeControl.tsx`），**不随导航样式变化**：
+  经典样式下它在导航按钮左侧（更靠内），dock 样式下导航在底部、它单独靠右
+- 点开是竖直滑条（用 `transform: rotate(-90deg)` 实现，兼容性好）；
+  移动端滑条高度取 `80vh`，方便精细拖动
+- 音量作用于 `audio` 与 `video` 两个媒体元素（`player.setVolume`），
+  同时作为用户偏好 `volume`(0-100) 存服务端，拖动结束才写回，避免频繁请求
+- 首屏用 localStorage 缓存立即生效，登录后以服务端偏好为准
+
+### 7.7 歌词渲染约定
 
 - 解析在 `Web/src/utils/lrc.ts`：`parseLrc` 先把带时间戳的行按时间排序，
   再把**时间戳完全相同**的行合并成一个歌词块（`{ time, texts[] }`），不设容差，
