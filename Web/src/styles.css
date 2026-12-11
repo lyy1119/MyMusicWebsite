@@ -1121,20 +1121,22 @@ img {
   -webkit-appearance: none;
 }
 
+/* 播放页主进度条：已播部分用主题色，未播部分用 --range-track
+   （原来用 --line，在卡片/模糊背景上几乎看不见） */
 .player__range::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
   background: linear-gradient(
     to right,
     var(--accent) var(--progress, 0%),
-    var(--line) var(--progress, 0%)
+    var(--range-track) var(--progress, 0%)
   );
 }
 
 .player__range::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: var(--line);
+  background: var(--range-track);
 }
 
 .player__range::-moz-range-progress {
@@ -3538,22 +3540,33 @@ body.player-fullscreen .mini-player {
   appearance: none;
 }
 
+/* MV 控制条进度：轨道加粗到 4px 并用高对比色，明暗主题都能看清 */
 .video-strip__range::-webkit-slider-runnable-track {
-  height: 3px;
+  height: 4px;
   border-radius: 999px;
   background: linear-gradient(
     to right,
-    var(--accent) 0%,
     var(--accent) var(--progress, 0%),
-    var(--line, rgba(255, 255, 255, 0.25)) var(--progress, 0%),
-    var(--line, rgba(255, 255, 255, 0.25)) 100%
+    var(--range-track) var(--progress, 0%)
   );
+}
+
+.video-strip__range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--range-track);
+}
+
+.video-strip__range::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent);
 }
 
 .video-strip__range::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   margin-top: -4px;
   border-radius: 50%;
   background: var(--accent);
@@ -4752,13 +4765,18 @@ body.player-fullscreen .mini-player {
   background: rgba(255, 255, 255, 0.62);
 }
 
-/* 视频控制条（进度/清晰度/全屏）在 MV 封面背景下不要整条底色，
-   只保留各个按钮自己的小胶囊 */
+/* 视频控制条：明暗主题下都保持同一条半透明底（此前深色被单独改成透明，
+   于是"深色没底、浅色有底"，宽度看起来也不一致） */
 .play--cover-bg.play--video .video-strip {
-  background: transparent;
-  border-color: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  background: rgba(22, 22, 31, 0.58);
+  border-color: rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(12px) saturate(1.1);
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
+}
+
+[data-theme='light'] .play--cover-bg.play--video .video-strip {
+  background: rgba(255, 255, 255, 0.66);
+  border-color: rgba(0, 0, 0, 0.08);
 }
 
 /* 双栏布局：显式保证两列顶部对齐，不受 sticky/滤镜影响 */

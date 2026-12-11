@@ -14,6 +14,8 @@
   --muted: #8b85a0;
   --line: #e3ddf2;
   --line-soft: #ece8f7;
+  /* 进度条未播放部分：比 --line 更深，保证在白卡片与模糊背景上都看得出 */
+  --range-track: rgba(25, 21, 36, 0.22);
   --accent: #6b4cff;
   --accent-strong: #5636f0;
   --accent-soft: #ece7ff;
@@ -37,6 +39,7 @@
   --muted: #8983a0;
   --line: #2a2739;
   --line-soft: #221f2f;
+  --range-track: rgba(255, 255, 255, 0.30);
   --accent: #9b85ff;
   --accent-strong: #b3a1ff;
   --accent-soft: #241f3d;
