@@ -4692,8 +4692,19 @@ body.player-fullscreen .mini-player {
   opacity: 0.62;
 }
 
-/* 封面背景下的卡片/控件：半透明 + 背景模糊，和背景融为一体 */
-.play--cover-bg .player,
+/*
+ * 封面背景下的卡片：半透明 + 背景模糊。
+ *
+ * 注意：.player 在桌面双栏里是 position: sticky，**不能**给它加 backdrop-filter：
+ * 部分内核里「sticky + backdrop-filter」会让元素产生额外偏移，
+ * 表现为「开了封面背景后左右两栏顶部不对齐，不开就正常」。
+ * 因此粘性定位的卡片只用半透明底色模拟毛玻璃，非粘性的歌词面板才用真正的 backdrop-filter。
+ */
+.play--cover-bg .player {
+  background: rgba(22, 22, 31, 0.62);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
 .play--cover-bg .lyrics {
   background: rgba(22, 22, 31, 0.55);
   border-color: rgba(255, 255, 255, 0.08);
@@ -4701,10 +4712,21 @@ body.player-fullscreen .mini-player {
   -webkit-backdrop-filter: blur(20px) saturate(1.15);
 }
 
-[data-theme='light'] .play--cover-bg .player,
+[data-theme='light'] .play--cover-bg .player {
+  background: rgba(255, 255, 255, 0.68);
+  border-color: rgba(0, 0, 0, 0.06);
+}
+
 [data-theme='light'] .play--cover-bg .lyrics {
   background: rgba(255, 255, 255, 0.60);
   border-color: rgba(0, 0, 0, 0.06);
+}
+
+/* 双栏布局：显式保证两列顶部对齐，不受 sticky/滤镜影响 */
+@media (min-width: 900px) {
+  .play--cover-bg {
+    align-items: start;
+  }
 }
 
 /* 各类按钮：给一层轻薄底色，避免"浮在模糊背景上的一片纯文字" */
