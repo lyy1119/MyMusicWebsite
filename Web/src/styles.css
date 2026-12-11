@@ -4782,10 +4782,24 @@ body.player-fullscreen .mini-player {
   border-color: rgba(0, 0, 0, 0.08);
 }
 
-/* 主播放键保持实心主题色，作为视觉锚点 */
-.play--cover-bg .player__btn--main {
+/*
+ * 主播放键：始终是**实心主题色**，作为视觉锚点。
+ *
+ * ⚠ 优先级要点：上面那条 [data-theme='light'] ... .player__btn 是 (0,3,0)，
+ * 而单纯 .play--cover-bg .player__btn--main 只有 (0,2,0) —— 浅色主题下会被刷成
+ * 白色半透明（之前就是这个 bug）。这里补上 [data-theme] 变体并放在其后，保证稳赢。
+ */
+.play--cover-bg .player__btn.player__btn--main,
+[data-theme='light'] .play--cover-bg .player__btn.player__btn--main,
+[data-theme='dark'] .play--cover-bg .player__btn.player__btn--main {
   background: var(--accent);
   border-color: transparent;
+  color: #fff;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.22);
+}
+
+/* 主键内的图标跟随白色，避免浅色主题下用深色文字色 */
+.play--cover-bg .player__btn--main svg {
   color: #fff;
 }
 
