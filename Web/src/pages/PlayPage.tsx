@@ -461,6 +461,18 @@ export function PlayPage() {
     type: entry?.kind === 'mv' ? 'video.other' : 'music.song',
   });
 
+  // 只在「还没有任何条目」时显示整页加载态：
+  // 已经渲染过条目后切歌（下一页/自动切歌）不应该整页闪成 loading。
+  if (loading && !entry) {
+    return (
+      <div className="page page--immersive">
+        <Loading label="正在加载作品…" />
+      </div>
+    );
+  }
+
+  // 只有「加载结束」后才可能判定为不可播放：加载中 entry 必然为 null，
+  // 若把它当成错误，就会出现"先显示无法播放、一秒后才正常"的闪烁。
   if (error || !entry) {
     const needLogin = isGuest;
     return (
@@ -495,14 +507,6 @@ export function PlayPage() {
             )
           }
         />
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className="page page--immersive">
-        <Loading label="正在加载作品…" />
       </div>
     );
   }
