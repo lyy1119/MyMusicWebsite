@@ -102,6 +102,9 @@ CREATE TABLE IF NOT EXISTS users (
 
     status              TEXT NOT NULL DEFAULT 'pending'
                         CHECK (status IN ('pending', 'active', 'suspended')),
+
+    -- 管理员可禁止某个账号自助修改密码（只影响 /me/password，管理员仍可代改）
+    password_change_locked INTEGER NOT NULL DEFAULT 0 CHECK (password_change_locked IN (0, 1)),
     last_login_at       INTEGER,
     created_at          INTEGER NOT NULL DEFAULT (unixepoch()),
     updated_at          INTEGER NOT NULL DEFAULT (unixepoch()),

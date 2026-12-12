@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.16.2
+  version: 3.16.3
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1908,9 +1908,6 @@ components:
       properties:
         site_name: {type: string, example: MyMusicWebsite}
         registration_open: {type: boolean, example: false}
-        password_change_disabled:
-          type: boolean
-          description: 是否禁止普通用户设置/修改/删除登录密码（管理员不受限）
         max_upload_bytes: {type: integer, format: int64, description: -1 表示不限制}
         upload:
           type: object
@@ -2002,6 +1999,9 @@ components:
         upload_limit_bytes: {type: integer, format: int64, description: -1 表示无限制}
         upload_used_bytes: {type: integer, format: int64}
         has_password: {type: boolean}
+        password_change_locked:
+          type: boolean
+          description: 是否禁止该账号自助修改密码（管理员在后台逐用户设置）
         totp_enabled: {type: boolean, description: 本阶段恒为 false}
         last_login_at: {type: [integer, 'null']}
         created_at: {type: integer}
@@ -2642,7 +2642,6 @@ components:
       example:
         site_name: MyMusicWebsite
         registration_open: false
-        password_change_disabled: false
         default_upload_limit_bytes: -1
         gc_retention_hours: 24
 

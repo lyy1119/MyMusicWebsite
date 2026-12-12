@@ -160,6 +160,8 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		UploadLimitBytes *int64  `json:"upload_limit_bytes"`
 		// Email 管理员可直接改用户邮箱
 		Email *string `json:"email"`
+		// PasswordChangeLocked 禁止该用户自助修改密码
+		PasswordChangeLocked *bool `json:"password_change_locked"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -167,6 +169,9 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	patch := store.UserPatch{DisplayName: body.DisplayName}
+	if body.PasswordChangeLocked != nil {
+		patch.PasswordChangeLocked = body.PasswordChangeLocked
+	}
 	if body.Email != nil {
 		email := strings.ToLower(strings.TrimSpace(*body.Email))
 		if !validEmail(email) {

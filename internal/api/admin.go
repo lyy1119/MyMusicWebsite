@@ -57,12 +57,10 @@ func (s *Server) handlePublicConfig(w http.ResponseWriter, r *http.Request) {
 		siteName = "MyMusicWebsite"
 	}
 	regOpen, _ := settings["registration_open"].(bool)
-	passwordChangeDisabled, _ := settings["password_change_disabled"].(bool)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"site_name":                siteName,
-		"registration_open":        regOpen,
-		"password_change_disabled": passwordChangeDisabled,
-		"max_upload_bytes":         -1,
+		"site_name":         siteName,
+		"registration_open": regOpen,
+		"max_upload_bytes":  -1,
 		"upload": map[string]any{
 			"single_shot_max_bytes":   singleShotMaxBytes,
 			"recommended_chunk_bytes": 8 << 20,
@@ -130,14 +128,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			clean[k] = n
 		case "guest_access_enabled":
-			b, ok := v.(bool)
-			if !ok {
-				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: "需为布尔值"})
-				continue
-			}
-			clean[k] = b
-		case "password_change_disabled":
-			// 管理端关闭后：普通用户不能再设置/修改/删除密码（管理员不受影响）
 			b, ok := v.(bool)
 			if !ok {
 				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: "需为布尔值"})

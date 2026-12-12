@@ -82,7 +82,6 @@ func (s *Store) seedSettings(ctx context.Context) error {
 	}{
 		{"site_name", `"MyMusicWebsite"`, "站点名称"},
 		{"registration_open", `false`, "是否开放注册（当前由管理员建号，恒为 false）"},
-		{"password_change_disabled", `false`, "是否禁止普通用户设置/修改/删除登录密码（管理员不受限）"},
 		{"default_upload_limit_bytes", `-1`, "新建用户默认上传配额，-1 表示无限制"},
 		{"gc_retention_hours", `24`, "孤儿文件进入 GC 前的保留小时数"},
 		{"lyrics_encoding", `"auto"`, "歌词默认编码：auto/utf-8/gb18030/big5/utf-16le/utf-16be"},
@@ -101,19 +100,21 @@ func (s *Store) seedSettings(ctx context.Context) error {
 // ---------------------------------------------------------------- 用户
 
 type User struct {
-	ID               string  `json:"id"`
-	Handle           string  `json:"handle"`
-	Email            string  `json:"email"`
-	DisplayName      *string `json:"display_name"`
-	Role             string  `json:"role"`
-	Status           string  `json:"status"`
-	UploadLimitBytes int64   `json:"upload_limit_bytes"`
-	UploadUsedBytes  int64   `json:"upload_used_bytes"`
-	HasPassword      bool    `json:"has_password"`
-	TOTPEnabled      bool    `json:"totp_enabled"`
-	LastLoginAt      *int64  `json:"last_login_at"`
-	CreatedAt        int64   `json:"created_at"`
-	UpdatedAt        int64   `json:"updated_at"`
+	// PasswordChangeLocked 管理员禁止该用户修改密码（只影响自助改密，管理员仍可代改）
+	PasswordChangeLocked bool    `json:"password_change_locked"`
+	ID                   string  `json:"id"`
+	Handle               string  `json:"handle"`
+	Email                string  `json:"email"`
+	DisplayName          *string `json:"display_name"`
+	Role                 string  `json:"role"`
+	Status               string  `json:"status"`
+	UploadLimitBytes     int64   `json:"upload_limit_bytes"`
+	UploadUsedBytes      int64   `json:"upload_used_bytes"`
+	HasPassword          bool    `json:"has_password"`
+	TOTPEnabled          bool    `json:"totp_enabled"`
+	LastLoginAt          *int64  `json:"last_login_at"`
+	CreatedAt            int64   `json:"created_at"`
+	UpdatedAt            int64   `json:"updated_at"`
 }
 
 type userRow struct {
@@ -121,7 +122,7 @@ type userRow struct {
 	passwordHash sql.NullString
 }
 
-const userColumns = `id, handle, email, display_name, role, status,
+const userColumns = `id, handle, email, display_name, role, status, password_change_locked,
 	upload_limit_bytes, upload_used_bytes, password_hash, totp_enabled,
 	last_login_at, created_at, updated_at`
 
@@ -130,12 +131,14 @@ func scanUser(sc interface{ Scan(...any) error }) (userRow, error) {
 	var display sql.NullString
 	var lastLogin sql.NullInt64
 	var totp int64
-	err := sc.Scan(&r.ID, &r.Handle, &r.Email, &display, &r.Role, &r.Status,
+	var pwLocked int64
+	err := sc.Scan(&r.ID, &r.Handle, &r.Email, &display, &r.Role, &r.Status, &pwLocked,
 		&r.UploadLimitBytes, &r.UploadUsedBytes, &r.passwordHash, &totp,
 		&lastLogin, &r.CreatedAt, &r.UpdatedAt)
 	if err != nil {
 		return r, err
 	}
+	r.PasswordChangeLocked = pwLocked != 0
 	if display.Valid {
 		v := display.String
 		r.DisplayName = &v
@@ -255,6 +258,8 @@ type UserPatch struct {
 	UploadLimitBytes *int64
 	PasswordHash     *string
 	Email            *string
+	// PasswordChangeLocked 管理员禁止该用户改密码
+	PasswordChangeLocked *bool
 }
 
 func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (User, error) {
@@ -292,6 +297,10 @@ func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (User, e
 	if p.Email != nil {
 		sets = append(sets, "email = ?")
 		args = append(args, *p.Email)
+	}
+	if p.PasswordChangeLocked != nil {
+		sets = append(sets, "password_change_locked = ?")
+		args = append(args, boolToInt(*p.PasswordChangeLocked))
 	}
 	args = append(args, id)
 	res, err := s.db.ExecContext(ctx, `UPDATE users SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)

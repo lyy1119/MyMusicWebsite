@@ -13,6 +13,7 @@ import {
   Popconfirm,
   Select,
   Space,
+  Switch,
   Table,
   Tooltip,
   Typography,
@@ -40,6 +41,7 @@ interface UserFormValues {
   status?: UserStatus;
   upload_limit_bytes?: number | null;
   password?: string;
+  password_change_locked?: boolean;
 }
 
 const ROLE_OPTIONS = (Object.keys(ROLE_LABELS) as Role[]).map((role) => ({
@@ -118,6 +120,7 @@ export function UsersPage() {
         role: editing.role,
         status: editing.status,
         upload_limit_bytes: editing.upload_limit_bytes,
+        password_change_locked: editing.password_change_locked === true,
       });
     } else {
       setUnlimitedQuota(true);
@@ -170,6 +173,9 @@ export function UsersPage() {
         }
         if (limit !== editing.upload_limit_bytes) {
           payload.upload_limit_bytes = limit;
+        }
+        if ((values.password_change_locked === true) !== (editing.password_change_locked === true)) {
+          payload.password_change_locked = values.password_change_locked === true;
         }
         const email = values.email?.trim().toLowerCase() ?? '';
         if (email && email !== (editing.email ?? '').toLowerCase()) {
@@ -499,6 +505,17 @@ export function UsersPage() {
           >
             <Select options={ROLE_OPTIONS} />
           </Form.Item>
+
+          {editing ? (
+            <Form.Item
+              name="password_change_locked"
+              label="禁止修改密码"
+              valuePropName="checked"
+              extra="开启后该账号不能在「设置 → 账号」里改密码，只能用邮箱验证码登录；管理员仍可代为处理。"
+            >
+              <Switch checkedChildren="已禁止" unCheckedChildren="允许" />
+            </Form.Item>
+          ) : null}
 
           {editing ? (
             <Form.Item name="status" label="状态">

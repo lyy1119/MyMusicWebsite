@@ -65,6 +65,8 @@ export interface User {
   upload_limit_bytes: number;
   upload_used_bytes: number;
   has_password: boolean;
+  /** 管理员是否禁止该账号修改密码 */
+  password_change_locked?: boolean;
   totp_enabled: boolean;
   last_login_at: number | null;
   created_at: number;
@@ -134,6 +136,8 @@ export interface CreateUserRequest {
 }
 
 export interface UpdateUserRequest {
+  /** 禁止该用户自助修改密码 */
+  password_change_locked?: boolean;
   display_name?: string;
   role?: Role;
   status?: 'active' | 'suspended';
@@ -175,7 +179,6 @@ export interface ListUsersParams {
 export interface SiteSettings {
   site_name?: string;
   registration_open?: boolean;
-  password_change_disabled?: boolean;
   default_upload_limit_bytes?: number;
   gc_retention_hours?: number;
   [key: string]: unknown;

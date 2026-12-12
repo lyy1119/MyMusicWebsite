@@ -162,6 +162,14 @@ func (s *Store) ensureSchemaUpgrades(ctx context.Context) error {
 	}
 
 	// v12：条目是否允许下载（由上传者控制）
+	if has, err := s.hasColumn(ctx, "users", "password_change_locked"); err != nil {
+		return err
+	} else if !has {
+		if _, err := s.db.ExecContext(ctx,
+			`ALTER TABLE users ADD COLUMN password_change_locked INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("添加 password_change_locked 列: %w", err)
+		}
+	}
 	if has, err := s.hasColumn(ctx, "media_entries", "allowed_qualities"); err != nil {
 		return err
 	} else if !has {

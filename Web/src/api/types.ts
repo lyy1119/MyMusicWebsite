@@ -60,6 +60,8 @@ export interface User {
   upload_limit_bytes: number;
   upload_used_bytes: number;
   has_password: boolean;
+  /** 管理员禁止该账号修改密码 */
+  password_change_locked?: boolean;
   totp_enabled: boolean;
   /** 时间戳可能是 RFC3339 字符串或 Unix 秒/毫秒整数，展示层统一格式化 */
   last_login_at: string | number | null;
@@ -97,8 +99,6 @@ export interface Quota {
 
 /** GET/PATCH /api/me：user + preferences + quota */
 export interface Me extends User {
-  /** 站点是否关闭了「修改密码」（管理员不受影响） */
-  password_change_disabled?: boolean;
   preferences: Preferences;
   quota: Quota;
 }
