@@ -37,6 +37,7 @@ import {
   subscribeTrackChange,
   canUseVideoFullscreen,
   toggle as togglePlayback,
+  playerStartsTrackFresh,
   usePlayer,
   useVideoSlot,
   type PlayMode,
@@ -217,7 +218,10 @@ export function PlayPage() {
         // ?t=（仅对进入时的曲目生效）优先，其次历史续播位置；真正 seek 前播放器会 clamp
         const queryTarget = data.id === mountIdRef.current ? Number(tParamRef.current) : Number.NaN;
         const explicitSeek = Number.isFinite(queryTarget) && queryTarget > 0 ? queryTarget : null;
-        const resumeMs = resumeMap.get(data.id) ?? 0;
+        // 队列切歌（顺序/循环/随机/上一首/下一首）进来的曲目一律从 0 开始：
+        // 只要播放器刚切到这一首，就不读历史续播点，避免"接着半截放"
+        const justSwitched = playerStartsTrackFresh(data.id);
+        const resumeMs = justSwitched ? 0 : (resumeMap.get(data.id) ?? 0);
 
         // 播放器已经在放这一首（续播/自动切歌）时不重放，避免打断正在播的媒体
         const alreadyCurrent = getPlayerSnapshot().current?.id === data.id;

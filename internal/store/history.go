@@ -22,12 +22,18 @@ type HistoryRecord struct {
 
 // UpsertHistory 上报播放进度。首次上报插入；再次上报更新进度，
 // 若进度回退（换了一轮播放）则计一次新的播放。
-func (s *Store) UpsertHistory(ctx context.Context, userID, entryID string, positionMS, durationMS int64, source, playlistID string) error {
+//
+// forceCompleted 为 true 时无条件标记为已完成 —— 用于「切歌/循环/随机切到下一首」
+// 这类场景：上一首不该留下半截的续播点，但收听记录仍然保留。
+func (s *Store) UpsertHistory(ctx context.Context, userID, entryID string, positionMS, durationMS int64, source, playlistID string, forceCompleted ...bool) error {
 	if source == "" {
 		source = "direct"
 	}
 	completed := 0
 	if durationMS > 0 && positionMS*10 >= durationMS*9 {
+		completed = 1
+	}
+	if len(forceCompleted) > 0 && forceCompleted[0] {
 		completed = 1
 	}
 

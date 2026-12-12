@@ -469,7 +469,7 @@ export function defaultMode(kind: EntryKind): PlayMode {
 
 /* ------------------------------ 进度上报 ------------------------------ */
 
-function report(opts?: { keepalive?: boolean; force?: boolean }): void {
+function report(opts?: { keepalive?: boolean; force?: boolean; completed?: boolean }): void {
   const track = snapshot.current;
   if (!track) return;
   const media = activeEl();
@@ -495,6 +495,8 @@ function report(opts?: { keepalive?: boolean; force?: boolean }): void {
     duration_ms: Math.max(0, durationMs),
     source: reportContext.source,
     ...(reportContext.playlistId ? { playlist_id: reportContext.playlistId } : {}),
+    // 切歌/停止时标记完成：这一首不再作为「继续播放」的续播点
+    ...(opts?.completed ? { completed: true } : {}),
   };
   if (opts?.keepalive) recordHistoryKeepalive(payload);
   else void recordHistory(payload).catch(() => undefined);
@@ -579,7 +581,8 @@ export function playTrack(
   opts?: { seekTo?: number | null; mode?: PlayMode; quality?: string | null },
 ): void {
   const previous = snapshot.current;
-  if (previous && previous.id !== track.id) report({ force: true });
+  // 换到另一首：上一首的续播点一并清掉（收听记录保留，但不再"继续播放"）
+  if (previous && previous.id !== track.id) report({ force: true, completed: true });
 
   const mode = opts?.mode ?? defaultMode(track.kind);
   pendingSeekSec =
@@ -613,6 +616,8 @@ export function playTrack(
   void media.play().catch(() => update({ playing: false }));
 
   updateMediaSession(track);
+  if (opts?.seekTo == null) freshStartAt.set(track.id, Date.now());
+  else freshStartAt.delete(track.id);
   if (!previous || previous.id !== track.id) emitTrackChange(track);
 }
 
@@ -735,7 +740,8 @@ function pickShuffleIndex(currentIndex: number, length: number): number {
 export function goToIndex(nextIndex: number): void {
   const item = snapshot.queue[nextIndex];
   if (!item) return;
-  report({ force: true });
+  // 切歌时把「上一首」的续播点清掉（标记完成），否则下次打开会从半截接着放
+  report({ force: true, completed: true });
   update({ index: nextIndex });
   playTrack(playerTrackFromQueueItem(item));
 }
@@ -752,14 +758,34 @@ export function previous(): void {
   goToIndex((index - 1 + queue.length) % queue.length);
 }
 
+/** 刚由队列切换到的曲目（10 秒内）——此时不该再拿历史续播点去 seek。 */
+const freshStartAt = new Map<string, number>();
+export function playerStartsTrackFresh(trackId: string): boolean {
+  const at = freshStartAt.get(trackId);
+  return at !== undefined && Date.now() - at < 10_000;
+}
+
 export function stop(): void {
   haltPlayback();
   update({ queue: [], index: -1 });
 }
 
+/**
+ * 切换账号（登录/退出）时清空播放器。
+ *
+ * 关键点：**不写历史**。否则「同一设备上 A 退出、B 登录」时，
+ * A 正在播的那首进度会被记到 B 名下，B 下次打开就会从 A 的位置续播。
+ */
+export function resetForAccountSwitch(): void {
+  haltPlayback({ report: false });
+  update({ queue: [], index: -1 });
+  lastReport = { posMs: -1, at: 0 };
+  pendingSeekSec = null;
+}
+
 /** 只停播放，保留队列（移除正在播放的最后一首时用）。 */
-function haltPlayback(): void {
-  report({ force: true });
+function haltPlayback(opts?: { report?: boolean }): void {
+  if (opts?.report !== false) report({ force: true, completed: true });
   teardown(audioEl);
   teardown(videoEl);
   pendingSeekSec = null;

@@ -323,6 +323,8 @@ export interface RecordHistoryPayload {
   duration_ms: number;
   source: HistorySource;
   playlist_id?: string;
+  /** 显式标记已完成（切歌时清空续播点用） */
+  completed?: boolean;
 }
 
 /* ------------------------------- 播放队列 ------------------------------- */

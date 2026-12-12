@@ -19,6 +19,9 @@ func (s *Server) handleRecordHistory(w http.ResponseWriter, r *http.Request) {
 		DurationMS int64  `json:"duration_ms"`
 		Source     string `json:"source"`
 		PlaylistID string `json:"playlist_id"`
+		// Completed 显式标记「这一首听完了 / 不再续播」；
+		// 切歌（顺序、循环、随机、上一首、下一首）时前端会带上它清空续播点。
+		Completed bool `json:"completed"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -33,7 +36,7 @@ func (s *Server) handleRecordHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.UpsertHistory(r.Context(), user.ID, body.EntryID,
-		body.PositionMS, body.DurationMS, body.Source, body.PlaylistID); err != nil {
+		body.PositionMS, body.DurationMS, body.Source, body.PlaylistID, body.Completed); err != nil {
 		writeProblem(w, http.StatusInternalServerError, "记录失败", err.Error())
 		return
 	}

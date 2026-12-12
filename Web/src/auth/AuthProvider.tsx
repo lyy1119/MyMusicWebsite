@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { logout as logoutRequest } from '../api/auth';
 import { fetchMe, updateMe } from '../api/me';
 import type { ColorScheme, LoginResponse, Me, UIStyle, UpdateMePayload } from '../api/types';
+import { resetForAccountSwitch, stop as stopPlayer } from '../player';
 import { tokenStore } from './token';
 import { AuthContext, DEFAULT_UI_PREFS, type AuthStatus, type UIPrefs } from './context';
 import {
@@ -92,6 +93,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (tokens: LoginResponse): Promise<Me> => {
+      // 同一设备上换人登录：先把上一位用户的播放器状态清干净，
+      // 否则队列/进度会被当成新用户的（续播点会串账号）
+      try {
+        resetForAccountSwitch();
+      } catch {
+        // 播放器未初始化时忽略
+      }
       tokenStore.setTokens(tokens);
       const next = await fetchMe();
       setMe(next);
@@ -104,6 +112,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    // 先停播：此时令牌还在，当前播放进度会正确记在本用户名下
+    try {
+      stopPlayer();
+    } catch {
+      // 播放器未初始化时忽略
+    }
     try {
       await logoutRequest();
     } catch {
@@ -112,6 +126,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokenStore.clear();
       setMe(null);
       setStatus('anonymous');
+      // 令牌已清空，这里的兜底不会再写任何历史
+      resetForAccountSwitch();
     }
   }, []);
 
