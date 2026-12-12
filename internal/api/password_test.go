@@ -1,8 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -126,5 +130,44 @@ func TestMeExposesHasPassword(t *testing.T) {
 	}
 	if _, ok := body["quota"].(map[string]any); !ok {
 		t.Fatalf("响应应包含 quota: %v", body)
+	}
+}
+
+// TestRequestCodeLogsWhenSMTPDisabled 验证 SMTP 未配置时，验证码确实写进日志，
+// 且未知邮箱也会留痕（避免运维在日志里什么都看不到）。
+func TestRequestCodeLogsWhenSMTPDisabled(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-code", "codeuser", "code@example.com", "user", "pass12345")
+
+	// 测试环境里 logger 的级别是 Error，这里单独挂一个 Debug 级别的 buffer 来抓日志
+	var buf bytes.Buffer
+	env.srv.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	rec := env.do(http.MethodPost, "/api/auth/request-code",
+		map[string]string{"email": "code@example.com", "purpose": "login"}, "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("请求验证码应 202，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	logged := buf.String()
+	if !strings.Contains(logged, "验证码仅打印到日志") {
+		t.Fatalf("日志里应有「验证码仅打印到日志」，实际：%s", logged)
+	}
+	// 日志中必须带有 6 位数字验证码
+	if !regexp.MustCompile(`code=\d{6}`).MatchString(logged) {
+		t.Fatalf("日志里应有 code=<6 位数字>，实际：%s", logged)
+	}
+
+	// 未知邮箱：返回 202 且留一行日志（不生成验证码）
+	buf.Reset()
+	rec = env.do(http.MethodPost, "/api/auth/request-code",
+		map[string]string{"email": "nobody@example.com", "purpose": "login"}, "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("未知邮箱也应 202，实际 %d", rec.Code)
+	}
+	if !strings.Contains(buf.String(), "没有对应账号") {
+		t.Fatalf("未知邮箱应留痕，实际日志：%s", buf.String())
+	}
+	if regexp.MustCompile(`code=\d{6}`).MatchString(buf.String()) {
+		t.Fatalf("未知邮箱不应生成验证码：%s", buf.String())
 	}
 }

@@ -67,6 +67,10 @@ func (s *Server) handleRequestCode(w http.ResponseWriter, r *http.Request) {
 
 	user, _, err := s.store.GetUserForLogin(r.Context(), body.Email)
 	if errors.Is(err, store.ErrNotFound) {
+		// 对外仍返回 202（避免账号枚举），但要留痕：
+		// 否则运维在日志里看不到任何东西，会误以为「验证码没打印」
+		s.log.Info("验证码请求：该邮箱没有对应账号（按防枚举策略仍返回 202，不生成验证码）",
+			"email", body.Email, "purpose", body.Purpose)
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}

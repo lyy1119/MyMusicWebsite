@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -71,7 +72,19 @@ func main() {
 	authSvc := auth.New(kv, cfg.JWTSecret, !cfg.SMTPEnabled())
 	sender := mail.New(cfg.SMTP.Host, cfg.SMTP.Port, cfg.SMTP.User, cfg.SMTP.Pass, cfg.SMTP.From)
 	if !sender.Enabled() {
-		logger.Warn("SMTP 未配置，验证码将打印到日志而非发送邮件")
+		// 说明缺哪几项，否则「配置不完整」时很难定位为什么没发邮件
+		var missing []string
+		if cfg.SMTP.Host == "" {
+			missing = append(missing, "SMTP_HOST")
+		}
+		if cfg.SMTP.User == "" {
+			missing = append(missing, "SMTP_USER")
+		}
+		if cfg.SMTP.Pass == "" {
+			missing = append(missing, "SMTP_PASS")
+		}
+		logger.Warn("SMTP 未配置完整，验证码不会发邮件，而是打印在日志里（搜 code=）",
+			"missing", strings.Join(missing, ","))
 	}
 
 	// 媒体能力自检：Docker 镜像里自带 ffmpeg，本地则可能没有
