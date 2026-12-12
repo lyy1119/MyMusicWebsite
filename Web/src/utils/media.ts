@@ -19,6 +19,11 @@ export function downloadUrl(entryId: string, quality: string): string {
   return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/download`, { quality });
 }
 
+/** 下载歌词原始文件（保留原文件名；带 access_token，浏览器可直接导航）。 */
+export function lyricDownloadUrl(lyricId: string): string {
+  return mediaUrl(`/lyrics/${encodeURIComponent(lyricId)}/download`, {});
+}
+
 /** 歌词原文（text/plain，可能 404）。 */
 export function lyricsUrl(entryId: string): string {
   return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/lyrics`, {});

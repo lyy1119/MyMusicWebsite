@@ -196,3 +196,60 @@ func (s *Server) replaceLyrics(r *http.Request, entryID, fileID string) error {
 		FileID: fileID, Role: "lyrics", Source: "upload",
 	})
 }
+
+// handleLyricDownload 下载歌词原始文件（保留原始文件名与扩展名）。
+//
+// 权限：上传者与管理员**始终可以**下载；其他人仅当歌词是公开的。
+// 和媒体下载一样，浏览器是直接导航到该地址，令牌只能走 ?access_token=（见 isMediaReadPath）。
+func (s *Server) handleLyricDownload(w http.ResponseWriter, r *http.Request) {
+	lyric, err := s.store.GetLyric(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, "歌词不存在", "")
+		return
+	}
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
+
+	user := userFrom(r)
+	isOwner := user != nil && (user.ID == lyric.OwnerID || user.Role == "admin")
+	if !isOwner && lyric.Visibility != "public" {
+		if user == nil {
+			writeProblem(w, http.StatusUnauthorized, "需要登录", "这份歌词没有公开")
+			return
+		}
+		writeProblem(w, http.StatusForbidden, "无权限", "这份歌词没有公开")
+		return
+	}
+
+	file, err := s.store.GetFile(r.Context(), lyric.FileID)
+	if err != nil {
+		writeProblem(w, http.StatusNotFound, "歌词文件已丢失", "")
+		return
+	}
+	absPath, err := s.absMediaPath(file.StoragePath)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "文件路径异常", err.Error())
+		return
+	}
+	f, err := os.Open(absPath)
+	if err != nil {
+		writeProblem(w, http.StatusNotFound, "歌词文件已丢失", "")
+		return
+	}
+	defer f.Close()
+	stat, err := f.Stat()
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "读取失败", err.Error())
+		return
+	}
+
+	name := lyric.Name
+	if file.OriginalName != nil && strings.TrimSpace(*file.OriginalName) != "" {
+		name = *file.OriginalName
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", contentDisposition(name))
+	http.ServeContent(w, r, name, stat.ModTime(), f)
+}

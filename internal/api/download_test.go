@@ -130,3 +130,88 @@ func TestDownloadAcceptsAccessTokenQuery(t *testing.T) {
 		t.Fatalf("用请求头认证应 200，实际 %d", rec.Code)
 	}
 }
+
+// TestOwnerBypassesDownloadRestrictions 验证上传者/管理员始终能下载自己条目的任意码率，
+// 不受「未开放下载」与「画质白名单」限制。
+func TestOwnerBypassesDownloadRestrictions(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.mkUser("u-own", "ownuser", "own@example.com", "user", "pass12345")
+	tok := env.login("ownuser", "pass12345")
+	env.mkUser("u-oth", "othuser", "oth@example.com", "user", "pass12345")
+	otherTok := env.login("othuser", "pass12345")
+
+	file := env.mkFile("file-own", "sha-own", "audio", "audio/mpeg")
+	if err := writeMediaFile(env, file.StoragePath, 512); err != nil {
+		t.Fatalf("写媒体文件: %v", err)
+	}
+	entry, err := env.st.CreateEntry(t.Context(), store.Entry{
+		ID: "e-own", Kind: "song", Title: "自己的条目", OwnerID: owner.ID,
+		Visibility: "private", Status: "ready", Downloadable: false,
+		AllowedQualities: `{"audio":["fluent"]}`,
+	}, []store.NewRelation{{FileID: file.ID, Role: "audio", Quality: "hq", IsPrimary: true, Source: "upload"}})
+	if err != nil {
+		t.Fatalf("create entry: %v", err)
+	}
+
+	// 上传者：未开下载 + hq 不在白名单 + 私有 → 仍然可以下
+	rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("上传者应可下载，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Body.Len() != 512 {
+		t.Fatalf("内容长度应为 512，实际 %d", rec.Body.Len())
+	}
+
+	// 其他人：私有 + 未开下载 → 拒绝
+	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, otherTok); rec.Code != http.StatusForbidden {
+		t.Fatalf("他人应被拒绝，实际 %d", rec.Code)
+	}
+}
+
+// TestLyricDownload 验证歌词文件下载：上传者始终可下，其他人仅限公开歌词。
+func TestLyricDownload(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.mkUser("u-ly", "lyowner", "ly@example.com", "user", "pass12345")
+	tok := env.login("lyowner", "pass12345")
+	env.mkUser("u-ly2", "lyother", "ly2@example.com", "user", "pass12345")
+	otherTok := env.login("lyother", "pass12345")
+
+	file := env.mkFile("file-ly", "sha-ly", "lyrics", "text/plain")
+	if err := writeMediaFile(env, file.StoragePath, 128); err != nil {
+		t.Fatalf("写歌词文件: %v", err)
+	}
+	lyric, err := env.st.CreateLyric(t.Context(), store.Lyric{
+		ID: "ly-1", OwnerID: owner.ID, FileID: file.ID,
+		Name: "某歌.lrc", Visibility: "private", Encoding: "auto",
+	})
+	if err != nil {
+		t.Fatalf("create lyric: %v", err)
+	}
+
+	// 上传者：私有也能下
+	rec := env.do(http.MethodGet, "/api/lyrics/"+lyric.ID+"/download", nil, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("上传者应可下载歌词，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("应作为附件下载: %q", rec.Header().Get("Content-Disposition"))
+	}
+
+	// 其他人：私有 → 403
+	if rec := env.do(http.MethodGet, "/api/lyrics/"+lyric.ID+"/download", nil, otherTok); rec.Code != http.StatusForbidden {
+		t.Fatalf("他人下载私有歌词应 403，实际 %d", rec.Code)
+	}
+	// 匿名：401
+	if rec := env.do(http.MethodGet, "/api/lyrics/"+lyric.ID+"/download", nil, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("匿名下载私有歌词应 401，实际 %d", rec.Code)
+	}
+
+	// 改成公开后，其他人可以下
+	vis := "public"
+	if _, err := env.st.UpdateLyric(t.Context(), lyric.ID, nil, &vis, nil); err != nil {
+		t.Fatalf("update lyric: %v", err)
+	}
+	if rec := env.do(http.MethodGet, "/api/lyrics/"+lyric.ID+"/download", nil, otherTok); rec.Code != http.StatusOK {
+		t.Fatalf("公开歌词他人应可下载，实际 %d", rec.Code)
+	}
+}

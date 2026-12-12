@@ -101,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/lyrics", s.canUpload(s.handleCreateLyric))
 	mux.HandleFunc("GET /api/lyrics", s.authed(s.handleListLyrics))
+	mux.HandleFunc("GET /api/lyrics/{id}/download", s.optionalAuth(s.handleLyricDownload))
 	mux.HandleFunc("PATCH /api/lyrics/{id}", s.authed(s.handleUpdateLyric))
 	mux.HandleFunc("DELETE /api/lyrics/{id}", s.authed(s.handleDeleteLyric))
 

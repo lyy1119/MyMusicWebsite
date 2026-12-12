@@ -8,6 +8,7 @@ import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { formatBytes, formatDateTime } from '../utils/format';
+import { lyricDownloadUrl } from '../utils/media';
 import { getErrorMessage } from '../utils/problem';
 
 const PAGE_SIZE = 20;
@@ -461,6 +462,15 @@ export function LyricsPage() {
                   </div>
                   {canManage && (
                     <div className="lyric-row__actions">
+                      <a
+                        className="icon-btn"
+                        href={lyricDownloadUrl(lyric.id)}
+                        download={lyric.name}
+                        aria-label={`下载歌词 ${lyric.name}`}
+                        title="下载原始歌词文件"
+                      >
+                        <Icon name="download" size={16} />
+                      </a>
                       <button
                         type="button"
                         className="icon-btn"
