@@ -171,7 +171,7 @@ export function SettingsPage() {
                     <dd className="kv__row-action">
                       <span>{me.has_password ? '已设置' : '未设置'}</span>
                       {me.password_change_locked ? (
-                        <span className="muted">管理员禁止了此账号修改密码</span>
+                        <span className="muted">该用户被禁止修改密码</span>
                       ) : (
                         <button
                           type="button"

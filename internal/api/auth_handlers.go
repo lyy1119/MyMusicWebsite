@@ -457,8 +457,9 @@ func (s *Server) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 	me := userFrom(r)
 	// 管理员可以针对单个账号锁定密码修改
 	if me.PasswordChangeLocked {
-		writeProblem(w, http.StatusForbidden, "密码修改被禁止",
-			"管理员禁止了这个账号修改密码，请使用邮箱验证码登录")
+		// 文案只说"被禁止"，不再提示改用邮箱验证码 ——
+		// 被禁的账号可能本来就有密码，不该暗示"只能走验证码"
+		writeProblem(w, http.StatusForbidden, "该用户被禁止修改密码", "")
 		return
 	}
 	var body struct {

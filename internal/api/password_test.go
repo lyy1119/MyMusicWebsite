@@ -198,7 +198,7 @@ func TestPasswordChangeLockedPerUser(t *testing.T) {
 
 	// 被锁的账号：403
 	rec = env.do(http.MethodPost, "/api/me/password", map[string]string{"code": "123456", "new_password": "newpass123"}, lockTok)
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "密码修改被禁止") {
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "该用户被禁止修改密码") {
 		t.Fatalf("被锁账号应 403，实际 %d %s", rec.Code, rec.Body.String())
 	}
 	// 另一个账号不受影响

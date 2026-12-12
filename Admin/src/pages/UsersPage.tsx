@@ -511,7 +511,7 @@ export function UsersPage() {
               name="password_change_locked"
               label="禁止修改密码"
               valuePropName="checked"
-              extra="开启后该账号不能在「设置 → 账号」里改密码，只能用邮箱验证码登录；管理员仍可代为处理。"
+              extra="开启后该账号不能在「设置 → 账号」里改密码（已设置密码的也不会变）；管理员仍可在后台直接设置密码。"
             >
               <Switch checkedChildren="已禁止" unCheckedChildren="允许" />
             </Form.Item>
