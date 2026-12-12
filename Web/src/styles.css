@@ -503,6 +503,13 @@ img {
   color: var(--text-2);
 }
 
+.login__brand__sub {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
 .login__hint {
   margin: 16px 0 0;
   text-align: center;

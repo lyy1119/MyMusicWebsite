@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { login as loginRequest, requestEmailCode } from '../api/auth';
 import { useAuth } from '../auth/useAuth';
 import { getErrorMessage } from '../utils/problem';
@@ -234,7 +234,13 @@ export function LoginPage() {
           </p>
         )}
 
-        <p className="login__hint">账号由管理员创建，不开放自助注册。听众账号也可登录收听。</p>
+        <p className="login__hint">
+          还没有账号？{' '}
+          <Link to="/register" className="link">
+            申请注册
+          </Link>
+          （提交后由管理员审核）。听众账号也可登录收听。
+        </p>
       </div>
     </div>
   );

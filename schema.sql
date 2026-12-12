@@ -472,3 +472,29 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS ix_audit_created ON audit_logs(created_at);
 CREATE INDEX IF NOT EXISTS ix_audit_actor   ON audit_logs(actor_id, created_at);
 CREATE INDEX IF NOT EXISTS ix_audit_target  ON audit_logs(target_type, target_id);
+
+-- 注册申请：访客填邮箱 + 想要的用户 ID 提交，管理员在后台审核
+CREATE TABLE IF NOT EXISTS registration_requests (
+    id            TEXT PRIMARY KEY,
+    handle        TEXT NOT NULL COLLATE NOCASE,
+    email         TEXT NOT NULL COLLATE NOCASE,
+    note          TEXT,                              -- 申请人留言（可选）
+    status        TEXT NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending', 'approved', 'rejected')),
+    reject_reason TEXT,
+    reviewed_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_at   INTEGER,
+    created_at    INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at    INTEGER NOT NULL DEFAULT (unixepoch()),
+    -- 申请来源，便于排查刷注册
+    ip            TEXT,
+    user_agent    TEXT
+);
+
+-- 同一个邮箱/ID 同时只能有一条待审申请（历史记录可以有多条）
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reg_pending_email
+    ON registration_requests(email) WHERE status = 'pending';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reg_pending_handle
+    ON registration_requests(handle) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_reg_status_created
+    ON registration_requests(status, created_at DESC);

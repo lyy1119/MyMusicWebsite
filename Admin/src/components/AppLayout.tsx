@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Avatar, Button, Layout, Menu, Popconfirm, Space, Tag, Typography, App, type MenuProps } from 'antd';
 import {
   CloudUploadOutlined,
@@ -12,28 +12,49 @@ import {
   SettingOutlined,
   TeamOutlined,
   UnorderedListOutlined,
+  UserAddOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Badge } from 'antd';
+import { countPendingRegistrations } from '../api/registrations';
 import { useAuth } from '../auth/useAuth';
 import { stripBasename } from '../utils/basePath';
 import { RoleTag } from './tags';
 
 const { Header, Sider, Content } = Layout;
 
-const MENU_ITEMS: MenuProps['items'] = [
+/** 静态菜单定义；「注册审核」的角标在渲染时动态拼。 */
+const BASE_MENU_ITEMS: MenuProps['items'] = [
   { key: '/', icon: <DashboardOutlined />, label: '仪表盘' },
   { key: '/upload', icon: <CloudUploadOutlined />, label: '上传' },
   { key: '/library', icon: <CustomerServiceOutlined />, label: '媒资库' },
+  { key: '/registrations', icon: <UserAddOutlined />, label: '注册审核' },
   { key: '/users', icon: <TeamOutlined />, label: '用户管理' },
   { key: '/settings', icon: <SettingOutlined />, label: '站点设置' },
   { key: '/audit', icon: <FileSearchOutlined />, label: '审计日志' },
   { key: '/jobs', icon: <UnorderedListOutlined />, label: '任务队列' },
 ];
 
+function buildMenuItems(pending: number): MenuProps['items'] {
+  return (BASE_MENU_ITEMS ?? []).map((item) => {
+    if (!item || !('key' in item) || item.key !== '/registrations') return item;
+    return {
+      ...item,
+      label: (
+        <span>
+          注册审核
+          {pending > 0 ? <Badge count={pending} size="small" style={{ marginLeft: 8 }} /> : null}
+        </span>
+      ),
+    };
+  });
+}
+
 const PAGE_TITLES: Record<string, string> = {
   '/': '仪表盘',
   '/upload': '上传',
   '/library': '媒资库',
+  '/registrations': '注册审核',
   '/users': '用户管理',
   '/settings': '站点设置',
   '/audit': '审计日志',
@@ -42,7 +63,7 @@ const PAGE_TITLES: Record<string, string> = {
 
 function resolveSelectedKey(pathname: string): string {
   if (pathname === '/') return '/';
-  const matched = MENU_ITEMS?.find(
+  const matched = BASE_MENU_ITEMS?.find(
     (item) => item && 'key' in item && typeof item.key === 'string' && item.key !== '/' && pathname.startsWith(item.key),
   );
   return matched && 'key' in matched && typeof matched.key === 'string' ? matched.key : '/';
@@ -60,6 +81,30 @@ export function AppLayout() {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const location = useLocation();
+
+  // 待审注册数：侧边栏角标，30 秒轮询一次
+  const [pendingRegistrations, setPendingRegistrations] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      countPendingRegistrations()
+        .then((n) => {
+          if (!cancelled) setPendingRegistrations(n);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [location.pathname]);
+
+  const menuItems = useMemo(
+    () => buildMenuItems(pendingRegistrations),
+    [pendingRegistrations],
+  );
 
   const selectedKey = resolveSelectedKey(stripBasename(location.pathname));
   const pageTitle = resolveTitle(stripBasename(location.pathname));
@@ -91,7 +136,7 @@ export function AppLayout() {
           theme="dark"
           mode="inline"
           selectedKeys={[selectedKey]}
-          items={MENU_ITEMS}
+          items={menuItems}
           onClick={({ key }) => navigate(key)}
         />
       </Sider>

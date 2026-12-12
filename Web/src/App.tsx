@@ -32,6 +32,9 @@ const LyricsPage = lazy(() =>
   import('./pages/LyricsPage').then((m) => ({ default: m.LyricsPage })),
 );
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() =>
+  import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })),
+);
 
 /** 路由切换回到顶部。 */
 function ScrollToTop() {
@@ -58,6 +61,7 @@ export function App() {
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
             {/* 分享链接：游客也能进入，能否看到由服务端按可见性判定 */}
             <Route element={<AppShell />}>
               <Route path="play/:id" element={<PlayPage />} />

@@ -104,6 +104,8 @@ export interface Me extends User {
 export interface UpdateMePayload {
   display_name?: string;
   handle?: string;
+  /** 修改自己的邮箱（登录验证码收件地址） */
+  email?: string;
   color_scheme?: ColorScheme;
   locale?: string;
   nav_style?: UIStyle;

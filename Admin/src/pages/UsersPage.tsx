@@ -39,6 +39,7 @@ interface UserFormValues {
   role: Role;
   status?: UserStatus;
   upload_limit_bytes?: number | null;
+  password?: string;
 }
 
 const ROLE_OPTIONS = (Object.keys(ROLE_LABELS) as Role[]).map((role) => ({
@@ -170,6 +171,10 @@ export function UsersPage() {
         if (limit !== editing.upload_limit_bytes) {
           payload.upload_limit_bytes = limit;
         }
+        const email = values.email?.trim().toLowerCase() ?? '';
+        if (email && email !== (editing.email ?? '').toLowerCase()) {
+          payload.email = email;
+        }
 
         if (Object.keys(payload).length === 0) {
           message.info('没有需要保存的修改');
@@ -189,6 +194,8 @@ export function UsersPage() {
         };
         const displayName = values.display_name?.trim();
         if (displayName) payload.display_name = displayName;
+        const password = values.password?.trim();
+        if (password) payload.password = password;
 
         const created = await createUser(payload);
         message.success(`用户 ${created.handle} 已创建`);
@@ -433,8 +440,24 @@ export function UsersPage() {
               <Form.Item label="handle">
                 <Input value={editing.handle} disabled />
               </Form.Item>
-              <Form.Item label="邮箱">
-                <Input value={editing.email} disabled />
+              <Form.Item
+                name="email"
+                label="邮箱"
+                rules={[
+                  { required: true, message: '请输入邮箱' },
+                  { type: 'email', message: '请输入有效的邮箱地址' },
+                ]}
+                extra="用于接收登录验证码与审核通知，改完立即生效"
+              >
+                <Input placeholder="user@example.com" />
+              </Form.Item>
+              <Form.Item
+                name="password"
+                label="初始密码"
+                rules={[{ min: 8, message: '至少 8 位' }]}
+                extra="可留空：留空则该账号只能用邮箱验证码登录，登录后自行设置密码"
+              >
+                <Input.Password placeholder="留空则不设置密码" autoComplete="new-password" />
               </Form.Item>
             </>
           ) : (

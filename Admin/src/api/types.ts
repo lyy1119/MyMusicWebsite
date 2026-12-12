@@ -129,6 +129,8 @@ export interface CreateUserRequest {
   role: Role;
   display_name?: string;
   upload_limit_bytes?: number;
+  /** 可选：直接设置初始登录密码；留空则只能用邮箱验证码登录 */
+  password?: string;
 }
 
 export interface UpdateUserRequest {
@@ -136,6 +138,29 @@ export interface UpdateUserRequest {
   role?: Role;
   status?: 'active' | 'suspended';
   upload_limit_bytes?: number;
+  /** 修改用户邮箱 */
+  email?: string;
+}
+
+/** 注册申请（访客提交，管理员审核） */
+export interface RegistrationRequest {
+  id: string;
+  handle: string;
+  email: string;
+  note: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  reject_reason: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface RegistrationPage {
+  items: RegistrationRequest[];
+  total: number;
+  page: number;
+  page_size: number;
+  pending: number;
 }
 
 export interface ListUsersParams {

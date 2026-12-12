@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/lyy1119/MyMusicWebsite/internal/auth"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
@@ -55,6 +56,9 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		Role             string  `json:"role"`
 		DisplayName      *string `json:"display_name"`
 		UploadLimitBytes *int64  `json:"upload_limit_bytes"`
+		// Password 可选：管理员可以直接设初始登录密码；
+		// 留空则该账号只能用邮箱验证码登录，之后自行设置密码
+		Password *string `json:"password"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -98,11 +102,27 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 密码：给了就设（8-128 位），没给就留空（只能邮箱验证码登录）
+	var passwordHash string
+	if body.Password != nil && strings.TrimSpace(*body.Password) != "" {
+		if len(*body.Password) < 8 || len(*body.Password) > 128 {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "密码长度需在 8-128 位",
+				[]fieldErr{{Field: "password", Code: "invalid", Message: "8-128 位"}})
+			return
+		}
+		hash, err := auth.HashPassword(*body.Password)
+		if err != nil {
+			writeProblem(w, http.StatusInternalServerError, "密码处理失败", err.Error())
+			return
+		}
+		passwordHash = hash
+	}
+
 	created, err := s.store.CreateUser(r.Context(), store.User{
 		ID: uuid.NewString(), Handle: body.Handle, Email: body.Email,
 		DisplayName: body.DisplayName, Role: body.Role, Status: "pending",
 		UploadLimitBytes: limit,
-	}, "")
+	}, passwordHash)
 	if errors.Is(err, store.ErrConflict) {
 		writeProblem(w, http.StatusConflict, "用户已存在", "该用户 ID 或邮箱已被占用")
 		return
@@ -114,7 +134,10 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 
 	actor := userFrom(r)
 	s.store.InsertAudit(r.Context(), actor.ID, "user.create", "user", created.ID,
-		map[string]any{"handle": created.Handle, "email": created.Email, "role": created.Role}, clientIP(r), r.UserAgent())
+		map[string]any{
+			"handle": created.Handle, "email": created.Email, "role": created.Role,
+			"password_set": passwordHash != "",
+		}, clientIP(r), r.UserAgent())
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -135,6 +158,8 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		Role             *string `json:"role"`
 		Status           *string `json:"status"`
 		UploadLimitBytes *int64  `json:"upload_limit_bytes"`
+		// Email 管理员可直接改用户邮箱
+		Email *string `json:"email"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -142,6 +167,15 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	patch := store.UserPatch{DisplayName: body.DisplayName}
+	if body.Email != nil {
+		email := strings.ToLower(strings.TrimSpace(*body.Email))
+		if !validEmail(email) {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "邮箱格式不正确",
+				[]fieldErr{{Field: "email", Code: "invalid", Message: "格式不合法"}})
+			return
+		}
+		patch.Email = &email
+	}
 	if body.Role != nil {
 		if *body.Role != "admin" && *body.Role != "user" && *body.Role != "audience" {
 			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "角色不合法",
@@ -177,6 +211,10 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updated, err := s.store.UpdateUser(r.Context(), id, patch)
+	if errors.Is(err, store.ErrConflict) {
+		writeProblem(w, http.StatusConflict, "邮箱已被占用", "换一个邮箱试试")
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		writeProblem(w, http.StatusNotFound, "用户不存在", "")
 		return

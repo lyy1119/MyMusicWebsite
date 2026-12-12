@@ -284,6 +284,8 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Handle      *string `json:"handle"`
 		DisplayName *string `json:"display_name"`
+		// Email 用户自助修改邮箱
+		Email       *string `json:"email"`
 		ColorScheme *string `json:"color_scheme"`
 		Locale      *string `json:"locale"`
 		NavStyle    *string `json:"nav_style"`
@@ -301,6 +303,17 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	patch := store.UserPatch{}
+	if body.Email != nil {
+		email := strings.ToLower(strings.TrimSpace(*body.Email))
+		if !validEmail(email) {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "邮箱格式不正确",
+				[]fieldErr{{Field: "email", Code: "invalid", Message: "格式不合法"}})
+			return
+		}
+		if email != strings.ToLower(me.Email) {
+			patch.Email = &email
+		}
+	}
 	if body.Handle != nil {
 		if me.Role == "audience" {
 			writeProblem(w, http.StatusForbidden, "无权限", "听众角色不允许修改用户 ID")
@@ -397,7 +410,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 
 	updated, err := s.store.UpdateUser(r.Context(), me.ID, patch)
 	if errors.Is(err, store.ErrConflict) {
-		writeProblem(w, http.StatusConflict, "用户 ID 已被占用", "换一个试试")
+		writeProblem(w, http.StatusConflict, "已被占用", "用户 ID 或邮箱已被其他人使用")
 		return
 	}
 	if err != nil {

@@ -40,6 +40,10 @@ export function SettingsPage() {
   const [savingName, setSavingName] = useState(false);
   const [nameSaved, setNameSaved] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailDraft, setEmailDraft] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [styleBusy, setStyleBusy] = useState(false);
   const [accentBusy, setAccentBusy] = useState(false);
@@ -51,6 +55,29 @@ export function SettingsPage() {
   useEffect(() => {
     setDisplayName(me?.display_name ?? '');
   }, [me?.display_name]);
+
+  async function handleSaveEmail(event: FormEvent) {
+    event.preventDefault();
+    const next = emailDraft.trim();
+    if (!next) {
+      setEmailError('邮箱不能为空');
+      return;
+    }
+    if (next.toLowerCase() === (me?.email ?? '').toLowerCase()) {
+      setEmailOpen(false);
+      return;
+    }
+    setEmailBusy(true);
+    setEmailError(null);
+    try {
+      await saveMe({ email: next });
+      setEmailOpen(false);
+    } catch (err: unknown) {
+      setEmailError(getErrorMessage(err, '修改邮箱失败'));
+    } finally {
+      setEmailBusy(false);
+    }
+  }
 
   async function handleSaveName(event: FormEvent) {
     event.preventDefault();
@@ -132,7 +159,12 @@ export function SettingsPage() {
                   </div>
                   <div className="kv__row">
                     <dt>邮箱</dt>
-                    <dd>{me.email}</dd>
+                    <dd className="kv__row-action">
+                      <span>{me.email}</span>
+                      <button type="button" className="link-btn" onClick={() => setEmailOpen(true)}>
+                        修改邮箱
+                      </button>
+                    </dd>
                   </div>
                   <div className="kv__row">
                     <dt>登录密码</dt>
@@ -377,6 +409,50 @@ export function SettingsPage() {
           )}
         </div>
       </div>
+
+      {emailOpen && (
+        <div className="modal" role="dialog" aria-modal="true" aria-label="修改邮箱">
+          <div className="modal__panel">
+            <h2 className="modal__title">修改邮箱</h2>
+            <p className="field__hint">
+              邮箱用于接收登录验证码与审核通知，改完立即生效；登录时用新邮箱获取验证码。
+            </p>
+            <form className="form" onSubmit={handleSaveEmail}>
+              <label className="field">
+                <span className="field__label">新邮箱</span>
+                <input
+                  className="input"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  value={emailDraft}
+                  onChange={(event) => setEmailDraft(event.target.value)}
+                  disabled={emailBusy}
+                  required
+                />
+              </label>
+              {emailError && (
+                <p className="form__error" role="alert">
+                  {emailError}
+                </p>
+              )}
+              <div className="panel__actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  onClick={() => setEmailOpen(false)}
+                  disabled={emailBusy}
+                >
+                  取消
+                </button>
+                <button className="btn btn--primary" type="submit" disabled={emailBusy}>
+                  {emailBusy ? '保存中…' : '保存'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {passwordOpen && (
         <PasswordDialog

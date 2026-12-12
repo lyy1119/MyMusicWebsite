@@ -39,6 +39,8 @@ type Server struct {
 	// gcTrigger / transcodeKick 由 main 注入：用来在入队后立即驱动对应 worker
 	gcTrigger     func(ctx context.Context)
 	transcodeKick func(ctx context.Context)
+	// registerLimiter 注册接口的内存限流（同一 IP 每小时 5 次）
+	registerLimiter *ipRateLimiter
 }
 
 // SetGCTrigger 注入回收协程的立即执行钩子。
@@ -48,7 +50,10 @@ func (s *Server) SetGCTrigger(fn func(ctx context.Context)) { s.gcTrigger = fn }
 func (s *Server) SetTranscodeKick(fn func(ctx context.Context)) { s.transcodeKick = fn }
 
 func New(cfg config.Config, st *store.Store, kv cache.KV, a *auth.Service, m *mail.Sender, log *slog.Logger) (*Server, error) {
-	s := &Server{cfg: cfg, store: st, kv: kv, auth: a, mail: m, log: log, started: time.Now()}
+	s := &Server{
+		cfg: cfg, store: st, kv: kv, auth: a, mail: m, log: log, started: time.Now(),
+		registerLimiter: newIPRateLimiter(),
+	}
 	if err := s.initUploads(); err != nil {
 		return nil, err
 	}
@@ -85,6 +90,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/config", s.handlePublicConfig)
 
 	mux.HandleFunc("POST /api/auth/request-code", s.handleRequestCode)
+	// 公开注册：提交申请，管理员在后台审核
+	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/refresh", s.handleRefresh)
 	mux.HandleFunc("POST /api/auth/logout", s.authed(s.handleLogout))
@@ -135,6 +142,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/me/history/{entryId}", s.authed(s.handleDeleteHistoryItem))
 	mux.HandleFunc("PATCH /api/me", s.authed(s.handleUpdateMe))
 	mux.HandleFunc("POST /api/me/password", s.authed(s.handleSetPassword))
+
+	mux.HandleFunc("GET /api/registrations", s.adminOnly(s.handleListRegistrations))
+	mux.HandleFunc("GET /api/registrations/pending", s.adminOnly(s.handlePendingRegistrations))
+	mux.HandleFunc("POST /api/registrations/{id}/approve", s.adminOnly(s.handleApproveRegistration))
+	mux.HandleFunc("POST /api/registrations/{id}/reject", s.adminOnly(s.handleRejectRegistration))
 
 	mux.HandleFunc("GET /api/users", s.adminOnly(s.handleListUsers))
 	mux.HandleFunc("POST /api/users", s.adminOnly(s.handleCreateUser))

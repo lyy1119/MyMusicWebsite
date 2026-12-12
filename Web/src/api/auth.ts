@@ -38,3 +38,14 @@ export async function setPassword(payload: {
   });
   return data;
 }
+
+export interface RegisterPayload {
+  handle: string;
+  email: string;
+  note?: string;
+}
+
+/** 提交注册申请（公开接口，管理员审核后才会创建账号）。 */
+export async function submitRegistration(payload: RegisterPayload): Promise<void> {
+  await api.post('/auth/register', payload);
+}
