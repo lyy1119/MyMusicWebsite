@@ -307,6 +307,8 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          # 装配式：复用上游已构建的二进制与前端产物，避免 arm64 在 QEMU 里跑 npm/go 构建
+          file: Dockerfile.prebuilt
           platforms: ${{ steps.version.outputs.is_release == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
           push: ${{ steps.version.outputs.is_release == 'true' }}
           load: ${{ steps.version.outputs.is_release != 'true' }}

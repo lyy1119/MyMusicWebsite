@@ -18,7 +18,7 @@ BUILDFLAGS := -trimpath -ldflags "$(LDFLAGS)"
 
 IMAGE   ?= mymusicwebsite:local
 
-.PHONY: help build build-linux build-all web-package docker-artifacts run vet test fmt check admin-install admin-dev admin-build web-install web-dev web-build frontend-build docker-build docker-run docker-up docker-down clean
+.PHONY: help build build-linux build-all web-package docker-artifacts docker-build-prebuilt run vet test fmt check admin-install admin-dev admin-build web-install web-dev web-build frontend-build docker-build docker-run docker-up docker-down clean
 
 help:
 	@echo "make build          本机静态编译到 ./$(BINARY)"
@@ -35,7 +35,8 @@ help:
 	@echo "make web-package    把 Web/dist + Admin/dist 打成可直接解压使用的静态资源包"
 	@echo "make frontend-build 一次构建管理台 + 主站"
 	@echo "make docker-artifacts 构建当前平台的前端产物与二进制到 dist/docker/<arch>/"
-	@echo "make docker-build   本地构建镜像（只装配，不在容器里编译）"
+	@echo "make docker-build   一键构建镜像（容器内编译前端 + Go）"
+	@echo "make docker-build-prebuilt 装配式构建（复用 docker-artifacts，更快）"
 	@echo "make docker-up      docker compose 起 app + redis"
 	@echo "make clean          清理构建产物"
 
@@ -127,9 +128,13 @@ docker-artifacts: frontend-build
 	test -f dist/docker/$$ARCH/mymusicwebsite-Admin/dist/index.html; \
 	du -sh dist/docker/$$ARCH
 
-# 镜像只做装配，不在容器里编译（多架构时省掉 QEMU 里的 npm/go 构建）
-docker-build: docker-artifacts
+# 一键构建：容器内完成前端 + Go 构建，任何机器上都能直接跑
+docker-build:
 	docker build -t $(IMAGE) .
+
+# 装配式构建：复用 docker-artifacts 的产物，构建更快（CI 用的就是这条路）
+docker-build-prebuilt: docker-artifacts
+	docker build -f Dockerfile.prebuilt -t $(IMAGE) .
 
 docker-run:
 	docker run --rm -p 8080:8080 -v "$(CURDIR)/data:/data" --env-file .env $(IMAGE)

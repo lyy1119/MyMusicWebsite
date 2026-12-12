@@ -1,0 +1,49 @@
+# CI 专用：**装配式**运行时镜像（不在容器里编译）。
+#
+# 与 Dockerfile 的区别：
+#   Dockerfile         —— 一键构建，容器内跑 npm ci / go build，任何机器上 docker build 都能出镜像，
+#                         但多架构（尤其 linux/arm64 走 QEMU）时非常慢。
+#   Dockerfile.prebuilt —— 只装配已经构建好的产物，CI 用它来做多架构推送。
+#
+# 输入目录（由 CI 的 binaries/web 任务或本地 make docker-artifacts 生成）：
+#   dist/docker/<arch>/mymusicwebsite        静态二进制（CGO 关闭）
+#   dist/docker/<arch>/mymusicwebsite-Web    内含 dist/
+#   dist/docker/<arch>/mymusicwebsite-Admin  内含 dist/
+#
+# 用法：
+#   docker build -f Dockerfile.prebuilt -t mymusicwebsite:local .
+
+FROM alpine:3.21
+
+# TARGETARCH 由 buildx 按 --platform 自动注入（amd64 / arm64）；
+# 直接用 docker build 时没有该变量，默认 amd64
+ARG TARGETARCH=amd64
+
+# su-exec 用于「以 root 修正挂载目录属主后降权运行」
+RUN apk add --no-cache ffmpeg ca-certificates tzdata su-exec \
+    && addgroup -S app && adduser -S -g app app
+
+WORKDIR /app
+
+COPY dist/docker/${TARGETARCH}/mymusicwebsite /usr/local/bin/mymusicwebsite
+COPY dist/docker/${TARGETARCH}/mymusicwebsite-Web /app/Web
+COPY dist/docker/${TARGETARCH}/mymusicwebsite-Admin /app/Admin
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+RUN chmod +x /usr/local/bin/mymusicwebsite /usr/local/bin/docker-entrypoint.sh
+
+ENV ADDR=:8080 \
+    DB_PATH=/data/app.db \
+    MEDIA_ROOT=/data/media \
+    ADMIN_DIST=/app/Admin/dist \
+    WEB_DIST=/app/Web/dist \
+    TZ=Asia/Shanghai
+
+RUN mkdir -p /data && chown -R app:app /data /app
+
+USER root
+
+EXPOSE 8080
+VOLUME ["/data"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["mymusicwebsite"]
