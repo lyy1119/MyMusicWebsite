@@ -378,10 +378,16 @@ func (s *Server) revoked(ctx context.Context, jti string) (string, bool) {
 }
 
 // isMediaReadPath 判断是否是需要支持 query token 的媒体只读路径。
+// isMediaReadPath 判断哪些只读媒体接口允许用 ?access_token= 查询参数认证。
+//
+// 这些接口会被直接放在 <audio>/<video>/<img> 的 src 或下载链接里，
+// 浏览器发起的是「无 Authorization 头」的导航/子资源请求，只能靠查询参数带令牌。
+// 注意 /download 也必须在内，否则点下载会变成 401（浏览器打开一个错误页）。
 func isMediaReadPath(path string) bool {
 	return strings.HasSuffix(path, "/stream") ||
 		strings.HasSuffix(path, "/cover") ||
-		strings.HasSuffix(path, "/lyrics")
+		strings.HasSuffix(path, "/lyrics") ||
+		strings.HasSuffix(path, "/download")
 }
 
 // bearerToken 取访问令牌。某些客户端（如 tus-js-client 同时用 headers 选项与

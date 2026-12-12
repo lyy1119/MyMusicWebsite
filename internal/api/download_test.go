@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,3 +89,44 @@ func writeMediaFile(env *testEnv, rel string, size int) error {
 }
 
 func strPtrOf(v string) *string { return &v }
+
+// TestDownloadAcceptsAccessTokenQuery 验证下载链接可以用 ?access_token= 认证。
+//
+// 浏览器点下载是「直接导航到 URL」，不会带 Authorization 头；
+// 前端把 access_token 放在查询串里，服务端必须认，否则会变成 401 错误页。
+func TestDownloadAcceptsAccessTokenQuery(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.mkUser("u-dlq", "dlqowner", "dlq@example.com", "user", "pass12345")
+	tok := env.login("dlqowner", "pass12345")
+
+	file := env.mkFile("file-dlq", "sha-dlq", "audio", "audio/mpeg")
+	if err := writeMediaFile(env, file.StoragePath, 1024); err != nil {
+		t.Fatalf("写媒体文件: %v", err)
+	}
+	// 私有条目 + 未开放下载：只有所有者本人通过查询令牌才能下
+	entry, err := env.st.CreateEntry(t.Context(), store.Entry{
+		ID: "e-dlq", Kind: "song", Title: "私有下载", OwnerID: owner.ID,
+		Visibility: "private", Status: "ready", Downloadable: true,
+	}, []store.NewRelation{{FileID: file.ID, Role: "audio", Quality: "hq", IsPrimary: true, Source: "upload"}})
+	if err != nil {
+		t.Fatalf("create entry: %v", err)
+	}
+
+	// 不带令牌 → 401
+	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("匿名应 401，实际 %d", rec.Code)
+	}
+	// 查询参数带令牌（浏览器的下载导航）→ 200
+	rec := env.do(http.MethodGet,
+		"/api/media/entries/"+entry.ID+"/download?quality=hq&access_token="+url.QueryEscape(tok), nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("带 access_token 的下载应 200，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	if rec.Body.Len() != 1024 {
+		t.Fatalf("下载内容应为 1024 字节，实际 %d", rec.Body.Len())
+	}
+	// Authorization 头依然有效（API 客户端路径不受影响）
+	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, tok); rec.Code != http.StatusOK {
+		t.Fatalf("用请求头认证应 200，实际 %d", rec.Code)
+	}
+}

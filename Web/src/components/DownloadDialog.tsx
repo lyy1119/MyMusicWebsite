@@ -1,4 +1,7 @@
+import { useState } from 'react';
+import { refreshSession } from '../api/client';
 import type { DownloadOption } from '../api/types';
+import { tokenExpiresAt, tokenStore } from '../auth/token';
 import { formatBytes, qualityLabel } from '../utils/format';
 import { downloadUrl } from '../utils/media';
 import { Icon } from './Icon';
@@ -20,14 +23,35 @@ export function DownloadDialog({ entryId, title, artist, options, onClose }: Dow
   const audio = options.filter((option) => option.kind === 'audio');
   const video = options.filter((option) => option.kind === 'video');
 
-  function startDownload(option: DownloadOption) {
-    const link = document.createElement('a');
-    link.href = downloadUrl(entryId, option.quality);
-    link.rel = 'noopener';
-    link.download = '';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  /**
+   * 下载是浏览器直接导航到 /download?access_token=...，无法带 Authorization 头，
+   * 所以令牌必须仍在有效期内；这里先做一次「快过期就刷新」，避免下载变成 401 错误页。
+   */
+  async function startDownload(option: DownloadOption) {
+    if (busy) return;
+    setBusy(option.quality);
+    try {
+      const token = tokenStore.getAccessToken();
+      const exp = tokenExpiresAt(token);
+      if (exp > 0 && exp * 1000 - Date.now() < 60_000) {
+        try {
+          await refreshSession();
+        } catch {
+          // 刷新失败就用旧令牌，服务端会给 401，用户可重新登录
+        }
+      }
+      const link = document.createElement('a');
+      link.href = downloadUrl(entryId, option.quality);
+      link.rel = 'noopener';
+      link.download = '';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      setBusy(null);
+    }
   }
 
   return (
@@ -51,7 +75,12 @@ export function DownloadDialog({ entryId, title, artist, options, onClose }: Dow
           <ul className="download-list">
             {audio.map((option) => (
               <li key={option.quality}>
-                <button type="button" className="download-list__item" onClick={() => startDownload(option)}>
+                <button
+                  type="button"
+                  className="download-list__item"
+                  disabled={busy === option.quality}
+                  onClick={() => void startDownload(option)}
+                >
                   <Icon name="download" size={16} />
                   <span className="download-list__label">{option.label || qualityLabel(option.quality)}</span>
                   <span className="download-list__meta">
@@ -71,7 +100,12 @@ export function DownloadDialog({ entryId, title, artist, options, onClose }: Dow
           <ul className="download-list">
             {video.map((option) => (
               <li key={option.quality}>
-                <button type="button" className="download-list__item" onClick={() => startDownload(option)}>
+                <button
+                  type="button"
+                  className="download-list__item"
+                  disabled={busy === option.quality}
+                  onClick={() => void startDownload(option)}
+                >
                   <Icon name="download" size={16} />
                   <span className="download-list__label">{option.label}</span>
                   <span className="download-list__meta">
