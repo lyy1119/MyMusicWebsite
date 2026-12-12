@@ -1,44 +1,35 @@
-# 多阶段构建：前端静态资源 → 静态编译的 Go 单文件 → Alpine + ffmpeg 运行时。
-# 对应 Readme 1.6「现场编译部署」：不提供预打包的臃肿镜像。
+# 运行时镜像：**不在镜像里编译**。
+#
+# 前端产物与 Go 二进制都由 CI（或本地 make）先构建好，这里只做装配：
+#   dist/docker/<arch>/mymusicwebsite   静态二进制（CGO 关闭，不依赖 libc）
+#   dist/docker/<arch>/Web/dist         主站静态资源
+#   dist/docker/<arch>/Admin/dist       管理后台静态资源
+#
+# 这样多架构构建时，arm64 只需要跑一次很小的 apk 安装，
+# 不用在 QEMU 里模拟 npm ci / go build（那会拖到几十分钟甚至几小时）。
+#
+# 本地用法：
+#   make docker-artifacts      # 构建当前平台的前端 + 二进制到 dist/docker/<arch>/
+#   make docker-build          # 组装镜像（等价于上面的 + docker build）
 
-# ---------- 1. 管理后台静态资源 ----------
-FROM node:22-alpine AS admin
-WORKDIR /src/Admin
-COPY Admin/package.json Admin/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY Admin/ ./
-RUN npm run build
-
-# ---------- 1b. 主站 PWA 静态资源 ----------
-FROM node:22-alpine AS web
-WORKDIR /src/Web
-COPY Web/package.json Web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY Web/ ./
-RUN npm run build
-
-# ---------- 2. Go 静态编译（CGO 关闭，产物不依赖 libc）----------
-FROM golang:1.27-alpine AS build
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o /out/mymusicwebsite .
-
-# ---------- 3. 运行时 ----------
 FROM alpine:3.21
+
+# TARGETARCH 由 buildx 按 --platform 自动注入（amd64 / arm64）；
+# 直接用 docker build 时没有该变量，默认 amd64
+ARG TARGETARCH=amd64
+
 # su-exec 用于「以 root 修正挂载目录属主后降权运行」
 RUN apk add --no-cache ffmpeg ca-certificates tzdata su-exec \
     && addgroup -S app && adduser -S -G app app
 
 WORKDIR /app
-COPY --from=build /out/mymusicwebsite /usr/local/bin/mymusicwebsite
-COPY --from=admin /src/Admin/dist /app/Admin/dist
-COPY --from=web /src/Web/dist /app/Web/dist
 
-# 入口脚本：root 启动时修正 /data 属主后降权到 app，避免绑定挂载目录不可写
+COPY dist/docker/${TARGETARCH}/mymusicwebsite /usr/local/bin/mymusicwebsite
+COPY dist/docker/${TARGETARCH}/mymusicwebsite-Web /app/Web
+COPY dist/docker/${TARGETARCH}/mymusicwebsite-Admin /app/Admin
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+RUN chmod +x /usr/local/bin/mymusicwebsite /usr/local/bin/docker-entrypoint.sh
 
 ENV ADDR=:8080 \
     DB_PATH=/data/app.db \

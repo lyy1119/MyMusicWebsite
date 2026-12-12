@@ -213,7 +213,9 @@ jobs:
   # ---------------------------------------------------------------- Docker 镜像
   docker:
     name: 构建 Docker 镜像
-    needs: test
+    # 依赖已构建好的二进制与前端产物：镜像里不再编译，
+    # 因此 arm64 不需要在 QEMU 里跑 npm ci / go build（之前会卡很久）
+    needs: [binaries, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -245,6 +247,49 @@ jobs:
               echo "TAGS"
             } >> "$GITHUB_OUTPUT"
           fi
+
+      - name: 下载构建产物（二进制 + 前端包）
+        uses: actions/download-artifact@v4
+        with:
+          path: _dl
+          merge-multiple: false
+
+      - name: 组装镜像构建上下文
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist/docker && mkdir -p dist/docker/amd64 dist/docker/arm64
+
+          # 1) Linux 二进制（产物名形如 MyMusicWebsite-<version>-amd64，Windows 带 .exe）
+          for arch in amd64 arm64; do
+            src=$(find _dl -type f -name "${BINARY_NAME}-*-${arch}" ! -name '*.exe' | head -1)
+            if [ -z "$src" ]; then
+              echo "找不到 linux/${arch} 二进制，现有产物："
+              find _dl -type f | sort
+              exit 1
+            fi
+            install -m 0755 "$src" "dist/docker/${arch}/mymusicwebsite"
+            echo "linux/${arch} ← $src"
+          done
+
+          # 2) 前端静态资源：从 web 任务的 tar.gz 里解出 Web/ 与 Admin/
+          tarball=$(find _dl -type f -name 'mymusicwebsite-web-*.tar.gz' | head -1)
+          if [ -z "$tarball" ]; then
+            echo "找不到前端资源包，现有产物："
+            find _dl -type f | sort
+            exit 1
+          fi
+          tmp="$(mktemp -d)"
+          tar -xzf "$tarball" -C "$tmp"
+          test -f "$tmp/Web/dist/index.html" || { echo "前端包里缺少 Web/dist/index.html"; exit 1; }
+          test -f "$tmp/Admin/dist/index.html" || { echo "前端包里缺少 Admin/dist/index.html"; exit 1; }
+          for arch in amd64 arm64; do
+            cp -r "$tmp/Web" "dist/docker/${arch}/mymusicwebsite-Web"
+            cp -r "$tmp/Admin" "dist/docker/${arch}/mymusicwebsite-Admin"
+          done
+          rm -rf "$tmp"
+
+          du -sh dist/docker/*/* | sort
 
       - name: 准备 Buildx
         uses: docker/setup-buildx-action@v3
@@ -280,7 +325,6 @@ jobs:
         run: |
           echo "已推送："
           echo "  ${IMAGE_NAME}:${{ steps.version.outputs.image_tag }}"
-          echo "  ${IMAGE_NAME}:latest"
 
       # 非发布构建（push main）：镜像不推仓库，改为导出 tar.gz 供本地测试下载
       - name: 导出镜像为 tar.gz
@@ -289,12 +333,10 @@ jobs:
         run: |
           SRC="${IMAGE_NAME}:${{ steps.version.outputs.image_tag }}"
           LOCAL="mymusicwebsite:${{ steps.version.outputs.version }}"
-          # 构建时用的标签是 ghcr.io/...，这里额外打一个简短本地标签，方便 docker load 后直接运行
           docker tag "$SRC" "$LOCAL"
           OUT="mymusicwebsite-${{ steps.version.outputs.version }}-amd64.tar.gz"
           docker save "$LOCAL" | gzip -9 > "$OUT"
           ls -lh "$OUT"
-          echo "本地导入：docker load -i $OUT && docker run -d -p 8080:8080 -v /srv/mmw:/data -e JWT_SECRET=xxx $LOCAL"
 
       - name: 上传镜像产物
         if: steps.version.outputs.is_release != 'true'

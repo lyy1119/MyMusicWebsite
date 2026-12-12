@@ -2,7 +2,6 @@
 .gitignore
 .toolchain
 data
-dist
 mymusicwebsite
 mymusicwebsite-*
 Admin/node_modules
@@ -14,3 +13,8 @@ Web/dist
 *.db
 *.db-shm
 *.db-wal
+
+# dist/docker 是镜像装配的输入（必须保留），其余打包产物不用进上下文
+dist/web-pkg
+dist/mymusicwebsite-web-*.tar.gz
+dist/mymusicwebsite-web-*.zip

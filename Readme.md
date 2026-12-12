@@ -251,6 +251,7 @@ setx JWT_SECRET "abcdef"
 ```bash
 make frontend-build   # 构建 Web 与 Admin
 make build            # 编译 Go 单文件
+make docker-build     # 本地构建镜像（先准备 dist/docker/<arch>，容器里不再编译）
 docker compose up -d --build   # 或在本地构建镜像
 ```
 

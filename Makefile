@@ -18,7 +18,7 @@ BUILDFLAGS := -trimpath -ldflags "$(LDFLAGS)"
 
 IMAGE   ?= mymusicwebsite:local
 
-.PHONY: help build build-linux build-all web-package run vet test fmt check admin-install admin-dev admin-build web-install web-dev web-build frontend-build docker-build docker-run docker-up docker-down clean
+.PHONY: help build build-linux build-all web-package docker-artifacts run vet test fmt check admin-install admin-dev admin-build web-install web-dev web-build frontend-build docker-build docker-run docker-up docker-down clean
 
 help:
 	@echo "make build          本机静态编译到 ./$(BINARY)"
@@ -34,7 +34,8 @@ help:
 	@echo "make web-build      构建主站 PWA 到 Web/dist"
 	@echo "make web-package    把 Web/dist + Admin/dist 打成可直接解压使用的静态资源包"
 	@echo "make frontend-build 一次构建管理台 + 主站"
-	@echo "make docker-build   本地构建镜像（多阶段：前端构建 + 静态编译 + alpine/ffmpeg）"
+	@echo "make docker-artifacts 构建当前平台的前端产物与二进制到 dist/docker/<arch>/"
+	@echo "make docker-build   本地构建镜像（只装配，不在容器里编译）"
 	@echo "make docker-up      docker compose 起 app + redis"
 	@echo "make clean          清理构建产物"
 
@@ -112,7 +113,22 @@ web-package: frontend-build
 	@ls -lh $(DIST)/mymusicwebsite-web-$(VERSION).*
 
 
-docker-build:
+# 组装镜像所需的构建上下文：当前平台的前端产物 + 静态二进制
+# 目录结构与 CI 一致：dist/docker/<arch>/{mymusicwebsite,mymusicwebsite-Web,mymusicwebsite-Admin}
+docker-artifacts: frontend-build
+	@ARCH=$$(go env GOARCH 2>/dev/null || echo amd64); \
+	mkdir -p dist/docker/$$ARCH; \
+	CGO_ENABLED=0 GOOS=linux GOARCH=$$ARCH $(GO) build $(BUILDFLAGS) -o dist/docker/$$ARCH/mymusicwebsite . ; \
+	rm -rf dist/docker/$$ARCH/mymusicwebsite-Web dist/docker/$$ARCH/mymusicwebsite-Admin; \
+	mkdir -p dist/docker/$$ARCH/mymusicwebsite-Web dist/docker/$$ARCH/mymusicwebsite-Admin; \
+	cp -r Web/dist dist/docker/$$ARCH/mymusicwebsite-Web/dist; \
+	cp -r Admin/dist dist/docker/$$ARCH/mymusicwebsite-Admin/dist; \
+	test -f dist/docker/$$ARCH/mymusicwebsite-Web/dist/index.html; \
+	test -f dist/docker/$$ARCH/mymusicwebsite-Admin/dist/index.html; \
+	du -sh dist/docker/$$ARCH
+
+# 镜像只做装配，不在容器里编译（多架构时省掉 QEMU 里的 npm/go 构建）
+docker-build: docker-artifacts
 	docker build -t $(IMAGE) .
 
 docker-run:
