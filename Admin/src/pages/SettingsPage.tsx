@@ -27,6 +27,7 @@ interface SettingsFormValues {
   gc_retention_hours: number | null;
   lyrics_encoding: string;
   guest_access_enabled: boolean;
+  password_change_disabled: boolean;
 }
 
 const KNOWN_KEYS = [
@@ -36,6 +37,7 @@ const KNOWN_KEYS = [
   'gc_retention_hours',
   'lyrics_encoding',
   'guest_access_enabled',
+  'password_change_disabled',
 ];
 
 function toFormValues(settings: SiteSettings): SettingsFormValues {
@@ -52,6 +54,7 @@ function toFormValues(settings: SiteSettings): SettingsFormValues {
       typeof settings.lyrics_encoding === 'string' ? settings.lyrics_encoding : 'auto',
     guest_access_enabled:
       typeof settings.guest_access_enabled === 'boolean' ? settings.guest_access_enabled : true,
+    password_change_disabled: settings.password_change_disabled === true,
   };
 }
 
@@ -91,6 +94,7 @@ export function SettingsPage() {
       lyrics_encoding: values.lyrics_encoding,
       guest_access_enabled: values.guest_access_enabled,
       registration_open: values.registration_open,
+      password_change_disabled: values.password_change_disabled,
       default_upload_limit_bytes: values.default_upload_limit_bytes ?? -1,
       gc_retention_hours: values.gc_retention_hours ?? 0,
     };
@@ -196,6 +200,15 @@ export function SettingsPage() {
             extra="开启后，未登录的游客可以通过分享链接打开「公开」的作品；「共享」的作品仍需登录。关闭则所有作品都必须登录后访问。"
           >
             <Switch checkedChildren="允许" unCheckedChildren="禁止" />
+          </Form.Item>
+
+          <Form.Item
+            name="password_change_disabled"
+            label="禁止用户修改密码"
+            valuePropName="checked"
+            extra="开启后，普通用户不能再设置/修改/删除登录密码，只能用邮箱验证码登录；管理员不受此限制（避免把自己锁在外面）。"
+          >
+            <Switch checkedChildren="已禁止" unCheckedChildren="允许" />
           </Form.Item>
 
           <Form.Item

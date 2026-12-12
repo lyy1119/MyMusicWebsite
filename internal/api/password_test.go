@@ -171,3 +171,53 @@ func TestRequestCodeLogsWhenSMTPDisabled(t *testing.T) {
 		t.Fatalf("未知邮箱不应生成验证码：%s", buf.String())
 	}
 }
+
+// TestPasswordChangeCanBeDisabled 验证管理端关闭后，普通用户不能改密码，管理员不受影响。
+func TestPasswordChangeCanBeDisabled(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-pw", "pwuser", "pw@example.com", "user", "pass12345")
+	userTok := env.login("pwuser", "pass12345")
+	env.mkUser("u-pwadm", "pwadmin", "pwadm@example.com", "admin", "pass12345")
+	adminTok := env.login("pwadmin", "pass12345")
+
+	// 关闭前：普通用户能拿到「需要验证码」之类的正常响应（这里只验证不被 403 拦住）
+	if rec := env.do(http.MethodPost, "/api/me/password", map[string]string{"code": "", "new_password": ""}, userTok); rec.Code == http.StatusForbidden {
+		t.Fatalf("关闭前不应 403，实际 %d", rec.Code)
+	}
+
+	// 管理员打开开关
+	rec := env.do(http.MethodPatch, "/api/admin/settings", map[string]any{"password_change_disabled": true}, adminTok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("保存设置应 200，实际 %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 普通用户：被拒绝
+	rec = env.do(http.MethodPost, "/api/me/password", map[string]string{"code": "123456", "new_password": "newpass123"}, userTok)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("关闭后普通用户应 403，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "密码修改已关闭") {
+		t.Fatalf("错误信息应说明被关闭: %s", rec.Body.String())
+	}
+
+	// 管理员：不被这条规则拦住
+	if rec := env.do(http.MethodPost, "/api/me/password", map[string]string{"code": "123456", "new_password": "newpass123"}, adminTok); rec.Code == http.StatusForbidden {
+		t.Fatalf("管理员不应被 403 拦住，实际 %d %s", rec.Code, rec.Body.String())
+	}
+
+	// /api/me 会把开关带给前端（普通用户 true，管理员 false）
+	me := decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, userTok).Body.Bytes())
+	if me["password_change_disabled"] != true {
+		t.Fatalf("普通用户的 /api/me 应带 password_change_disabled=true，实际 %v", me["password_change_disabled"])
+	}
+	meAdmin := decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, adminTok).Body.Bytes())
+	if meAdmin["password_change_disabled"] != false {
+		t.Fatalf("管理员的 /api/me 应为 false，实际 %v", meAdmin["password_change_disabled"])
+	}
+
+	// 公开配置也带上（前端首屏可用）
+	if rec := env.do(http.MethodGet, "/api/config", nil, ""); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), "password_change_disabled") {
+		t.Fatalf("公开配置应包含该开关，实际 %d %s", rec.Code, rec.Body.String())
+	}
+}

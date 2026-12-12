@@ -97,6 +97,8 @@ export interface Quota {
 
 /** GET/PATCH /api/me：user + preferences + quota */
 export interface Me extends User {
+  /** 站点是否关闭了「修改密码」（管理员不受影响） */
+  password_change_disabled?: boolean;
   preferences: Preferences;
   quota: Quota;
 }

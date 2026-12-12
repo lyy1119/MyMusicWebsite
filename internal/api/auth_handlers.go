@@ -225,6 +225,8 @@ type meResponse struct {
 	store.User
 	Preferences mePreferences `json:"preferences"`
 	Quota       meQuota       `json:"quota"`
+	// PasswordChangeDisabled 站点是否关闭了「修改密码」；前端据此隐藏入口
+	PasswordChangeDisabled bool `json:"password_change_disabled"`
 }
 
 type mePreferences struct {
@@ -250,9 +252,10 @@ type meQuota struct {
 	UsedBytes  int64 `json:"used_bytes"`
 }
 
-func newMeResponse(u store.User, prefs store.Preferences) meResponse {
+func newMeResponse(u store.User, prefs store.Preferences, passwordChangeDisabled bool) meResponse {
 	return meResponse{
-		User: u,
+		User:                   u,
+		PasswordChangeDisabled: passwordChangeDisabled,
 		Preferences: mePreferences{
 			ColorScheme:          prefs.ColorScheme,
 			Locale:               prefs.Locale,
@@ -276,7 +279,9 @@ func (s *Server) handleGetMe(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, newMeResponse(*me, prefs))
+	// 管理员自己不显示"已关闭"（对他没限制）
+	disabled := me.Role != "admin" && s.passwordChangeDisabled(r)
+	writeJSON(w, http.StatusOK, newMeResponse(*me, prefs, disabled))
 }
 
 func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
@@ -423,7 +428,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.InsertAudit(r.Context(), me.ID, "profile.update", "user", me.ID, nil, clientIP(r), r.UserAgent())
-	writeJSON(w, http.StatusOK, newMeResponse(updated, prefs))
+	writeJSON(w, http.StatusOK, newMeResponse(updated, prefs, updated.Role != "admin" && s.passwordChangeDisabled(r)))
 }
 
 // ---------------------------------------------------------------- 工具
@@ -451,10 +456,26 @@ func clientIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
+// passwordChangeDisabled 读取站点设置：是否禁止普通用户修改密码。
+func (s *Server) passwordChangeDisabled(r *http.Request) bool {
+	settings, err := s.store.GetSettings(r.Context())
+	if err != nil {
+		return false
+	}
+	disabled, _ := settings["password_change_disabled"].(bool)
+	return disabled
+}
+
 // handleSetPassword 设置 / 修改 / 删除登录密码。
 // 安全要求（Readme 1.2）：必须先用邮箱验证码二次校验；new_password 传空串表示删除密码。
 func (s *Server) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 	me := userFrom(r)
+	// 管理端可以整体关闭「修改密码」；管理员自己不受限制，避免把自己锁在外面
+	if me.Role != "admin" && s.passwordChangeDisabled(r) {
+		writeProblem(w, http.StatusForbidden, "密码修改已关闭",
+			"管理员暂时关闭了密码修改，请使用邮箱验证码登录")
+		return
+	}
 	var body struct {
 		Code        string `json:"code"`
 		NewPassword string `json:"new_password"`

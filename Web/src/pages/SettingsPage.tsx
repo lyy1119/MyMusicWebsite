@@ -170,9 +170,17 @@ export function SettingsPage() {
                     <dt>登录密码</dt>
                     <dd className="kv__row-action">
                       <span>{me.has_password ? '已设置' : '未设置'}</span>
-                      <button type="button" className="link-btn" onClick={() => setPasswordOpen(true)}>
-                        {me.has_password ? '修改密码' : '设置密码'}
-                      </button>
+                      {me.password_change_disabled ? (
+                        <span className="muted">管理员已关闭密码修改</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => setPasswordOpen(true)}
+                        >
+                          {me.has_password ? '修改密码' : '设置密码'}
+                        </button>
+                      )}
                     </dd>
                   </div>
                 </dl>
