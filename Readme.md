@@ -6,6 +6,12 @@ Open Graph / Twitter Card / JSON-LD），分享链接在社交平台有正确的
 元数据对所有条目生效（含私有与共享），但播放内容本身仍按可见性鉴权。
 后端 Go 单文件可执行程序，前端 React PWA + Ant Design 管理台，数据用 SQLite，媒体处理用 FFmpeg。
 
+Demo: music.demo.lycarus.cn  
+账号： demo  
+密码： 0yrX40fb  
+
+公开共享测试： https://music.demo.lycarus.cn/play/a61b77f1-f2f6-4432-b6ec-4afc096882d6
+
 ---
 
 ## 获取与使用
