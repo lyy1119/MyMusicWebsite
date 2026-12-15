@@ -83,6 +83,14 @@ export function parseLrc(raw: string): ParsedLyrics {
   return { blocks, meta };
 }
 
+/**
+ * 歌词切换的提前量（秒）。
+ *
+ * 屏幕上的文字有约一帧的绘制延迟，完全按时间点切换会显得"慢半拍"，
+ * 所以留 50ms 的提前量；比原来的 80ms 更贴近 LRC 时间点。
+ */
+export const LYRIC_LEAD_SEC = 0.05;
+
 /** 二分找到当前时间对应的歌词块下标；早于第一块返回 -1。 */
 export function findActiveBlock(blocks: LyricBlock[], currentSeconds: number): number {
   if (blocks.length === 0) return -1;
@@ -91,7 +99,7 @@ export function findActiveBlock(blocks: LyricBlock[], currentSeconds: number): n
   let answer = -1;
   while (low <= high) {
     const mid = (low + high) >> 1;
-    if (blocks[mid].time <= currentSeconds + 0.08) {
+    if (blocks[mid].time <= currentSeconds + LYRIC_LEAD_SEC) {
       answer = mid;
       low = mid + 1;
     } else {

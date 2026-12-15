@@ -38,11 +38,12 @@ import {
   canUseVideoFullscreen,
   toggle as togglePlayback,
   playerStartsTrackFresh,
+  livePosition,
   usePlayer,
   useVideoSlot,
   type PlayMode,
 } from '../player';
-import { findActiveBlock, parseLrc, type LyricBlock } from '../utils/lrc';
+import { LYRIC_LEAD_SEC, findActiveBlock, parseLrc, type LyricBlock } from '../utils/lrc';
 import { coverUrl, hasVideoRelation } from '../utils/media';
 import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
@@ -403,10 +404,37 @@ export function PlayPage() {
   const playing = storeActive ? player.playing : false;
   const progressPercent =
     displayDuration > 0 ? Math.min(100, Math.max(0, (shownPosition / displayDuration) * 100)) : 0;
-  const activeIndex = useMemo(
+  // 兜底：暂停/拖动时按快照里的位置算（timeupdate 的频率就够）
+  const snapshotIndex = useMemo(
     () => (lyrics.length > 0 ? findActiveBlock(lyrics, shownPosition) : -1),
     [lyrics, shownPosition],
   );
+
+  // 播放中用 requestAnimationFrame 逐帧比对 position：
+  // timeupdate 只有约 4 次/秒（精度 ~250ms），对歌词太粗；
+  // 这里每帧读一次 media.currentTime，只在「当前歌词块变化」时才 setState，
+  // 所以既拿到 ~16ms 的切换精度，又不会 60fps 重渲染整个页面。
+  const [frameIndex, setFrameIndex] = useState<number | null>(null);
+  useEffect(() => {
+    if (!storeActive || !playing || lyrics.length === 0) {
+      setFrameIndex(null);
+      return;
+    }
+    let raf = 0;
+    let last = -2;
+    const tick = () => {
+      const index = findActiveBlock(lyrics, livePosition() + LYRIC_LEAD_SEC);
+      if (index !== last) {
+        last = index;
+        setFrameIndex(index);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [storeActive, playing, lyrics]);
+
+  const activeIndex = lyrics.length > 0 ? Math.min(frameIndex ?? snapshotIndex, lyrics.length - 1) : -1;
 
   const hasAudioRelation = entry?.relations?.some((relation) => relation.role === 'audio') ?? false;
   const hasVideo = entry ? hasVideoRelation(entry.relations) : false;

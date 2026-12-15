@@ -713,6 +713,20 @@ export function toggle(): void {
 }
 
 /** 手动 seek（进度条 / 点歌词）：只夹到 [0, duration-0.2]，不改变“从头播”的语义。 */
+/**
+ * 读取媒体元素的实时播放位置（秒）。
+ *
+ * `snapshot.currentSec` 只在 `timeupdate` 时更新（浏览器约 4 次/秒），
+ * 做歌词这种需要跟着画面走的场景太粗；这里直接读 `currentTime`，
+ * 配合 requestAnimationFrame 可达到「每帧一次」的精度（60Hz ≈ 16.7ms）。
+ */
+export function livePosition(): number {
+  if (!snapshot.current) return 0;
+  const media = activeEl();
+  const t = media.currentTime;
+  return Number.isFinite(t) && t > 0 ? t : 0;
+}
+
 export function seek(seconds: number): void {
   const media = activeEl();
   const duration = Number.isFinite(media.duration) ? media.duration : 0;
