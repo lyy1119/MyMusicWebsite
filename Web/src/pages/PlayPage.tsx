@@ -43,7 +43,7 @@ import {
   useVideoSlot,
   type PlayMode,
 } from '../player';
-import { LYRIC_LEAD_SEC, findActiveBlock, parseLrc, type LyricBlock } from '../utils/lrc';
+import { findActiveBlock, parseLrc, type LyricBlock } from '../utils/lrc';
 import { coverUrl, hasVideoRelation } from '../utils/media';
 import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
@@ -423,7 +423,8 @@ export function PlayPage() {
     let raf = 0;
     let last = -2;
     const tick = () => {
-      const index = findActiveBlock(lyrics, livePosition() + LYRIC_LEAD_SEC);
+      // 注意：提前量在 findActiveBlock 内部统一处理，这里不要再加一次
+      const index = findActiveBlock(lyrics, livePosition());
       if (index !== last) {
         last = index;
         setFrameIndex(index);
@@ -434,7 +435,11 @@ export function PlayPage() {
     return () => cancelAnimationFrame(raf);
   }, [storeActive, playing, lyrics]);
 
-  const activeIndex = lyrics.length > 0 ? Math.min(frameIndex ?? snapshotIndex, lyrics.length - 1) : -1;
+  // 拖动进度条时按拖动位置预览（seekDraft），否则用逐帧索引；越界做一层保护
+  const activeIndex =
+    lyrics.length === 0
+      ? -1
+      : Math.min(seekDraft != null ? snapshotIndex : (frameIndex ?? snapshotIndex), lyrics.length - 1);
 
   const hasAudioRelation = entry?.relations?.some((relation) => relation.role === 'audio') ?? false;
   const hasVideo = entry ? hasVideoRelation(entry.relations) : false;
