@@ -11,7 +11,7 @@ import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { DownloadDialog } from '../components/DownloadDialog';
-import { LyricsLines } from '../components/LyricsLines';
+import { LyricsPanel } from '../components/LyricsPanel';
 import { QualityMenu } from '../components/QualityMenu';
 import { ShareButton } from '../components/ShareButton';
 import { PlayQueueDialog } from '../components/PlayQueueDialog';
@@ -38,12 +38,11 @@ import {
   canUseVideoFullscreen,
   toggle as togglePlayback,
   playerStartsTrackFresh,
-  livePosition,
   usePlayer,
   useVideoSlot,
   type PlayMode,
 } from '../player';
-import { findActiveBlock, parseLrc, type LyricBlock } from '../utils/lrc';
+import { parseLrc, type LyricBlock } from '../utils/lrc';
 import { coverUrl, hasVideoRelation } from '../utils/media';
 import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
@@ -98,8 +97,6 @@ export function PlayPage() {
 
   const [lyrics, setLyrics] = useState<LyricBlock[]>([]);
   const [lyricsStatus, setLyricsStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
-  const lyricsBoxRef = useRef<HTMLDivElement | null>(null);
-  const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
 
   const storeActive = entry != null && player.current?.id === entry.id;
   const mode: PlayMode = storeActive
@@ -337,10 +334,10 @@ export function PlayPage() {
 
   /* ---------------------- 播放控制 ---------------------- */
 
-  function commitSeek(value: number) {
+  const commitSeek = useCallback((value: number) => {
     seek(value);
     setSeekDraft(null);
-  }
+  }, []);
 
   /**
    * 主播放键：一般就是播放/暂停。
@@ -404,43 +401,6 @@ export function PlayPage() {
   const playing = storeActive ? player.playing : false;
   const progressPercent =
     displayDuration > 0 ? Math.min(100, Math.max(0, (shownPosition / displayDuration) * 100)) : 0;
-  // 兜底：暂停/拖动时按快照里的位置算（timeupdate 的频率就够）
-  const snapshotIndex = useMemo(
-    () => (lyrics.length > 0 ? findActiveBlock(lyrics, shownPosition) : -1),
-    [lyrics, shownPosition],
-  );
-
-  // 播放中用 requestAnimationFrame 逐帧比对 position：
-  // timeupdate 只有约 4 次/秒（精度 ~250ms），对歌词太粗；
-  // 这里每帧读一次 media.currentTime，只在「当前歌词块变化」时才 setState，
-  // 所以既拿到 ~16ms 的切换精度，又不会 60fps 重渲染整个页面。
-  const [frameIndex, setFrameIndex] = useState<number | null>(null);
-  useEffect(() => {
-    if (!storeActive || !playing || lyrics.length === 0) {
-      setFrameIndex(null);
-      return;
-    }
-    let raf = 0;
-    let last = -2;
-    const tick = () => {
-      // 注意：提前量在 findActiveBlock 内部统一处理，这里不要再加一次
-      const index = findActiveBlock(lyrics, livePosition());
-      if (index !== last) {
-        last = index;
-        setFrameIndex(index);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [storeActive, playing, lyrics]);
-
-  // 拖动进度条时按拖动位置预览（seekDraft），否则用逐帧索引；越界做一层保护
-  const activeIndex =
-    lyrics.length === 0
-      ? -1
-      : Math.min(seekDraft != null ? snapshotIndex : (frameIndex ?? snapshotIndex), lyrics.length - 1);
-
   const hasAudioRelation = entry?.relations?.some((relation) => relation.role === 'audio') ?? false;
   const hasVideo = entry ? hasVideoRelation(entry.relations) : false;
   const canSwitchKind = hasAudioRelation && hasVideo;
@@ -459,14 +419,6 @@ export function PlayPage() {
   const queueIndex = player.index;
   const canSkip = queueLength > 1;
   const mediaError = storeActive ? player.error : null;
-
-  useEffect(() => {
-    const box = lyricsBoxRef.current;
-    const line = activeIndex >= 0 ? lineRefs.current[activeIndex] : null;
-    if (!box || !line) return;
-    const top = line.offsetTop - box.clientHeight / 2 + line.offsetHeight / 2;
-    box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-  }, [activeIndex]);
 
   useEffect(() => {
     setCoverBgFailed(false);
@@ -870,24 +822,13 @@ export function PlayPage() {
       </div>
 
       {entry.kind !== 'mv' && (
-        <section className="lyrics" aria-label="歌词">
-          <h2 className="panel__title">歌词</h2>
-          {lyricsStatus === 'loading' && <p className="lyrics__hint">歌词加载中…</p>}
-          {lyricsStatus === 'empty' && <p className="lyrics__hint">暂无歌词</p>}
-          {lyricsStatus === 'error' && <p className="lyrics__hint">歌词加载失败</p>}
-          {lyricsStatus === 'ready' && (
-            <div className="lyrics__box" ref={lyricsBoxRef}>
-              <LyricsLines
-                blocks={lyrics}
-                activeIndex={activeIndex}
-                onSeek={(seconds) => commitSeek(seconds)}
-                onBlockRef={(index, element) => {
-                  lineRefs.current[index] = element;
-                }}
-              />
-            </div>
-          )}
-        </section>
+        <LyricsPanel
+          blocks={lyrics}
+          status={lyricsStatus}
+          storeActive={storeActive}
+          seekDraft={seekDraft}
+          onSeek={commitSeek}
+        />
       )}
 
       {queueOpen && (

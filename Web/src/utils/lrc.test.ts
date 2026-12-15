@@ -88,3 +88,25 @@ describe('findActiveBlock', () => {
     expect(findActiveBlock([], 5)).toBe(-1);
   });
 });
+
+describe('短歌词（50-200ms）', () => {
+  it('50ms 间隔的三句都能被命中（不会跳过）', () => {
+    const { blocks } = parseLrc('[00:10.00]A\n[00:10.05]B\n[00:10.10]C');
+    expect(blocks).toHaveLength(3);
+    // 提前量 50ms：A 从 9.95 起，B 从 10.00 起，C 从 10.05 起
+    expect(findActiveBlock(blocks, 9.96)).toBe(0);
+    expect(findActiveBlock(blocks, 10.01)).toBe(1);
+    expect(findActiveBlock(blocks, 10.06)).toBe(2);
+  });
+
+  it('相邻短句各自的可显示窗口不被提前量压缩', () => {
+    const { blocks } = parseLrc('[00:10.00]A\n[00:10.05]B\n[00:10.15]C');
+    // A: [9.95, 10.00)，B: [10.00, 10.10)，C: [10.10, ...)
+    const inWindow = (t: number, index: number) => findActiveBlock(blocks, t) === index;
+    expect(inWindow(9.95, 0)).toBe(true);
+    expect(inWindow(9.99, 0)).toBe(true);
+    expect(inWindow(10.0, 1)).toBe(true);
+    expect(inWindow(10.09, 1)).toBe(true);
+    expect(inWindow(10.1, 2)).toBe(true);
+  });
+});

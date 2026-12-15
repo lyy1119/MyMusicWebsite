@@ -728,6 +728,19 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   会整块一起高亮、点击跳同一时间点
 - 无时间戳的续行**仍不支持**（按标准 LRC 忽略），需要双语请给每行各自的时间戳
 
+**同步机制（`Web/src/components/LyricsPanel.tsx`）**：
+
+- 独立的 `requestAnimationFrame` 循环，每帧调用 `player.getCurrentTime()` 直接读
+  `HTMLMediaElement.currentTime`，**不读** `currentSec`（那是 `timeupdate` 更新的，
+  浏览器约 4 次/秒）。`timeupdate` 只服务进度条等普通 UI
+- 循环内用闭包变量记录上一次索引，**只有索引变化才 `setState`**；
+  同一索引期间不产生任何 React 重渲染
+- `LyricsPanel` 用 `React.memo` 包，父组件因 `timeupdate` 重渲染不会带动歌词列表
+- 覆盖：暂停（降频到 150ms 一次）/ 恢复 / 切歌（`blocks` 变化重建循环）/ 拖动（draft 预览）/
+  倍速（按真实时间算）/ 缓冲（currentTime 不动）/ 页面隐藏（rAF 自动暂停，回前台首帧校准）
+- 短歌词（相邻间隔 < 350ms）：给容器加 `is-fast` 关掉高亮过渡，并用瞬时滚动，
+  保证 50–200ms 的句子也能完整显示；高亮切换与滚动动画解耦（滚动在 effect 里，不阻塞）
+
 ## 8. 测试
 
 Go 侧单测覆盖 8 个包（`go test ./...`，共 70+ 个用例）：

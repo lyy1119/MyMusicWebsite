@@ -1286,6 +1286,12 @@ img {
   opacity: 0.86;
 }
 
+/* 短歌词（与下一句间隔很小）时关掉高亮过渡，保证 50-200ms 的句子也能瞬间点亮 */
+.lyrics__box.is-fast .lyrics__line,
+.lyrics__box.is-fast .lyrics__line-text {
+  transition: none;
+}
+
 .lyrics__line {
   margin: 0;
   padding: 8px 6px;
