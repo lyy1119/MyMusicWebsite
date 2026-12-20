@@ -201,6 +201,15 @@ function syncTrack(force = false): void {
   lastPlaying = playing;
 }
 
+/** 连接失败时的排查提示（把常见的浏览器限制说清楚） */
+function connectionHint(): string {
+  const pageHttps = typeof location !== 'undefined' && location.protocol === 'https:';
+  if (pageHttps && settings.url.startsWith('ws://')) {
+    return '无法连接插件：当前页面是 HTTPS，浏览器可能会拦截 wss:// 以外的本地 ws:// 连接；请确认 Rainmeter 插件已加载、地址与端口正确，必要时改用 http 访问站点或在浏览器里允许本地网络访问';
+  }
+  return '无法连接插件：请确认 Rainmeter 已加载我的皮肤且插件监听在 ' + settings.url;
+}
+
 function scheduleReconnect(): void {
   if (!settings.enabled || reconnectTimer != null) return;
   const delay = reconnectDelay;
@@ -312,13 +321,16 @@ function connect(): void {
   };
   socket.onerror = () => {
     if (ws !== socket) return;
-    setDesktopBridgeStatus({ state: 'error', detail: '无法连接插件（请确认 Rainmeter 插件已加载）' });
+    setDesktopBridgeStatus({ state: 'error', detail: connectionHint() });
   };
-  socket.onclose = () => {
+  socket.onclose = (event) => {
     if (ws !== socket) return;
     ws = null;
     sessionId = null;
-    setDesktopBridgeStatus({ state: 'disconnected', detail: '' });
+    setDesktopBridgeStatus({
+      state: 'disconnected',
+      detail: event.code ? `${connectionHint()}（close code ${event.code}）` : connectionHint(),
+    });
     scheduleReconnect();
   };
 }

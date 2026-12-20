@@ -305,6 +305,20 @@ struct BridgeService {
   int port = 18765;
   std::string allowedOrigin;  // 空 = 不限制；可逗号分隔多个 Origin
 
+  // 诊断：最近一次错误/状态说明（由 Update 在 Rainmeter 线程里写日志，避免跨线程调用 RmLog）
+  std::string lastMessage;
+  void* logRm = nullptr;
+
+  void SetLogTarget(void* rm) {
+    std::lock_guard<std::mutex> lock(mutex);
+    logRm = rm;
+  }
+
+  void SetMessage(const std::string& text) {
+    std::lock_guard<std::mutex> lock(mutex);
+    lastMessage = text;
+  }
+
   // 服务端
   std::atomic<bool> running{false};
   SOCKET listenSocket = INVALID_SOCKET;
@@ -356,11 +370,14 @@ struct BridgeService {
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = htons((u_short)port);
     if (bind(listenSocket, (sockaddr*)&addr, sizeof(addr)) != 0 || listen(listenSocket, 4) != 0) {
+      SetMessage("监听 127.0.0.1:" + std::to_string(port) + " 失败（端口被占用？err=" +
+                 std::to_string(WSAGetLastError()) + "）");
       closesocket(listenSocket);
       listenSocket = INVALID_SOCKET;
       running.store(false);
       return;
     }
+    SetMessage("已监听 ws://127.0.0.1:" + std::to_string(port) + "/ws");
     acceptThread = std::thread([this]() { AcceptLoop(); });
   }
 
@@ -487,6 +504,7 @@ struct BridgeService {
     std::string origin = headerValue("origin");
     bool isWs = !upgrade.empty() && headerValue("connection").find("upgrade") != std::string::npos;
     if (!isWs || key.empty() || !OriginAllowed(origin)) {
+      if (isWs && !key.empty()) SetMessage("拒绝连接：AllowedOrigin 不匹配（" + origin + "）");
       std::string body = isWs ? "Origin not allowed" : "Bad request";
       std::string resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: " + std::to_string(body.size()) +
                          "\r\nConnection: close\r\n\r\n" + body;
@@ -590,9 +608,11 @@ struct BridgeService {
         expected = token;
       }
       if (expected.empty() || given != expected) {
+        SetMessage(expected.empty() ? "连接失败：皮肤里没有设置 Token" : "连接失败：连接密钥不匹配");
         WsSendJson(s, "{\"v\":1,\"type\":\"error\",\"code\":\"AUTH_FAILED\"}");
         return;
       }
+      SetMessage("网页已连接并认证成功");
       authenticated = true;
       std::string newSession = "s-" + std::to_string(NowSteadyMs()) + "-" + std::to_string(rand());
       {
@@ -788,34 +808,46 @@ PLUGIN_EXPORT void Reload(void* data, void* rm, double* maxValue) {
   Measure* measure = (Measure*)data;
   if (!measure) return;
   // 皮肤选项：Field / Token / Port / AllowedOrigin
-  const wchar_t* field = rmapi::ReadString(rm, L"Field", L"CurrentLyric");
-  measure->field = field ? field : L"CurrentLyric";
-  const wchar_t* token = rmapi::ReadString(rm, L"Token", L"");
-  const wchar_t* origin = rmapi::ReadString(rm, L"AllowedOrigin", L"");
+  // 注意：RmReadString 返回的指针由 Rainmeter 持有，会被后续的 Rm* 调用覆盖，
+  // 必须立刻拷贝到自己的字符串里（否则 Token 可能被后面的 AllowedOrigin/Port 读取冲掉）
+  measure->field = rmapi::ReadString(rm, L"Field", L"CurrentLyric");
+  std::wstring tokenW = rmapi::ReadString(rm, L"Token", L"");
+  std::wstring originW = rmapi::ReadString(rm, L"AllowedOrigin", L"");
   int port = rmapi::ReadInt(rm, L"Port", 18765);
-  // token 预期为 ASCII；用系统代码页转换避免依赖 UTF-8 输入
-  std::string tokenAnsi;
-  if (token && token[0]) {
-    int size = WideCharToMultiByte(CP_ACP, 0, token, -1, nullptr, 0, nullptr, nullptr);
-    if (size > 0) {
-      tokenAnsi.resize((size_t)(size - 1));
-      WideCharToMultiByte(CP_ACP, 0, token, -1, &tokenAnsi[0], size, nullptr, nullptr);
-    }
-  }
-  std::string originAnsi;
-  if (origin && origin[0]) {
-    int size = WideCharToMultiByte(CP_UTF8, 0, origin, -1, nullptr, 0, nullptr, nullptr);
-    if (size > 0) {
-      originAnsi.resize((size_t)(size - 1));
-      WideCharToMultiByte(CP_UTF8, 0, origin, -1, &originAnsi[0], size, nullptr, nullptr);
-    }
-  }
-  g_service.Configure(tokenAnsi, port > 0 && port < 65536 ? port : 18765, originAnsi);
+
+  auto toUtf8 = [](const std::wstring& text) -> std::string {
+    if (text.empty()) return std::string();
+    int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 0) return std::string();
+    std::string out((size_t)size - 1, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, &out[0], size, nullptr, nullptr);
+    return out;
+  };
+  g_service.SetLogTarget(rm);
+  g_service.Configure(toUtf8(tokenW), port > 0 && port < 65536 ? port : 18765, toUtf8(originW));
 }
 
 PLUGIN_EXPORT double Update(void* data) {
   Measure* measure = (Measure*)data;
   if (!measure) return 0;
+  {
+    // 诊断信息变化时写入 Rainmeter 日志（只在本线程调用 RmLog，避免跨线程）
+    std::string message;
+    void* logRm = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(g_service.mutex);
+      message = g_service.lastMessage;
+      logRm = g_service.logRm;
+    }
+    static std::string logged;
+    if (message != logged) {
+      logged = message;
+      if (logRm && !message.empty()) {
+        std::wstring wide = Utf8ToWide(message);
+        rmapi::Log(logRm, LOG_NOTICE, wide.c_str());
+      }
+    }
+  }
   BridgeService::View v = g_service.Snapshot();
   const std::wstring& field = measure->field;
   auto eq = [&](const wchar_t* name) { return _wcsicmp(field.c_str(), name) == 0; };

@@ -5,6 +5,7 @@
 // 这样不引入额外二进制依赖也能编译。
 #pragma once
 #include <windows.h>
+#include <string>
 
 #ifdef __cplusplus
 #define PLUGIN_EXPORT extern "C" __declspec(dllexport)
@@ -36,7 +37,17 @@ using LogFn = void(__stdcall*)(void*, int, LPCWSTR);
 inline void* Resolve(const char* name) {
   HMODULE host = GetModuleHandleW(nullptr);
   if (!host) return nullptr;
-  return reinterpret_cast<void*>(GetProcAddress(host, name));
+  void* fn = reinterpret_cast<void*>(GetProcAddress(host, name));
+#ifdef _M_IX86
+  // 32 位宿主里 __stdcall 导出名是装饰过的（如 _RmReadString@16）
+  if (!fn) {
+    std::string decorated = std::string("_") + name + "@16";
+    fn = reinterpret_cast<void*>(GetProcAddress(host, decorated.c_str()));
+  }
+#else
+  (void)name;
+#endif
+  return fn;
 }
 
 inline LPCWSTR ReadString(void* rm, LPCWSTR option, LPCWSTR defValue) {

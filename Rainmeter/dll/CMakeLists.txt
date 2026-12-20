@@ -9,6 +9,9 @@ target_compile_definitions(MyMusicLyrics PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE
 # 不指定 /utf-8 会把源码里的中文字面量（L"rainmeter歌词组件"）编译成乱码
 if (MSVC)
   target_compile_options(MyMusicLyrics PRIVATE /utf-8)
+  # 静态链接 CRT：不依赖目标机器的 VC++ 运行库（Rainmeter 可能没装对应版本）
+  cmake_policy(SET CMP0091 NEW)
+  set_property(TARGET MyMusicLyrics PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 endif()
 target_link_libraries(MyMusicLyrics PRIVATE ws2_32)
 set_target_properties(MyMusicLyrics PROPERTIES

@@ -89,6 +89,18 @@ CI：主工作流 `.github/workflows/build.yml` 的 `rainmeter` 任务在 `windo
 4. Rainmeter 管理器中「刷新全部」，加载 `MyMusicLyrics\Lyrics.ini`。
 5. 网页「设置 → 桌面歌词」里启用并填入同一串连接密钥。
 
+## 故障排查
+
+- **连不上**：确认 Rainmeter 已加载 `MyMusicLyrics` 皮肤（Rainmeter 管理器里能看到），
+  再看 Rainmeter 的日志（`%APPDATA%\Rainmeter\Rainmeter.log`）：插件启动时会写入
+  `已监听 ws://127.0.0.1:18765/ws`，收到认证请求会写「连接失败：连接密钥不匹配 / 皮肤里没有设置 Token」
+  或「网页已连接并认证成功」；端口被占用也会给出失败原因
+- **密钥不匹配**：皮肤 `Lyrics.ini` 的 `Token` 与网页「设置 → 桌面歌词 → 连接密钥」必须一致
+  （皮肤里默认是 `change-me`，请改成自己的随机串）
+- **HTTPS 站点**：页面是 `https://` 时浏览器可能拦截 `ws://127.0.0.1` 的本地连接
+  （Chrome 本地网络访问权限提示）；此时可改用 `http://` 访问，或在浏览器提示时允许本地网络访问
+- 皮肤的 `Port` 与网页连接地址里的端口必须一致（默认 18765）
+
 ## 五、通信协议（与 Web 侧 `Web/src/desktop/bridge.ts` 一致）
 
 - 传输：WebSocket（UTF-8 JSON），网页 → 插件；插件默认监听 `127.0.0.1:18765`
