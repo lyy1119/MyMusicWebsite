@@ -718,6 +718,22 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 音量不再写服务端偏好：只存 `localStorage['pmusic_volume']`；
   PATCH /api/me 仍接受 `volume` 字段但忽略（兼容旧前端）
 
+### 7.6.9 Rainmeter 桌面歌词（增量新增，不动核心逻辑）
+
+- `Web/src/desktop/`：`types.ts`（协议与本地设置类型）、`store.ts`（settings/status 的
+  localStorage 存储与订阅）、`bridge.ts`（WebSocket 客户端 + 播放器订阅 + 歌词拉取 + 重连）、
+  `DesktopLyricsSettings.tsx`（设置页「桌面歌词」标签页）
+- 挂载点：`AppShell` 里渲染 `<DesktopLyricsBridge />`（桥接与路由无关，常驻到应用关闭；
+  start 幂等，StrictMode 安全）。播放器模块未改动：只用 `getSnapshot/subscribe/
+  getCurrentTime/subscribeTrackChange` 这些现有导出
+- 歌词独立拉取（`/media/entries/{id}/lyrics` + `parseLrc`），不依赖播放页的 React 状态
+- 设置（开关/地址/连接密钥）只存 `localStorage['pmusic_desktop_lyrics_v1']`，不上传
+- `Rainmeter/dll/`：C++ 插件（Winsock WebSocket 服务端、最小 JSON 解析、SHA1+Base64 握手、
+  单调时钟外推、歌词二分查找、Rainmeter Measure 导出）；`Rainmeter/skin/MyMusicLyrics/Lyrics.ini`
+  示例皮肤（`Token`/`Port`/`AllowedOrigin` 变量）；`Rainmeter/README.md` 构建安装说明；
+  `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
+- 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
+
 ### 7.5.7 音质档位重构（按码率区间）
 
 - `media.InferAudioTier(codec, bitrate, bits, rate) (tier, original)`：

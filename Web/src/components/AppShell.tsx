@@ -5,6 +5,7 @@ import { useMiniPlayerVisible, usePlayer } from '../player';
 import { Icon, type IconName } from './Icon';
 import { VolumeControl } from './VolumeControl';
 import { MiniPlayer } from './MiniPlayer';
+import { DesktopLyricsBridge } from '../desktop/bridge';
 
 interface NavItem {
   to: string;
@@ -146,6 +147,9 @@ export function AppShell() {
       <main className="app-main">
         <Outlet />
       </main>
+
+      {/* 桌面歌词桥接（Rainmeter）：与路由无关，应用打开期间常驻；不渲染 UI */}
+      <DesktopLyricsBridge />
 
       {/* 底部区域：导航 dock 与迷你播放器按用户偏好组合 */}
       <div className={`bottom-stack${navDock ? ' bottom-stack--nav' : ''}`} ref={bottomStackRef}>

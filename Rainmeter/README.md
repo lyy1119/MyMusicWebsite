@@ -1,0 +1,88 @@
+# Rainmeter 桌面歌词插件与皮肤
+
+目录结构：
+
+```
+Rainmeter/
+  dll/                       Rainmeter 插件（C++，WebSocket 服务端 + 歌词时间轴 + 状态外推）
+    MyMusicLyrics.cpp
+    RainmeterAPI.h           Rainmeter 插件 API 的最小声明（不需要官方 SDK 也能编译）
+    CMakeLists.txt
+    build.cmd                Windows 一键构建（需要 VS C++ 工具链 + CMake）
+  skin/MyMusicLyrics/        示例皮肤（Lyrics.ini）
+```
+
+## 一、网页侧设置（仅保存在本地）
+
+打开网页 **设置 → 桌面歌词**：
+
+- **启用桌面歌词**：开关（默认关闭）
+- **连接地址**：默认 `ws://127.0.0.1:18765/ws`（与皮肤的 `Port` 对应）
+- **连接密钥**：与皮肤文件里的 `Token` 一致（密钥以皮肤文件为准）
+
+这些设置只写入浏览器 `localStorage`，**不会上传到服务器**。
+启用后，网页会把当前播放的歌词与进度发送给本机插件；**不需要停留在播放详情页**——
+桥接模块挂在应用根部，切到任何页面（或后台播放）都持续同步。
+没有打开网页、没有歌词或没有播放时，皮肤显示占位文字 `rainmeter歌词组件`。
+
+## 二、皮肤配置（连接密钥保存在皮肤文件里）
+
+编辑 `skin/MyMusicLyrics/Lyrics.ini` 的 `[Variables]`：
+
+```ini
+[Variables]
+Token=change-me          ; 连接密钥：改成你自己的随机串，网页里填同一串
+Port=18765               ; 插件监听端口，网页连接地址为 ws://127.0.0.1:18765/ws
+AllowedOrigin=           ; 可选：允许连接的网页来源（逗号分隔，如 https://music.example.com）
+```
+
+皮肤的 Measure 接口（`Field` 选项）：
+
+| Field | 说明 |
+| --- | --- |
+| `CurrentLyric` | 当前歌词行（无连接/无歌词时为 `rainmeter歌词组件`） |
+| `PreviousLyric` / `NextLyric` | 上一句 / 下一句 |
+| `Title` / `Artist` / `Album` | 曲目信息 |
+| `ConnectionState` | `connected` / `stale` / `disconnected` |
+| `PlaybackState` | `playing` / `paused` / `idle` 等 |
+| `PositionMs` / `DurationMs` | 播放位置 / 时长（毫秒） |
+| `HasLyrics` | 1 / 0 |
+| `CurrentLineIndex` | 当前歌词行索引（未匹配时 -1） |
+
+## 三、构建（Windows）
+
+需要 Visual Studio 2019/2022（含 C++ 工具链）与 CMake：
+
+```cmd
+cd Rainmeter\dll
+build.cmd
+```
+
+或手动：
+
+```cmd
+cmake -S Rainmeter\dll -B build-dll -A x64
+cmake --build build-dll --config Release
+```
+
+产物：`build-dll\Release\MyMusicLyrics.dll`（x64；请与 Rainmeter 进程架构一致）。
+
+CI：`.github/workflows/rainmeter.yml` 在 `windows-latest` 上编译打包，
+产物为 `MyMusicLyrics-rainmeter.zip`（含 `MyMusicLyrics.dll` 与 `Skins/MyMusicLyrics`）；
+打 tag（`v*`）时会自动把该 zip 挂到对应的 GitHub Release。
+
+## 四、安装
+
+1. 把 `MyMusicLyrics.dll` 复制到 Rainmeter 的 Plugins 目录（默认 `%APPDATA%\Rainmeter\Plugins`）。
+2. 把 `skin/MyMusicLyrics` 整个文件夹复制到 Rainmeter 的 Skins 目录（默认 `%APPDATA%\Rainmeter\Skins`）。
+3. 在 `Lyrics.ini` 里把 `Token` 改成你的连接密钥。
+4. Rainmeter 管理器中「刷新全部」，加载 `MyMusicLyrics\Lyrics.ini`。
+5. 网页「设置 → 桌面歌词」里启用并填入同一串连接密钥。
+
+## 五、通信协议（与 Web 侧 `Web/src/desktop/bridge.ts` 一致）
+
+- 传输：WebSocket（UTF-8 JSON），网页 → 插件；插件默认监听 `127.0.0.1:18765`
+- 握手：`hello {v:1, pairingToken}` → `welcome {sessionId}`
+- 快照：`snapshot {seq, trackEpoch, track{id,title,artist,album}, lyrics{revision,status,lines[{atMs,texts[]}]}, playback{state,positionMs,durationMs,rate}}`
+- 校准：`state {seq, trackEpoch, trackId, playback, reason}`（网页约 500ms 一次；暂停/切歌/跳转立即发送）
+- 插件按本机单调时钟外推播放位置，二分查找当前歌词；15 秒无更新视为失联（`stale`）

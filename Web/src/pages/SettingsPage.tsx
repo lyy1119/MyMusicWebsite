@@ -5,15 +5,17 @@ import { useAuth } from '../auth/useAuth';
 import { Icon, type IconName } from '../components/Icon';
 import { PasswordDialog } from '../components/PasswordDialog';
 import { ACCENT_PRESETS } from '../theme/theme';
+import { DesktopLyricsSettingsPanel } from '../desktop/DesktopLyricsSettings';
 import { getErrorMessage } from '../utils/problem';
 
-type TabID = 'account' | 'appearance' | 'play' | 'layout';
+type TabID = 'account' | 'appearance' | 'play' | 'layout' | 'desktop';
 
 const TABS: { id: TabID; label: string; icon: IconName }[] = [
   { id: 'account', label: '账号', icon: 'user' },
   { id: 'appearance', label: '外观', icon: 'image' },
   { id: 'play', label: '播放', icon: 'play' },
   { id: 'layout', label: '个性化', icon: 'grid' },
+  { id: 'desktop', label: '桌面歌词', icon: 'lyrics' },
 ];
 
 const THEME_OPTIONS: { value: ColorScheme; label: string }[] = [
@@ -346,6 +348,8 @@ export function SettingsPage() {
 
             </>
           )}
+
+          {tab === 'desktop' && <DesktopLyricsSettingsPanel />}
 
           {tab === 'layout' && (
             <>

@@ -648,3 +648,15 @@ make frontend-build                    # 管理台 + 主站一起构建
 
 媒体地址说明：`<audio>` / `<img>` 无法自定义请求头，因此 `stream`、`cover`、`lyrics` 三个只读接口
 额外接受 `?access_token=` 查询参数，其余接口仍只认 `Authorization`。
+
+## Rainmeter 桌面歌词
+
+Windows 上可用 Rainmeter 在桌面显示当前歌曲的歌词（不需要停留在播放详情页）：
+
+- 仓库 `Rainmeter/` 目录：`dll/` 为 Rainmeter 插件（C++ WebSocket 服务端 + 歌词时间轴），
+  `skin/MyMusicLyrics/` 为示例皮肤；构建与安装见 `Rainmeter/README.md`
+- 网页 **设置 → 桌面歌词** 中启用并填写连接地址与连接密钥；**这些设置只保存在浏览器本地**
+  （localStorage），不会上传到服务器；开关默认关闭
+- 连接密钥保存在皮肤文件 `Lyrics.ini` 的 `Token` 选项，网页里填同一串
+- 没有打开网页、没有歌词或没有播放时，桌面显示占位文字 `rainmeter歌词组件`
+- CI：`.github/workflows/rainmeter.yml` 在 Windows 上构建 DLL 并打包皮肤，打 tag 时附加到 Release

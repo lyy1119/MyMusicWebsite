@@ -1,0 +1,57 @@
+name: Rainmeter Plugin
+
+# Rainmeter 桌面歌词插件（Windows DLL）与皮肤的独立构建：
+#   - 改动 Rainmeter/ 目录、或用标签（v*）时触发
+#   - 产出 MyMusicLyrics.dll + 皮肤，打包成 zip 作为工作流产物
+#   - 打 tag 时额外把 zip 挂到对应的 GitHub Release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'Rainmeter/**'
+      - '.github/workflows/rainmeter.yml'
+  pull_request:
+    paths:
+      - 'Rainmeter/**'
+  workflow_dispatch:
+
+concurrency:
+  group: rainmeter-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # 打 tag 时上传 Release 附件
+
+jobs:
+  build:
+    name: 构建插件 DLL + 皮肤
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 配置 CMake
+        run: cmake -S Rainmeter/dll -B build-dll -A x64
+
+      - name: 编译 Release
+        run: cmake --build build-dll --config Release
+
+      - name: 打包（DLL + 皮肤）
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist\MyMusicLyrics | Out-Null
+          Copy-Item build-dll\Release\MyMusicLyrics.dll dist\MyMusicLyrics\MyMusicLyrics.dll
+          Copy-Item Rainmeter\skin\MyMusicLyrics dist\MyMusicLyrics\Skins\MyMusicLyrics -Recurse
+          Compress-Archive -Path dist\MyMusicLyrics\* -DestinationPath MyMusicLyrics-rainmeter.zip -Force
+
+      - name: 上传工作流产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: rainmeter-plugin
+          path: MyMusicLyrics-rainmeter.zip
+
+      - name: 发布到 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: MyMusicLyrics-rainmeter.zip
