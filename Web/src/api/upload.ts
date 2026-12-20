@@ -243,10 +243,16 @@ export function uploadWithTus(
 }
 
 /** 文件就绪后创建条目（后端自动补标题/音质/封面）。视频条目会额外带 audio_entry。 */
-export async function createEntryFromFile(fileId: string, title?: string): Promise<MediaEntryCreated> {
+export async function createEntryFromFile(
+  fileId: string,
+  title?: string,
+  /** 视频是否顺便抽出音频另存为歌曲条目（缺省由后端决定，默认抽） */
+  extractAudio?: boolean,
+): Promise<MediaEntryCreated> {
   const { data } = await api.post<MediaEntryCreated>('/media/entries', {
     file_id: fileId,
     ...(title?.trim() ? { title: title.trim() } : {}),
+    ...(extractAudio === undefined ? {} : { extract_audio: extractAudio }),
   });
   return data;
 }

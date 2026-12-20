@@ -127,7 +127,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			clean[k] = n
-		case "guest_access_enabled":
+		case "guest_access_enabled", "auto_transcode":
 			b, ok := v.(bool)
 			if !ok {
 				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: "需为布尔值"})

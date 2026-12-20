@@ -9,6 +9,14 @@ export function coverUrl(entryId: string, size: CoverSize = 'large'): string {
   return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/cover`, { size });
 }
 
+/** 下载封面（512×512，后端按附件返回，文件名「标题 - 封面.ext」）。 */
+export function coverDownloadUrl(entryId: string): string {
+  return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/cover`, {
+    size: 'large',
+    download: 1,
+  });
+}
+
 /** 音频/视频流：支持 Range，quality 缺省交给后端默认。 */
 export function streamUrl(entryId: string, kind: 'audio' | 'video', quality?: Quality): string {
   return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/stream`, { kind, quality });

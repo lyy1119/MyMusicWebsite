@@ -256,7 +256,9 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	// 上传即入队转码：无损/Hi-Res 生成 AAC 两档，视频生成两档清晰度。
 	// 全部在后台 worker 里跑，播放端不需要等待、也不做「正在转码」提示。
-	if kind == "song" && rels[0].Role == "audio" {
+	// 管理后台的「自动转码」开关关掉后就不再自动入队（可手动重新转码）。
+	autoTranscode := s.autoTranscodeEnabled(r)
+	if autoTranscode && kind == "song" && rels[0].Role == "audio" {
 		switch quality {
 		case "hires", "lossless":
 			s.enqueueTranscode(r.Context(), created.ID, file.ID, "audio_hq", "audio_fluent", "audio_ogg")
@@ -264,7 +266,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 			s.enqueueTranscode(r.Context(), created.ID, file.ID, "audio_fluent")
 		}
 	}
-	if kind == "mv" {
+	if autoTranscode && kind == "mv" {
 		s.enqueueTranscode(r.Context(), created.ID, file.ID, "video_web", "video_web_720", "video_web_low")
 	}
 
@@ -285,7 +287,9 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		songEntry.Kind = "song"
 		if createdSong, err := s.store.CreateEntry(r.Context(), songEntry, songRels); err == nil {
 			audioEntry = s.entryView(createdSong)
-			s.enqueueTranscode(r.Context(), createdSong.ID, splitAudioFile.ID, "audio_fluent")
+			if autoTranscode {
+				s.enqueueTranscode(r.Context(), createdSong.ID, splitAudioFile.ID, "audio_fluent")
+			}
 		} else {
 			s.log.Warn("拆分音频条目失败", "entry", created.ID, "err", err)
 		}
@@ -778,6 +782,15 @@ func (s *Server) handleEntryCover(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("Content-Type", target.MimeType)
+	// ?download=1：作为附件下载（文件名「标题 - 封面.ext」）
+	if r.URL.Query().Get("download") == "1" {
+		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
+		if ext == "" {
+			ext = "png"
+		}
+		w.Header().Set("Content-Disposition", contentDisposition(e.Title+" - 封面."+ext))
+		w.Header().Set("Cache-Control", "private, max-age=0")
+	}
 	http.ServeFile(w, r, path)
 }
 
@@ -1900,4 +1913,16 @@ func (s *Server) handleBatchUpdateEntries(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{
 		"updated": updated, "skipped": skipped, "total": len(body.IDs),
 	})
+}
+
+// autoTranscodeEnabled 读取「自动转码」设置（缺省开启）。
+func (s *Server) autoTranscodeEnabled(r *http.Request) bool {
+	settings, err := s.store.GetSettings(r.Context())
+	if err != nil {
+		return true
+	}
+	if v, ok := settings["auto_transcode"].(bool); ok {
+		return v
+	}
+	return true
 }

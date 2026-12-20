@@ -934,6 +934,8 @@ export function PlayPage() {
           title={entry.title}
           artist={entry.artist}
           options={entry.download_options}
+          hasCover={entry.has_cover !== false}
+          lyricsId={entry.lyrics?.id ?? null}
           onClose={() => setDownloading(false)}
         />
       )}

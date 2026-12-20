@@ -177,3 +177,34 @@ func TestUnsupportedMethodReturns405(t *testing.T) {
 		t.Fatalf("不支持的方法应 405，实际 %d", rec.Code)
 	}
 }
+
+// TestAutoTranscodeSettingHTTP 验证管理后台的「自动转码」开关可以读写。
+func TestAutoTranscodeSettingHTTP(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-at", "atadmin", "at@example.com", "admin", "pass12345")
+	tok := env.login("atadmin", "pass12345")
+
+	settings := decodeJSONBody(t, env.do(http.MethodGet, "/api/admin/settings", nil, tok).Body.Bytes())
+	if settings["auto_transcode"] != true {
+		t.Fatalf("默认应开启自动转码，实际 %v", settings["auto_transcode"])
+	}
+
+	rec := env.do(http.MethodPatch, "/api/admin/settings", map[string]any{"auto_transcode": false}, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("关闭自动转码应 200，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	settings = decodeJSONBody(t, rec.Body.Bytes())
+	if settings["auto_transcode"] != false {
+		t.Fatalf("关闭后应为 false，实际 %v", settings["auto_transcode"])
+	}
+
+	// 非布尔值应 422
+	if rec := env.do(http.MethodPatch, "/api/admin/settings", map[string]any{"auto_transcode": "yes"}, tok); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("非法值应 422，实际 %d", rec.Code)
+	}
+
+	// 服务端 helper 读到关闭
+	if env.srv.autoTranscodeEnabled(&http.Request{}) {
+		t.Fatal("关闭后 autoTranscodeEnabled 应返回 false")
+	}
+}

@@ -27,6 +27,7 @@ interface SettingsFormValues {
   gc_retention_hours: number | null;
   lyrics_encoding: string;
   guest_access_enabled: boolean;
+  auto_transcode: boolean;
 }
 
 const KNOWN_KEYS = [
@@ -36,6 +37,7 @@ const KNOWN_KEYS = [
   'gc_retention_hours',
   'lyrics_encoding',
   'guest_access_enabled',
+  'auto_transcode',
 ];
 
 function toFormValues(settings: SiteSettings): SettingsFormValues {
@@ -52,6 +54,7 @@ function toFormValues(settings: SiteSettings): SettingsFormValues {
       typeof settings.lyrics_encoding === 'string' ? settings.lyrics_encoding : 'auto',
     guest_access_enabled:
       typeof settings.guest_access_enabled === 'boolean' ? settings.guest_access_enabled : true,
+    auto_transcode: settings.auto_transcode !== false,
   };
 }
 
@@ -90,6 +93,7 @@ export function SettingsPage() {
       site_name: values.site_name.trim(),
       lyrics_encoding: values.lyrics_encoding,
       guest_access_enabled: values.guest_access_enabled,
+      auto_transcode: values.auto_transcode,
       registration_open: values.registration_open,
       default_upload_limit_bytes: values.default_upload_limit_bytes ?? -1,
       gc_retention_hours: values.gc_retention_hours ?? 0,
@@ -170,6 +174,15 @@ export function SettingsPage() {
             extra="关闭后新账号只能由管理员在用户管理中创建。"
           >
             <Switch checkedChildren="开放" unCheckedChildren="关闭" />
+          </Form.Item>
+
+          <Form.Item
+            name="auto_transcode"
+            label="自动转码"
+            valuePropName="checked"
+            extra="开启后新上传的音频会自动生成 AAC 各档位、视频会生成网页版清晰度；关闭后需手动触发重新转码。"
+          >
+            <Switch checkedChildren="开启" unCheckedChildren="关闭" />
           </Form.Item>
 
           <Form.Item

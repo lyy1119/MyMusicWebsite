@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
@@ -125,5 +126,42 @@ func TestCoverMediumGeneratedOnDemand(t *testing.T) {
 	}
 	if !hasMedium {
 		t.Fatal("按需生成的 cover_medium 关系应已入库")
+	}
+}
+
+// TestCoverDownloadDisposition 验证 ?download=1 时封面作为附件下载（文件名带曲名）。
+func TestCoverDownloadDisposition(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.mkUser("u-cd", "cdowner", "cd@example.com", "user", "pass12345")
+
+	raw := makePNG(t, 800)
+	coverFile := env.mkFile("file-cd", "sha-cd", "image", "image/png")
+	abs := filepath.Join(env.srv.cfg.MediaRoot, coverFile.StoragePath)
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(abs, raw, 0o644); err != nil {
+		t.Fatalf("写封面文件: %v", err)
+	}
+	entry := env.mkEntry("e-cd", owner.ID, "封面下载测试", "global")
+	tok := env.login("cdowner", "pass12345")
+	if rec := env.do(http.MethodPatch, "/api/media/entries/"+entry.ID,
+		map[string]any{"cover_file_id": coverFile.ID}, tok); rec.Code != http.StatusOK {
+		t.Fatalf("设置封面失败: %d", rec.Code)
+	}
+
+	rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/cover?size=large&download=1", nil, tok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("下载封面应 200，实际 %d", rec.Code)
+	}
+	cd := rec.Header().Get("Content-Disposition")
+	if !strings.Contains(cd, "attachment") || !strings.Contains(cd, "filename*=UTF-8''") {
+		t.Fatalf("应返回附件头，实际 %q", cd)
+	}
+
+	// 不带 download 仍按内联返回
+	rec = env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/cover?size=large", nil, tok)
+	if got := rec.Header().Get("Content-Disposition"); got != "" {
+		t.Fatalf("普通封面请求不应带 Content-Disposition，实际 %q", got)
 	}
 }

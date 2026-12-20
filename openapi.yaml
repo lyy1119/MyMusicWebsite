@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.20.0
+  version: 3.21.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1301,6 +1301,10 @@ paths:
           in: query
           schema: {type: string, enum: [large, small], default: large}
           description: large = 512x512，small = 64x64
+        - name: download
+          in: query
+          schema: {type: string, enum: ['1']}
+          description: 传 1 时按附件返回（文件名「标题 - 封面.ext」），用于下载封面
       responses:
         '200':
           description: 图片

@@ -23,6 +23,8 @@ type ItemStatus = 'pending' | 'uploading' | 'creating' | 'done' | 'error' | 'can
 interface QueueItem {
   id: string;
   file: File;
+  /** 视频条目：上传后是否分离出音频另存为歌曲（默认勾选） */
+  extractAudio: boolean;
   status: ItemStatus;
   percent: number;
   error?: string;
@@ -48,6 +50,10 @@ function isLyricsFile(file: File): boolean {
 
 function isImageFile(file: File): boolean {
   return file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+}
+
+function isVideoFile(file: File): boolean {
+  return file.type.startsWith('video/') || /\.(mp4|m4v|mov|mkv|webm|avi|flv|wmv|mpg|mpeg|ts|3gp)$/i.test(file.name);
 }
 
 let seq = 0;
@@ -111,7 +117,7 @@ export function UploadPage() {
         const key = `${file.name}:${file.size}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        added.push({ id: nextId(), file, status: 'pending', percent: 0 });
+        added.push({ id: nextId(), file, extractAudio: true, status: 'pending', percent: 0 });
       }
       return [...prev, ...added];
     });
@@ -205,7 +211,11 @@ export function UploadPage() {
     }
 
     patch(item.id, { status: 'creating' });
-    const created = await createEntryFromFile(fileRef.id);
+    const created = await createEntryFromFile(
+      fileRef.id,
+      undefined,
+      isVideoFile(file) ? item.extractAudio : undefined,
+    );
     patch(item.id, { status: 'done', percent: 100, entry: created });
     void reloadMe().catch(() => undefined);
   }
@@ -324,6 +334,19 @@ export function UploadPage() {
                     <div className="upload-queue__bar" aria-hidden="true">
                       <span style={{ width: `${item.percent}%` }} />
                     </div>
+                  )}
+                  {isVideoFile(item.file) && item.status !== 'done' && (
+                    <label className="check-row upload-queue__option">
+                      <input
+                        type="checkbox"
+                        checked={item.extractAudio}
+                        disabled={running}
+                        onChange={(event) =>
+                          patch(item.id, { extractAudio: event.target.checked })
+                        }
+                      />
+                      <span>分离音频（另存为独立歌曲条目）</span>
+                    </label>
                   )}
                   {item.error && <p className="form__error">{item.error}</p>}
                   {item.entry && (

@@ -3,7 +3,7 @@ import { refreshSession } from '../api/client';
 import type { DownloadOption } from '../api/types';
 import { tokenExpiresAt, tokenStore } from '../auth/token';
 import { formatBytes, qualityLabel } from '../utils/format';
-import { downloadUrl } from '../utils/media';
+import { coverDownloadUrl, downloadUrl, lyricDownloadUrl } from '../utils/media';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
 
@@ -12,6 +12,10 @@ interface DownloadDialogProps {
   title: string;
   artist?: string | null;
   options: DownloadOption[];
+  /** 是否可下载封面（512×512） */
+  hasCover?: boolean;
+  /** 挂载的歌词 id；没有歌词就不显示「下载歌词」选项 */
+  lyricsId?: string | null;
   onClose: () => void;
 }
 
@@ -19,11 +23,22 @@ interface DownloadDialogProps {
  * 下载弹层：列出可下载的码率档位，点击即按该码率下载。
  * 具体能否下载由后端按「上传者是否开放下载 + 可见性」判定。
  */
-export function DownloadDialog({ entryId, title, artist, options, onClose }: DownloadDialogProps) {
+export function DownloadDialog({
+  entryId,
+  title,
+  artist,
+  options,
+  hasCover = false,
+  lyricsId = null,
+  onClose,
+}: DownloadDialogProps) {
   const audio = options.filter((option) => option.kind === 'audio');
   const video = options.filter((option) => option.kind === 'video');
 
   const [busy, setBusy] = useState<string | null>(null);
+  // 附加内容：下载音频时可一并带走歌词与封面（可选）
+  const [withLyrics, setWithLyrics] = useState(true);
+  const [withCover, setWithCover] = useState(true);
 
   /**
    * 下载是浏览器直接导航到 /download?access_token=...，无法带 Authorization 头，
@@ -42,13 +57,23 @@ export function DownloadDialog({ entryId, title, artist, options, onClose }: Dow
           // 刷新失败就用旧令牌，服务端会给 401，用户可重新登录
         }
       }
-      const link = document.createElement('a');
-      link.href = downloadUrl(entryId, option.quality);
-      link.rel = 'noopener';
-      link.download = '';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      const trigger = (href: string) => {
+        const link = document.createElement('a');
+        link.href = href;
+        link.rel = 'noopener';
+        link.download = '';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      };
+      trigger(downloadUrl(entryId, option.quality));
+      // 附加的歌词 / 封面：稍等一下再触发，避免浏览器把多个下载合并/忽略
+      if (withLyrics && lyricsId) {
+        window.setTimeout(() => trigger(lyricDownloadUrl(lyricsId)), 300);
+      }
+      if (withCover && hasCover) {
+        window.setTimeout(() => trigger(coverDownloadUrl(entryId)), 600);
+      }
     } finally {
       setBusy(null);
     }
@@ -116,6 +141,34 @@ export function DownloadDialog({ entryId, title, artist, options, onClose }: Dow
               </li>
             ))}
           </ul>
+        </>
+      )}
+
+      {(hasCover || lyricsId) && options.length > 0 && (
+        <>
+          <h3 className="panel__title">附加内容</h3>
+          <div className="download-extras">
+            {lyricsId && (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={withLyrics}
+                  onChange={(event) => setWithLyrics(event.target.checked)}
+                />
+                <span>同时下载歌词</span>
+              </label>
+            )}
+            {hasCover && (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={withCover}
+                  onChange={(event) => setWithCover(event.target.checked)}
+                />
+                <span>同时下载封面（512×512）</span>
+              </label>
+            )}
+          </div>
         </>
       )}
 

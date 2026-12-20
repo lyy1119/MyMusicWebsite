@@ -5323,3 +5323,18 @@ body::-webkit-scrollbar {
 .snackbar {
   bottom: calc(var(--dock-h, 0px) + 16px);
 }
+
+/* 下载弹层：附加内容（歌词 / 封面） */
+.download-extras {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* 上传队列：视频的「分离音频」选项 */
+.upload-queue__option {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-soft);
+}

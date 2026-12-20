@@ -718,6 +718,15 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 音量不再写服务端偏好：只存 `localStorage['pmusic_volume']`；
   PATCH /api/me 仍接受 `volume` 字段但忽略（兼容旧前端）
 
+### 7.5.6 下载附加内容 / 上传分离音频开关 / 自动转码开关
+
+- 下载弹窗新增「附加内容」：`歌词`（`/api/lyrics/{id}/download`）与 `封面（512×512）`
+  （`/api/media/entries/{id}/cover?size=large&download=1`，后端按附件返回并带曲名文件名）
+- 上传队列：视频条目带「分离音频」复选框（默认勾选），创建条目时传 `extract_audio`
+  （后端已有该字段，之前前端没传）
+- 管理后台新增站点设置 `auto_transcode`（默认 true）：关闭后新建条目不再自动入队转码，
+  手动「重新转码」仍可用
+
 ### 7.5.5 底部 dock 避让
 
 - AppShell 用 ResizeObserver 观察 `.bottom-stack`（导航 dock + 迷你播放器），

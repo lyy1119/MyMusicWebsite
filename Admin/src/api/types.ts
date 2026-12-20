@@ -179,6 +179,7 @@ export interface ListUsersParams {
 export interface SiteSettings {
   site_name?: string;
   registration_open?: boolean;
+  auto_transcode?: boolean;
   default_upload_limit_bytes?: number;
   gc_retention_hours?: number;
   [key: string]: unknown;
