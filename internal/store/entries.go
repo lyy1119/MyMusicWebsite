@@ -660,3 +660,58 @@ func (s *Store) UpdateRelationQuality(ctx context.Context, relationID, quality s
 	}
 	return err
 }
+
+// ReplaceSourceRelation 把条目的「源」关联换成新的文件：旧源关联删除、新文件以
+// source='replaced' 重新插入（is_primary=1，保持 primary 唯一索引），
+// 并删除基于旧源生成的派生转码关联（audio 的 source='transcoded' / 视频三档网页版）。
+// 只换索引，不排队转码——换源后的转码由用户自行决定。
+// quality 只在 audio 角色时有效（video 必须为 nil）。
+func (s *Store) ReplaceSourceRelation(ctx context.Context, entryID, role, fileID string, quality *string, original bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var oldID string
+	var oldFile sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT id, file_id FROM media_relations
+		WHERE entry_id = ? AND role = ? AND source <> 'transcoded'
+		ORDER BY is_primary DESC, created_at ASC LIMIT 1`, entryID, role).Scan(&oldID, &oldFile)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if oldFile.String == fileID {
+		return ErrConflict // 同一文件不用换
+	}
+
+	// 删除基于旧源的派生转码产物（它们的引用计数由触发器自动递减，GC 会清理文件）
+	if role == "audio" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM media_relations
+			WHERE entry_id = ? AND role = 'audio' AND source = 'transcoded'`, entryID); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM media_relations
+			WHERE entry_id = ? AND role IN ('video_web', 'video_web_720', 'video_web_low')`, entryID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM media_relations WHERE id = ?`, oldID); err != nil {
+		return err
+	}
+	var q any
+	if role == "audio" && quality != nil {
+		q = *quality
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO media_relations
+		(id, entry_id, file_id, role, quality, is_primary, source, original_quality)
+		VALUES (?,?,?,?,?,1,'replaced',?)`,
+		newID(), entryID, fileID, role, q, boolToInt(original)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

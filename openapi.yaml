@@ -1334,6 +1334,38 @@ paths:
               schema: {type: string}
         '404': {$ref: '#/components/responses/NotFound'}
 
+  /api/media/entries/{entryId}/source:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    post:
+      tags: [Media]
+      summary: 替换条目的源文件（换源）
+      description: |
+        把条目当前的源文件（歌曲的音频源 / MV 的视频源）换成刚上传的文件：
+        旧源关联删除并重新插入为 `source=replaced`，同时清除基于旧源生成的派生转码产物
+        （歌曲的 source=transcoded 音频 / MV 的三档网页版视频）。
+        **不会排队任何转码任务**，与站点「自动转码」开关无关；换源后需要转码时请手动触发。
+      operationId: replaceEntrySource
+      x-roles: [user, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file_id]
+              properties:
+                file_id: {type: string, description: 新上传的文件 id（kind 必须与条目类型匹配）}
+      responses:
+        '200':
+          description: 替换后的条目
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaEntry'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
   /api/media/entries/{entryId}/jobs:
     parameters:
       - $ref: '#/components/parameters/EntryIdParam'

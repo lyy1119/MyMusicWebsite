@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { getEntry } from '../api/entries';
+import { getEntry, replaceSource } from '../api/entries';
 import type { MediaEntry, PlayLocationState } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
@@ -8,6 +8,7 @@ import { DownloadDialog } from '../components/DownloadDialog';
 import { LinkedMvPicker } from '../components/LinkedMvPicker';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
+import { kindHint, shouldUseTus, uploadDirect, uploadWithTus } from '../api/upload';
 import { requestPlayIntent } from '../player';
 import { Icon } from '../components/Icon';
 import { ShareButton } from '../components/ShareButton';
@@ -35,6 +36,11 @@ export function EntryDetailPage() {
   const [adding, setAdding] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [mvPickerOpen, setMvPickerOpen] = useState(false);
+  // 换源：上传新的源文件并替换当前条目（不触发任何自动转码）
+  const [sourceBusy, setSourceBusy] = useState(false);
+  const [sourcePercent, setSourcePercent] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const sourceInputRef = useRef<HTMLInputElement>(null);
 
 
   useEffect(() => {
@@ -151,6 +157,40 @@ export function EntryDetailPage() {
     setMvPickerOpen(true);
   }
 
+  /** 换源：上传新文件 → 替换条目的源文件关联；不排队转码，也不受「自动转码」开关影响 */
+  async function handleSourcePicked(event: ChangeEvent<HTMLInputElement>) {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked || sourceBusy || !entry) return;
+    const wanted = entry.kind === 'mv' ? 'video' : 'audio';
+    const hint = kindHint(picked);
+    if (hint && hint !== wanted) {
+      setError(entry.kind === 'mv' ? '请选择视频文件' : '请选择音频文件');
+      return;
+    }
+    setSourceBusy(true);
+    setSourcePercent(0);
+    setNotice(null);
+    setError(null);
+    try {
+      const onProgress = (p: { percent: number }) => setSourcePercent(p.percent);
+      const handle = shouldUseTus(picked)
+        ? uploadWithTus(picked, onProgress)
+        : uploadDirect(picked, onProgress);
+      const ref = await handle.promise;
+      const updated = await replaceSource(entry.id, ref.id);
+      setEntry(updated);
+      setNotice(
+        `已替换源文件：${picked.name}。旧源生成的转码产物已清除；换源后不会自动转码，需要时请到编辑页手动重新转码。`,
+      );
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '换源失败'));
+    } finally {
+      setSourceBusy(false);
+      setSourcePercent(0);
+    }
+  }
+
   return (
     <section className="page">
       <div className="player__topbar">
@@ -213,7 +253,30 @@ export function EntryDetailPage() {
             <Icon name="edit" size={16} /> 编辑
           </button>
         )}
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn--ghost"
+            disabled={sourceBusy}
+            onClick={() => sourceInputRef.current?.click()}
+          >
+            <Icon name="upload" size={16} />
+            {sourceBusy ? `上传中…${sourcePercent}%` : '替换源'}
+          </button>
+        )}
+        {canEdit && (
+          <input
+            ref={sourceInputRef}
+            type="file"
+            hidden
+            accept={entry.kind === 'mv' ? 'video/*,.mkv,.mov,.avi,.ts,.webm' : 'audio/*,.flac,.mp3,.m4a,.wav,.ape,.aiff,.ogg'}
+            onChange={(event) => void handleSourcePicked(event)}
+          />
+        )}
       </div>
+
+      {notice && <p className="notice">{notice}</p>}
+      {error && <ErrorBanner message={error} />}
 
       <article className="panel">
         <h2 className="panel__title">作品信息</h2>

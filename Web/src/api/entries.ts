@@ -34,6 +34,15 @@ export async function updateEntry(id: string, payload: UpdateEntryPayload): Prom
   return data;
 }
 
+/** 换源：把条目当前的源文件换成刚上传的文件（owner 或管理员；不会自动转码）。 */
+export async function replaceSource(id: string, fileId: string): Promise<MediaEntry> {
+  const { data } = await api.post<MediaEntry>(
+    `/media/entries/${encodeURIComponent(id)}/source`,
+    { file_id: fileId },
+  );
+  return data;
+}
+
 /** 删除条目（owner 或管理员）：文件引用归零后进回收站，按站点设置延后清理。 */
 export async function deleteEntry(id: string): Promise<void> {
   await api.delete(`/media/entries/${encodeURIComponent(id)}`);
