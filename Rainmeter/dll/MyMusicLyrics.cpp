@@ -352,6 +352,27 @@ struct BridgeService {
 
   bool IsRunning() { return running.load(); }
 
+  // 配置由第一个 Reload（或皮肤里带 Config=1 的 Measure）决定。
+  // 其它 Measure 再读到不同配置时不会覆盖，避免多个 Measure 反复重启监听。
+  bool Configure(const std::string& newToken, int newPort, const std::string& origin, bool owner) {
+    bool restart = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (configured && !owner) return false;
+      restart = configured && (newPort != port || newToken != token || origin != allowedOrigin);
+      token = newToken;
+      port = newPort;
+      allowedOrigin = origin;
+      configured = true;
+    }
+    return restart;
+  }
+
+  bool IsConfigured() {
+    std::lock_guard<std::mutex> lock(mutex);
+    return configured;
+  }
+
   void StartServer() {
     if (running.exchange(true)) return;
     listenSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
