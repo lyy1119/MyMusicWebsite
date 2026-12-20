@@ -85,6 +85,8 @@ export interface PlayerTrack {
   id: string;
   title: string;
   artist: string | null;
+  /** 专辑名（Media Session 的 album 字段用） */
+  album?: string | null;
   kind: EntryKind;
   durationMs: number | null;
   qualities: Quality[];
@@ -408,6 +410,8 @@ function emit(): void {
 
 function update(patch: Partial<PlayerSnapshot>): void {
   snapshot = { ...snapshot, ...patch };
+  // 队列长度/位置变化时，系统媒体面板的「上一首/下一首」按钮要跟着出现或隐藏
+  if ('queue' in patch || 'index' in patch) syncMediaSessionQueueActions();
   emit();
 }
 
@@ -439,6 +443,7 @@ export function playerTrackFromEntry(entry: MediaEntry): PlayerTrack {
     id: entry.id,
     title: entry.title,
     artist: entry.artist,
+    album: entry.album,
     kind: entry.kind,
     durationMs: entry.duration_ms,
     qualities: entry.qualities,
@@ -512,20 +517,34 @@ function absoluteUrl(path: string): string {
   }
 }
 
+/** 设置系统媒体面板的播放状态（部分平台需要显式设置才会同步按钮图标）。 */
+function setMediaPlaybackState(state: MediaSessionPlaybackState): void {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.playbackState = state;
+  } catch {
+    // 旧环境可能没有该属性
+  }
+}
+
 function updateMediaSession(track: PlayerTrack): void {
   if (!('mediaSession' in navigator)) return;
   try {
+    // artwork 给多档，系统面板会按需挑尺寸；不写 type，交给浏览器按实际响应嗅探
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
       artist: track.artist || '未知艺术家',
-      album: '',
+      album: track.album || '',
       artwork: [
-        { src: absoluteUrl(coverUrl(track.id, 'large')), sizes: '512x512', type: 'image/jpeg' },
+        { src: absoluteUrl(coverUrl(track.id, 'large')), sizes: '512x512' },
+        { src: absoluteUrl(coverUrl(track.id, 'medium')), sizes: '128x128' },
+        { src: absoluteUrl(coverUrl(track.id, 'small')), sizes: '64x64' },
       ],
     });
   } catch {
     // 环境不支持 MediaMetadata 时忽略
   }
+  setMediaPlaybackState(snapshot.playing ? 'playing' : 'paused');
 }
 
 function syncPositionState(): void {
@@ -536,7 +555,7 @@ function syncPositionState(): void {
   try {
     navigator.mediaSession.setPositionState({
       duration,
-      playbackRate: 1,
+      playbackRate: Number.isFinite(media.playbackRate) && media.playbackRate > 0 ? media.playbackRate : 1,
       position: Math.min(Math.max(0, media.currentTime), duration),
     });
   } catch {
@@ -544,7 +563,7 @@ function syncPositionState(): void {
   }
 }
 
-function safeAction(action: MediaSessionAction, handler: MediaSessionActionHandler): void {
+function safeAction(action: MediaSessionAction, handler: MediaSessionActionHandler | null): void {
   if (!('mediaSession' in navigator)) return;
   try {
     navigator.mediaSession.setActionHandler(action, handler);
@@ -553,20 +572,56 @@ function safeAction(action: MediaSessionAction, handler: MediaSessionActionHandl
   }
 }
 
+/**
+ * 队列只有一首时把「上一首 / 下一首」按钮关掉（传 null 取消注册），
+ * 避免系统媒体面板显示无效按钮。
+ */
+function syncMediaSessionQueueActions(): void {
+  const hasPrevNext = snapshot.queue.length > 1 && snapshot.index >= 0;
+  safeAction('nexttrack', hasPrevNext ? () => next() : null);
+  safeAction('previoustrack', hasPrevNext ? () => previous() : null);
+}
+
 function initMediaSession(): void {
   safeAction('play', () => resume());
   safeAction('pause', () => pause());
+  // 停止：停播并回到开头，但保留队列（与 App 内的 stop() 清空队列区分开）
+  safeAction('stop', () => {
+    haltPlaybackKeepQueue();
+  });
   safeAction('seekbackward', (details) => {
     seek(activeEl().currentTime - (details.seekOffset ?? 10));
   });
   safeAction('seekforward', (details) => {
     seek(activeEl().currentTime + (details.seekOffset ?? 10));
   });
-  safeAction('nexttrack', () => next());
-  safeAction('previoustrack', () => previous());
   safeAction('seekto', (details) => {
     if (typeof details.seekTime === 'number') seek(details.seekTime);
   });
+  syncMediaSessionQueueActions();
+}
+
+/** 系统「停止」：暂停 + 回到开头，队形与当前曲目不丢。 */
+function haltPlaybackKeepQueue(): void {
+  const media = activeEl();
+  media.pause();
+  try {
+    media.currentTime = 0;
+  } catch {
+    // 忽略
+  }
+  update({ currentSec: 0 });
+  pendingSeekSec = null;
+  setMediaPlaybackState('paused');
+  try {
+    navigator.mediaSession?.setPositionState?.({
+      duration: Number.isFinite(media.duration) ? media.duration : 0,
+      playbackRate: 1,
+      position: 0,
+    });
+  } catch {
+    // 忽略
+  }
 }
 
 /* ------------------------------ 播放动作 ------------------------------ */
@@ -819,7 +874,9 @@ function haltPlayback(opts?: { report?: boolean }): void {
     } catch {
       // 忽略
     }
+    setMediaPlaybackState('none');
   }
+  syncMediaSessionQueueActions();
 }
 
 export function setQueue(items: PlayQueueItem[], index: number): void {
@@ -907,6 +964,12 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
     if (media.paused) void media.play().catch(() => undefined);
   });
 
+  // seek 完成（包括暂停时拖动进度条）后刷新系统媒体面板的进度
+  media.addEventListener('seeked', () => {
+    if (!isActive()) return;
+    syncPositionState();
+  });
+
   media.addEventListener('durationchange', () => {
     if (!isActive()) return;
     const duration = Number.isFinite(media.duration) ? media.duration : 0;
@@ -922,12 +985,16 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
   media.addEventListener('play', () => {
     if (!isActive()) return;
     update({ playing: true });
+    setMediaPlaybackState('playing');
   });
 
   media.addEventListener('pause', () => {
     if (!isActive()) return;
     if (!snapshot.playing) return;
     update({ playing: false });
+    setMediaPlaybackState('paused');
+    // 暂停时也刷新一次位置（暂停状态下不会再触发 timeupdate）
+    syncPositionState();
     report();
   });
 

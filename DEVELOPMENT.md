@@ -730,6 +730,17 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 前端（`Web/src/utils/qualities.ts`）只负责把被关闭的档位从菜单里去掉
   （纯函数，带单测）；即使有人直接改 URL，也会被后端拦住
 
+### 7.7.1 Media Session
+
+- 元数据：`updateMediaSession(track)` 写入 title / artist / album（条目 album 字段）与三档封面
+  （512、128、64，不写 type 交给浏览器嗅探）
+- `playbackState`：play/pause 事件与停止时显式设置（playing / paused / none）
+- 动作：play / pause / stop / seekbackward / seekforward / seekto / nexttrack / previoustrack；
+  其中 next/prev 只在队列超过 1 首时注册，否则传 null 取消，`update()` 在队列变化时自动同步
+- 位置：`setPositionState` 在 timeupdate、loadedmetadata、seeked 以及暂停时刷新，
+  playbackRate 取媒体实际值；停止动作 = 暂停并回到开头、保留队列
+- 队列清空（`haltPlayback`）时 metadata 置空、playbackState=none 并取消上一首/下一首
+
 ### 7.8 歌词渲染约定
 
 - 解析在 `Web/src/utils/lrc.ts`：`parseLrc` 先把带时间戳的行按时间排序，
