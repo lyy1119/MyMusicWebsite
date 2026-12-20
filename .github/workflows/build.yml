@@ -240,6 +240,23 @@ jobs:
       - name: 编译 Release（x86）
         run: cmake --build build-dll-x86 --config Release
 
+      - name: 准备 Go 工具链
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 编译本机 wss 代理（cmd/lyricstls）
+        shell: bash
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: 0
+        run: |
+          mkdir -p "Rainmeter/skin/MyMusicLyrics/@Resources"
+          go build -trimpath -ldflags "-s -w" -o "Rainmeter/skin/MyMusicLyrics/@Resources/MyMusicLyricsTlsProxy.exe" ./cmd/lyricstls
+          ls -lh "Rainmeter/skin/MyMusicLyrics/@Resources/MyMusicLyricsTlsProxy.exe"
+
       - name: 打包（DLL + 皮肤）
         shell: pwsh
         run: |
@@ -255,9 +272,9 @@ jobs:
         run: |
           $ver = "${{ steps.version.outputs.version }}"
           Remove-Item -Recurse -Force "dist/rmskin" -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path "dist/rmskin/Skins/MyMusicLyrics" | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist/rmskin/Skins" | Out-Null
           New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins" | Out-Null
-          Copy-Item "Rainmeter/skin/MyMusicLyrics/Lyrics.ini" "dist/rmskin/Skins/MyMusicLyrics/Lyrics.ini"
+          Copy-Item "Rainmeter/skin/MyMusicLyrics" "dist/rmskin/Skins/MyMusicLyrics" -Recurse
           # rmskin-action 要求的插件结构：Plugins/<插件名>/<32bit|64bit>/<dll>
           New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins/MyMusicLyrics/64bit" | Out-Null
           New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins/MyMusicLyrics/32bit" | Out-Null

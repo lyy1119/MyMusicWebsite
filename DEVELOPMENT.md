@@ -734,6 +734,16 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.10 桌面歌词 wss（HTTPS 站点）
+
+- `cmd/lyricstls`：Go 小工具（`lyricstls.exe` == `MyMusicLyricsTlsProxy.exe`），在 127.0.0.1 上
+  终止 TLS（自签名证书，SAN 127.0.0.1/::1/localhost，首次生成并 `certutil -user -addstore Root`），
+  再原样转发到插件的明文 ws 端口；`TestCertGenerationAndRelay` 覆盖生成与转发
+- 插件 `Reload` 读 `ProxyExe`/`TlsPort` 并用 `CreateProcess` 拉起（`EnsureProxy` 幂等、退出后重启、
+  `Finalize` 时停止）；皮肤 `@Resources` 里放 exe，CI 在 rainmeter 任务里 `go build ./cmd/lyricstls`
+- 网页默认连接地址改为 `wss://127.0.0.1:18766/ws`（旧默认 `ws://127.0.0.1:18765/ws` 自动迁移）
+- 连接失败提示区分 ws/wss 与 HTTPS 场景
+
 ### 7.5.9 任务队列清除
 
 - 管理台「任务队列」支持多选（跨分页保留选择）+「清除所选（N）」按钮（带确认）

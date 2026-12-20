@@ -205,9 +205,12 @@ function syncTrack(force = false): void {
 function connectionHint(): string {
   const pageHttps = typeof location !== 'undefined' && location.protocol === 'https:';
   if (pageHttps && settings.url.startsWith('ws://')) {
-    return '无法连接插件：当前页面是 HTTPS，浏览器可能会拦截 wss:// 以外的本地 ws:// 连接；请确认 Rainmeter 插件已加载、地址与端口正确，必要时改用 http 访问站点或在浏览器里允许本地网络访问';
+    return '无法连接插件：当前页面是 HTTPS，请把连接地址改成 wss://127.0.0.1:18766/ws（本机 TLS 代理，需新版皮肤/插件）；若浏览器询问「允许访问本地网络」请选择允许';
   }
-  return '无法连接插件：请确认 Rainmeter 已加载我的皮肤且插件监听在 ' + settings.url;
+  if (settings.url.startsWith('wss://')) {
+    return '无法连接插件：请确认 Rainmeter 已加载新版皮肤（会启动 wss 代理），并且本机已信任它生成的证书（%APPDATA%\Rainmeter\MyMusicLyrics\MyMusicLyrics.cer）';
+  }
+  return '无法连接插件：请确认 Rainmeter 已加载我的皮肤且插件监听在 ' + settings.url + '（浏览器询问本地网络访问时请允许）';
 }
 
 function scheduleReconnect(): void {

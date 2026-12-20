@@ -17,7 +17,9 @@ Rainmeter/
 打开网页 **设置 → 桌面歌词**：
 
 - **启用桌面歌词**：开关（默认关闭）
-- **连接地址**：默认 `ws://127.0.0.1:18765/ws`（与皮肤的 `Port` 对应）
+- **连接地址**：默认 `wss://127.0.0.1:18766/ws`（HTTPS 站点用；皮肤会启动本机 TLS 代理
+  `MyMusicLyricsTlsProxy.exe`，由它终止 TLS 后转发到插件的 `ws://127.0.0.1:18765`）；
+  用 http 访问站点时也可以填 `ws://127.0.0.1:18765/ws`
 - **连接密钥**：与皮肤文件里的 `Token` 一致（密钥以皮肤文件为准）
 
 这些设置只写入浏览器 `localStorage`，**不会上传到服务器**。
@@ -88,6 +90,21 @@ CI：主工作流 `.github/workflows/build.yml` 的 `rainmeter` 任务在 `windo
 3. 在 `Lyrics.ini` 里把 `Token` 改成你的连接密钥。
 4. Rainmeter 管理器中「刷新全部」，加载 `MyMusicLyrics\Lyrics.ini`。
 5. 网页「设置 → 桌面歌词」里启用并填入同一串连接密钥。
+
+## HTTPS 站点（wss）
+
+部分浏览器不允许 HTTPS 页面连接 `ws://127.0.0.1`。为此皮肤 `@Resources` 里带了一个小工具
+`MyMusicLyricsTlsProxy.exe`（源码 `cmd/lyricstls`，Go 标准库实现）：
+
+- 插件加载时自动启动它（皮肤选项 `ProxyExe=#@#MyMusicLyricsTlsProxy.exe`、`TlsPort=18766`）
+- 首次运行会在 `%APPDATA%\Rainmeter\MyMusicLyrics\` 生成自签名证书
+  （SAN: `127.0.0.1` / `::1` / `localhost`，有效期 10 年），并执行
+  `certutil -user -addstore Root` 把它加入**当前用户**的受信任根证书（无需管理员）
+- 之后在网页里把连接地址填成 `wss://127.0.0.1:18766/ws` 即可（网页默认就是这个地址，
+  旧版本的 `ws://127.0.0.1:18765/ws` 会自动升级）
+- 证书也导出到了 `%APPDATA%\Rainmeter\MyMusicLyrics\MyMusicLyrics.cer`；
+  若自动信任失败，可双击它 → 安装证书 → 受信任的根证书颁发机构
+- 日志：`%APPDATA%\Rainmeter\MyMusicLyrics\tls-proxy.log`
 
 ## 故障排查
 

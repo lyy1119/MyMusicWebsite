@@ -658,6 +658,9 @@ Windows 上可用 Rainmeter 在桌面显示当前歌曲的歌词（不需要停�
   `skin/MyMusicLyrics/` 为示例皮肤；构建与安装见 `Rainmeter/README.md`
 - 网页 **设置 → 桌面歌词** 中启用并填写连接地址与连接密钥；**这些设置只保存在浏览器本地**
   （localStorage），不会上传到服务器；开关默认关闭
+- HTTPS 站点用默认地址 `wss://127.0.0.1:18766/ws`：皮肤附带的本机 TLS 代理
+  （`MyMusicLyricsTlsProxy.exe`，源码 `cmd/lyricstls`）会终止 TLS 并转发给插件，首次运行自动把
+  自签名证书加入当前用户的受信任根证书；http 站点可用 `ws://127.0.0.1:18765/ws`
 - 连接密钥保存在皮肤文件 `Lyrics.ini` 的 `Token` 选项，网页里填同一串
 - 皮肤只显示上一句 / 本句 / 下一句；缺哪句就为空字符串。
   没有打开网页、没有歌词或没有播放时，本句显示占位文字 `rainmeter歌词组件`

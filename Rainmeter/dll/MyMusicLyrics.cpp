@@ -305,6 +305,13 @@ struct BridgeService {
   int port = 18765;
   std::string allowedOrigin;  // 空 = 不限制；可逗号分隔多个 Origin
 
+  // 本机 wss 代理（lyricstls.exe）：HTTPS 页面连 wss://127.0.0.1:TlsPort 时由它终止 TLS 再转发到这里
+  HANDLE proxyProcess = nullptr;
+  int proxyListenPort = 0;
+  int proxyUpstreamPort = 0;
+
+  void SetMessageLocked(const std::string& text) { lastMessage = text; }
+
   // 诊断：最近一次错误/状态说明（由 Update 在 Rainmeter 线程里写日志，避免跨线程调用 RmLog）
   std::string lastMessage;
   void* logRm = nullptr;
@@ -317,6 +324,49 @@ struct BridgeService {
   void SetMessage(const std::string& text) {
     std::lock_guard<std::mutex> lock(mutex);
     lastMessage = text;
+  }
+
+  // 启动（或在退出后重新启动）本机 wss 代理；exe 由皮肤 @Resources 提供
+  void EnsureProxy(const std::string& exeUtf8, int listenPort, int upstreamPort) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (exeUtf8.empty()) return;
+    std::wstring exe = Utf8ToWide(exeUtf8);
+    if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    DWORD code = 0;
+    if (proxyProcess && GetExitCodeProcess(proxyProcess, &code) && code == STILL_ACTIVE &&
+        proxyListenPort == listenPort && proxyUpstreamPort == upstreamPort) {
+      return;  // 已经在跑
+    }
+    if (proxyProcess) {
+      TerminateProcess(proxyProcess, 0);
+      CloseHandle(proxyProcess);
+      proxyProcess = nullptr;
+    }
+    std::wstring cmd = L"\"" + exe + L"\" -listen 127.0.0.1:" + std::to_wstring(listenPort) +
+                       L" -upstream 127.0.0.1:" + std::to_wstring(upstreamPort) + L" -trust";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+      CloseHandle(pi.hThread);
+      proxyProcess = pi.hProcess;
+      proxyListenPort = listenPort;
+      proxyUpstreamPort = upstreamPort;
+      SetMessageLocked("wss 代理已启动：wss://127.0.0.1:" + std::to_string(listenPort) + "/ws（HTTPS 站点用）");
+    } else {
+      SetMessageLocked("启动 wss 代理失败（" + exeUtf8 + "，err=" + std::to_string(GetLastError()) + "）");
+    }
+  }
+
+  void StopProxy() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (proxyProcess) {
+      TerminateProcess(proxyProcess, 0);
+      CloseHandle(proxyProcess);
+      proxyProcess = nullptr;
+    }
+    proxyListenPort = 0;
+    proxyUpstreamPort = 0;
   }
 
   // 服务端
@@ -824,6 +874,8 @@ PLUGIN_EXPORT void Reload(void* data, void* rm, double* maxValue) {
   std::wstring tokenW = rmapi::ReadString(rm, L"Token", L"");
   std::wstring originW = rmapi::ReadString(rm, L"AllowedOrigin", L"");
   int port = rmapi::ReadInt(rm, L"Port", 18765);
+  std::wstring proxyW = rmapi::ReadString(rm, L"ProxyExe", L"");
+  int tlsPort = rmapi::ReadInt(rm, L"TlsPort", 18766);
 
   auto toUtf8 = [](const std::wstring& text) -> std::string {
     if (text.empty()) return std::string();
@@ -834,7 +886,11 @@ PLUGIN_EXPORT void Reload(void* data, void* rm, double* maxValue) {
     return out;
   };
   g_service.SetLogTarget(rm);
-  g_service.Configure(toUtf8(tokenW), port > 0 && port < 65536 ? port : 18765, toUtf8(originW));
+  int wsPort = port > 0 && port < 65536 ? port : 18765;
+  g_service.Configure(toUtf8(tokenW), wsPort, toUtf8(originW));
+  // 可选：随插件拉起本机 wss 代理（皮肤 @Resources 下的 lyricstls.exe）
+  int tls = tlsPort > 0 && tlsPort < 65536 ? tlsPort : 18766;
+  g_service.EnsureProxy(toUtf8(proxyW), tls, wsPort);
 }
 
 PLUGIN_EXPORT double Update(void* data) {
@@ -919,5 +975,6 @@ PLUGIN_EXPORT void Finalize(void* data) {
   if (g_refCount <= 0) {
     g_refCount = 0;
     g_service.StopServer();
+    g_service.StopProxy();
   }
 }

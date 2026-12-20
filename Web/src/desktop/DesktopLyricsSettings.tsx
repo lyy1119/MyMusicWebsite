@@ -56,11 +56,14 @@ export function DesktopLyricsSettingsPanel() {
           <input
             className="input"
             value={settings.url}
-            placeholder="ws://127.0.0.1:18765/ws"
+            placeholder="wss://127.0.0.1:18766/ws"
             onChange={(event) => update({ url: event.target.value })}
             spellCheck={false}
           />
-          <span className="field__hint">Rainmeter 插件监听的 WebSocket 地址。</span>
+          <span className="field__hint">
+            本机地址：HTTPS 站点用 <code>wss://127.0.0.1:18766/ws</code>（皮肤会自动启动本机 TLS 代理并信任它生成的证书）；
+            http 站点可直接用 <code>ws://127.0.0.1:18765/ws</code>。
+          </span>
         </label>
 
         <label className="field">
