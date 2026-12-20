@@ -32,7 +32,10 @@ interface EntryGroup {
   items: MediaEntrySummary[];
 }
 
-/** 按歌手 / 专辑把当前已加载的条目分组；空值归到「未知歌手 / 未知专辑」并排在最后。 */
+/**
+ * 按歌手 / 专辑把当前已加载的条目分组：
+ * 组按名称字典序排序（空值归「未知歌手 / 未知专辑」排在最后），组内条目同样按标题字典序排序。
+ */
 function groupEntries(items: MediaEntrySummary[], mode: Exclude<GroupMode, 'none'>): EntryGroup[] {
   const map = new Map<string, EntryGroup>();
   for (const item of items) {
@@ -50,7 +53,12 @@ function groupEntries(items: MediaEntrySummary[], mode: Exclude<GroupMode, 'none
     }
     group.items.push(item);
   }
-  return Array.from(map.values()).sort((a, b) => {
+  const groups = Array.from(map.values());
+  for (const group of groups) {
+    // 同歌手 / 同专辑的条目按标题字典顺序排序
+    group.items.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN'));
+  }
+  return groups.sort((a, b) => {
     if (a.key === '__unknown__') return 1;
     if (b.key === '__unknown__') return -1;
     return a.label.localeCompare(b.label, 'zh-Hans-CN');
