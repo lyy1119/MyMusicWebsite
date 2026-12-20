@@ -734,6 +734,14 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.9 任务队列清除
+
+- 管理台「任务队列」支持多选（跨分页保留选择）+「清除所选（N）」按钮（带确认）
+- 后端：`POST /api/admin/jobs/delete` `{ids:[...]}` → `Store.DeleteJobs`
+  - 排队/成功/失败/已取消 的任务会被删除；**运行中**的任务不删，返回在 `skipped` 里
+  - 单次最多 500 个；写审计日志 `jobs.delete`
+- 测试：`internal/store/jobs_test.go` 的 `TestDeleteJobs`
+
 ### 7.5.8 转码串行化
 
 - `Server.transcodeMu`：`DrainTranscode` 先拿锁再循环领取任务，周期 worker 与

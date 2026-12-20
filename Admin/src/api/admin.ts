@@ -34,6 +34,17 @@ export async function listJobs(params: ListJobsParams): Promise<JobPage> {
   return data;
 }
 
+/** 清除任务队列里选中的任务（运行中的任务不会被删除）。 */
+export async function deleteJobs(
+  ids: string[],
+): Promise<{ deleted: number; skipped: string[]; total: number }> {
+  const { data } = await api.post<{ deleted: number; skipped: string[]; total: number }>(
+    '/admin/jobs/delete',
+    { ids },
+  );
+  return data;
+}
+
 export async function triggerGc(): Promise<GcResponse> {
   const { data } = await api.post<GcResponse>('/admin/maintenance/gc');
   return data;

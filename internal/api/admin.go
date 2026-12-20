@@ -448,3 +448,35 @@ func (s *Server) handleSpeedTest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
+
+// handleDeleteJobs 清除任务队列里选中的任务（管理员）。
+// 运行中的任务不删（worker 仍在执行）；返回实际删除数与未删除的 id。
+func (s *Server) handleDeleteJobs(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+		return
+	}
+	if len(body.IDs) == 0 {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "ids 不能为空")
+		return
+	}
+	if len(body.IDs) > 500 {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "一次最多清除 500 个任务")
+		return
+	}
+	deleted, skipped, err := s.store.DeleteJobs(r.Context(), body.IDs)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "清除失败", err.Error())
+		return
+	}
+	actor := userFrom(r)
+	s.store.InsertAudit(r.Context(), actor.ID, "jobs.delete", "media_jobs", "",
+		map[string]any{"requested": len(body.IDs), "deleted": deleted, "skipped": len(skipped)},
+		clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deleted": deleted, "skipped": skipped, "total": len(body.IDs),
+	})
+}

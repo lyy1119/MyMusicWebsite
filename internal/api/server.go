@@ -173,6 +173,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/audit-logs", s.adminOnly(s.handleListAuditLogs))
 	mux.HandleFunc("GET /api/admin/stats", s.adminOnly(s.handleStats))
 	mux.HandleFunc("GET /api/admin/jobs", s.adminOnly(s.handleListJobs))
+	mux.HandleFunc("POST /api/admin/jobs/delete", s.adminOnly(s.handleDeleteJobs))
 	mux.HandleFunc("POST /api/admin/maintenance/gc", s.adminOnly(s.handleTriggerGC))
 	mux.HandleFunc("POST /api/admin/maintenance/covers", s.adminOnly(s.handleBackfillCovers))
 	mux.HandleFunc("POST /api/admin/maintenance/transcode", s.adminOnly(s.handleTranscodeMissing))

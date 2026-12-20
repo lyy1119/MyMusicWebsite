@@ -765,3 +765,38 @@ func (s *Store) migrateRegistrationOpen(ctx context.Context) error {
 		`INSERT OR IGNORE INTO settings(key, value, description) VALUES('registration_open_migrated_v1','true','注册开关迁移标记')`)
 	return err
 }
+
+// DeleteJobs 删除任务队列里的若干任务（按 id）。
+// 运行中的任务不删（worker 还在用）；不存在的 id 也跳过，返回实际删除数与未删除的 id 列表。
+func (s *Store) DeleteJobs(ctx context.Context, ids []string) (int, []string, error) {
+	deleted := 0
+	skipped := make([]string, 0)
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		var status string
+		err := s.db.QueryRowContext(ctx, `SELECT status FROM media_jobs WHERE id = ?`, id).Scan(&status)
+		if errors.Is(err, sql.ErrNoRows) {
+			skipped = append(skipped, id)
+			continue
+		}
+		if err != nil {
+			return deleted, skipped, err
+		}
+		if status == "running" {
+			skipped = append(skipped, id)
+			continue
+		}
+		res, err := s.db.ExecContext(ctx, `DELETE FROM media_jobs WHERE id = ? AND status <> 'running'`, id)
+		if err != nil {
+			return deleted, skipped, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			deleted++
+		} else {
+			skipped = append(skipped, id)
+		}
+	}
+	return deleted, skipped, nil
+}

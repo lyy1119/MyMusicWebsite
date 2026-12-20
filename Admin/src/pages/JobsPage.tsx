@@ -5,6 +5,7 @@ import {
   Card,
   Empty,
   Flex,
+  Popconfirm,
   Progress,
   Select,
   Space,
@@ -14,8 +15,8 @@ import {
   Typography,
   type TableProps,
 } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
-import { listJobs } from '../api/admin';
+import { DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
+import { deleteJobs, listJobs } from '../api/admin';
 import type { Job, JobStatus, JobType } from '../api/types';
 import { formatDateTime } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
@@ -73,6 +74,8 @@ export function JobsPage() {
   const [pageSize, setPageSize] = useState(20);
   const [status, setStatus] = useState<JobStatus | undefined>();
   const [jobType, setJobType] = useState<JobType | undefined>();
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [clearing, setClearing] = useState(false);
 
   const fetchJobs = useCallback(async () => {
     setLoading(true);
@@ -98,6 +101,28 @@ export function JobsPage() {
   useEffect(() => {
     void fetchJobs();
   }, [fetchJobs]);
+
+  const handleDeleteSelected = async () => {
+    if (selectedIds.length === 0) return;
+    setClearing(true);
+    try {
+      const data = await deleteJobs(selectedIds);
+      if (data.skipped.length > 0) {
+        message.warning(
+          `已清除 ${data.deleted} 个任务；${data.skipped.length} 个未清除（运行中的任务不能删除）`,
+        );
+      } else {
+        message.success(`已清除 ${data.deleted} 个任务`);
+      }
+      setSelectedIds([]);
+      await fetchJobs();
+    } catch (err) {
+      message.error(getErrorMessage(err, '清除任务失败'));
+    } finally {
+      setClearing(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  };
 
   const columns: TableProps<Job>['columns'] = [
     {
@@ -214,6 +239,24 @@ export function JobsPage() {
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void fetchJobs()}>
             刷新
           </Button>
+          <Popconfirm
+            title={`清除所选 ${selectedIds.length} 个任务？`}
+            description="会从任务队列里删除所选任务；运行中的任务不会删除。"
+            okText="清除"
+            cancelText="取消"
+            okButtonProps={{ danger: true }}
+            disabled={selectedIds.length === 0}
+            onConfirm={() => void handleDeleteSelected()}
+          >
+            <Button
+              danger
+              icon={<DeleteOutlined />}
+              loading={clearing}
+              disabled={selectedIds.length === 0}
+            >
+              清除所选{selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}
+            </Button>
+          </Popconfirm>
         </Space>
         <Typography.Text type="secondary">共 {total} 个任务</Typography.Text>
       </Flex>
@@ -224,6 +267,11 @@ export function JobsPage() {
         dataSource={jobs}
         loading={loading}
         scroll={{ x: 1300 }}
+        rowSelection={{
+          selectedRowKeys: selectedIds,
+          preserveSelectedRowKeys: true,
+          onChange: (keys) => setSelectedIds(keys as string[]),
+        }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无任务" /> }}
         pagination={{
           current: page,
