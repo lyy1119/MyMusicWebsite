@@ -704,6 +704,20 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 这两个下载接口都被直接放进 `<a href>` 由浏览器导航，不带 `Authorization` 头，
   所以令牌只能走 `?access_token=`；对应白名单位于 `isMediaReadPath`（路径以 `/download` 结尾）
 
+### 7.5.1 默认音质 / 画质（取代「自动」档）
+
+- 取消音频菜单里的「自动」档：音频和视频都按「默认档位」直接选
+- 用户偏好新增 `default_audio_quality`（默认 `hq` 高品质）与 `default_video_quality`
+  （默认 `high` 1080p），在「设置 → 个性化 → 默认码率」里修改；
+  页面说明：若作品没有对应档位，则选取可用的最高码率
+- 播放器（`player.ts`）持有 `defaultQualityFor(track, mode)`：
+  `pickDefaultQuality(available, preferred)` 在偏好缺失时取 `available[0]`
+  （`AUDIO_QUALITY_ORDER` / `VIDEO_QUALITY_ORDER` 都是高→低排序，白名单先过滤）
+- 服务端兜底也改成取最高档：`/stream?quality=` 请求的音频档位不存在时，
+  按 `audioQualities` 顺序取可用的最高一档（白名单仍是严格 403）
+- 音量不再写服务端偏好：只存 `localStorage['pmusic_volume']`；
+  PATCH /api/me 仍接受 `volume` 字段但忽略（兼容旧前端）
+
 ### 7.6.0 单歌曲多 MV 挂载
 
 - 数据：`entry_mv_links(song_entry_id, mv_entry_id, created_at)`，`UNIQUE(song_entry_id, mv_entry_id)`；

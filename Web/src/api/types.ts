@@ -88,8 +88,10 @@ export interface Preferences {
   cover_background_mv: boolean;
   /** 背景模糊强度（px） */
   cover_background_blur: number;
-  /** 输出音量 0-100 */
-  volume: number;
+  /** 默认音质（hires/lossless/lossless_ogg/hq/fluent） */
+  default_audio_quality: string;
+  /** 默认画质（high/medium/fluent/original） */
+  default_video_quality: string;
 }
 
 export interface Quota {
@@ -117,7 +119,8 @@ export interface UpdateMePayload {
   cover_background_songs?: boolean;
   cover_background_mv?: boolean;
   cover_background_blur?: number;
-  volume?: number;
+  default_audio_quality?: string;
+  default_video_quality?: string;
 }
 
 /* ------------------------------- 媒体 ------------------------------- */

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { logout as logoutRequest } from '../api/auth';
 import { fetchMe, updateMe } from '../api/me';
 import type { ColorScheme, LoginResponse, Me, UIStyle, UpdateMePayload } from '../api/types';
-import { resetForAccountSwitch, stop as stopPlayer } from '../player';
+import { resetForAccountSwitch, setDefaultQualities, stop as stopPlayer } from '../player';
 import { tokenStore } from './token';
 import { AuthContext, DEFAULT_UI_PREFS, type AuthStatus, type UIPrefs } from './context';
 import {
@@ -192,10 +192,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       coverBackgroundMV: me?.preferences?.cover_background_mv ?? DEFAULT_UI_PREFS.coverBackgroundMV,
       coverBackgroundBlur:
         me?.preferences?.cover_background_blur ?? DEFAULT_UI_PREFS.coverBackgroundBlur,
-      volume: me?.preferences?.volume ?? DEFAULT_UI_PREFS.volume,
+      defaultAudioQuality:
+        me?.preferences?.default_audio_quality ?? DEFAULT_UI_PREFS.defaultAudioQuality,
+      defaultVideoQuality:
+        me?.preferences?.default_video_quality ?? DEFAULT_UI_PREFS.defaultVideoQuality,
     }),
     [me],
   );
+
+  // 默认音质/画质同步给播放器模块（播放器不依赖 React 上下文）
+  useEffect(() => {
+    setDefaultQualities(uiPrefs.defaultAudioQuality, uiPrefs.defaultVideoQuality);
+  }, [uiPrefs.defaultAudioQuality, uiPrefs.defaultVideoQuality]);
+
 
   /** 只改界面样式：先本地生效（乐观），失败回滚 */
   const setUIPrefs = useCallback(async (patch: Partial<UIPrefs>) => {
@@ -209,7 +218,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       payload.cover_background_mv = patch.coverBackgroundMV;
     if (patch.coverBackgroundBlur !== undefined)
       payload.cover_background_blur = patch.coverBackgroundBlur;
-    if (patch.volume !== undefined) payload.volume = Math.round(patch.volume);
+    if (patch.defaultAudioQuality !== undefined)
+      payload.default_audio_quality = patch.defaultAudioQuality;
+    if (patch.defaultVideoQuality !== undefined)
+      payload.default_video_quality = patch.defaultVideoQuality;
     if (Object.keys(payload).length === 0) return;
     const next = await updateMe(payload);
     setMe(next);

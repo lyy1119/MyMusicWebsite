@@ -34,8 +34,10 @@ export interface UIPrefs {
   coverBackgroundMV: boolean;
   /** 模糊强度（px） */
   coverBackgroundBlur: number;
-  /** 输出音量 0-100（跨设备保持） */
-  volume: number;
+  /** 默认音质：hires / lossless / lossless_ogg / hq / fluent */
+  defaultAudioQuality: string;
+  /** 默认画质：high / medium / fluent / original */
+  defaultVideoQuality: string;
 }
 
 /** 三种取值的默认值：都走「经典」（顶栏导航 + 贴底播放条） */
@@ -46,7 +48,8 @@ export const DEFAULT_UI_PREFS: UIPrefs = {
   coverBackgroundSongs: true,
   coverBackgroundMV: true,
   coverBackgroundBlur: 40,
-  volume: 100,
+  defaultAudioQuality: 'hq',
+  defaultVideoQuality: 'high',
 };
 
 /** 模糊强度可调范围（与后端 store.CoverBlur* 保持一致） */

@@ -1,43 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { usePlayer, setVolume } from '../player';
+import { setVolume, usePlayer } from '../player';
 import { Icon } from './Icon';
-
-interface VolumeControlProps {
-  /** 服务端保存的音量偏好（0-100），登录后用于覆盖本地缓存 */
-  preference?: number;
-  /** 拖动结束时回调（用于把音量写入用户偏好，避免拖动过程中频繁请求） */
-  onCommit?: (volume: number) => void;
-}
 
 /**
  * 顶栏音量按钮：点开后是一个竖直滑条。
  *
  * - 点击按钮弹出/收起，点外部或按 Esc 关闭
  * - 竖直滑条：移动端高度取 80vh，方便精细拖动
- * - 音量本身是播放器的输出音量，同时作为用户偏好持久化
+ * - 音量**只保存在本地**（localStorage，键 pmusic_volume），不写服务端偏好
  */
-export function VolumeControl({ preference, onCommit }: VolumeControlProps) {
+export function VolumeControl() {
   const player = usePlayer();
   const volume = player.volume;
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
-  // 服务端偏好优先（登录后同步过来时覆盖本地值）
-  useEffect(() => {
-    if (typeof preference !== 'number') return;
-    const target = Math.min(1, Math.max(0, preference / 100));
-    if (Math.abs(target - volume) > 0.005) setVolume(target);
-    // 只在偏好变化时应用，避免与用户拖动互相打架
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preference]);
-
-  const commit = useCallback(
-    (next: number) => {
-      setVolume(next);
-      onCommit?.(next);
-    },
-    [onCommit],
-  );
+  const commit = useCallback((next: number) => {
+    setVolume(next);
+  }, []);
 
   useEffect(() => {
     if (!open) return;

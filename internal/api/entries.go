@@ -891,6 +891,34 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 
 	var chosen *store.Relation
 	var fallback *store.Relation
+	// 音频请求的档位不存在时，回退到「可用的最高码率」（而不是随便取一条关系）
+	if wantKind == "audio" && wantQuality != "" {
+		bestRank := len(audioQualities)
+		var best *store.Relation
+		for i := range e.Relations {
+			rel := &e.Relations[i]
+			if rel.Role != "audio" {
+				continue
+			}
+			if restricted && !entryAllowsQuality(e, "audio", relationQualityKey(rel)) {
+				continue
+			}
+			rank := len(audioQualities)
+			for idx, q := range audioQualities {
+				if rel.Quality != nil && *rel.Quality == q {
+					rank = idx
+					break
+				}
+			}
+			if rank < bestRank {
+				bestRank = rank
+				best = rel
+			}
+		}
+		if best != nil {
+			chosen = best
+		}
+	}
 	for i := range e.Relations {
 		rel := &e.Relations[i]
 		if wantKind == "audio" && rel.Role != "audio" {
@@ -906,8 +934,11 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 			chosen = rel
 			break
 		}
-		if rel.IsPrimary && chosen == nil {
+		if wantQuality == "" && rel.IsPrimary && chosen == nil {
 			chosen = rel
+		}
+		if wantQuality != "" && chosen != nil {
+			continue
 		}
 		if fallback == nil {
 			fallback = rel

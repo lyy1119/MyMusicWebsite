@@ -39,7 +39,7 @@ const NAV_ITEMS: NavItem[] = [
  *   nav=classic               → 底部只剩播放组件
  */
 export function AppShell() {
-  const { me, canUpload, status, uiPrefs, setUIPrefs } = useAuth();
+  const { me, canUpload, status, uiPrefs } = useAuth();
   const isGuest = status === 'anonymous';
   const location = useLocation();
 
@@ -105,12 +105,7 @@ export function AppShell() {
         <div className="topbar__right">
           {/* 音量按钮固定放顶栏右侧，不随导航样式变化；
               经典样式下位于导航左侧（更靠内） */}
-          <VolumeControl
-            preference={me?.preferences?.volume}
-            onCommit={(volume) => {
-              void setUIPrefs({ volume: Math.round(volume * 100) }).catch(() => undefined);
-            }}
-          />
+          <VolumeControl />
 
           {!navDock && (
             <nav className="topnav" aria-label="主导航">

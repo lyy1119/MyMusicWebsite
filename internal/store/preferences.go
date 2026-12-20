@@ -32,22 +32,29 @@ type Preferences struct {
 	CoverBackgroundMV    bool `json:"cover_background_mv"`
 	// CoverBackgroundBlur 背景模糊强度（px，0 表示不模糊）
 	CoverBackgroundBlur int `json:"cover_background_blur"`
-	// Volume 输出音量（0-100），跨设备保持
-	Volume int `json:"volume"`
+	// DefaultAudioQuality 默认音质：hires / lossless / lossless_ogg / hq / fluent（默认 hq）
+	DefaultAudioQuality string `json:"default_audio_quality"`
+	// DefaultVideoQuality 默认画质：high / medium / fluent / original（默认 high）
+	DefaultVideoQuality string `json:"default_video_quality"`
 }
+
+// 默认音质/画质的合法取值（与前端菜单一致）。
+var (
+	DefaultAudioQualities = []string{"hires", "lossless", "lossless_ogg", "hq", "fluent"}
+	DefaultVideoQualities = []string{"high", "medium", "fluent", "original"}
+)
+
+// 默认音质：高品质（hq）；默认画质：1080p（high）。
+const (
+	DefaultAudioQualityDefault = "hq"
+	DefaultVideoQualityDefault = "high"
+)
 
 // 封面背景模糊强度的取值范围与默认值（前端滑条共用）。
 const (
 	CoverBlurMin     = 0
 	CoverBlurMax     = 80
 	CoverBlurDefault = 40
-)
-
-// 音量取值范围与默认值。
-const (
-	VolumeMin     = 0
-	VolumeMax     = 100
-	VolumeDefault = 100
 )
 
 // DefaultPreferences 是没有任何记录时的回退值，保证接口永远返回可用配置。
@@ -63,7 +70,8 @@ func DefaultPreferences() Preferences {
 		CoverBackgroundSongs: true,
 		CoverBackgroundMV:    true,
 		CoverBackgroundBlur:  CoverBlurDefault,
-		Volume:               VolumeDefault,
+		DefaultAudioQuality:  DefaultAudioQualityDefault,
+		DefaultVideoQuality:  DefaultVideoQualityDefault,
 	}
 }
 
@@ -78,7 +86,8 @@ type PreferencesPatch struct {
 	CoverBackgroundSongs *bool
 	CoverBackgroundMV    *bool
 	CoverBackgroundBlur  *int
-	Volume               *int
+	DefaultAudioQuality  *string
+	DefaultVideoQuality  *string
 }
 
 // extendedPrefs 是 prefs_json 里承载的扩展偏好。
@@ -87,11 +96,12 @@ type extendedPrefs struct {
 	PlayerStyle string `json:"player_style"`
 	Accent      string `json:"accent"`
 	// 指针：区分「老数据里没有这个字段」与「显式 false」
-	CoverBackground      *bool `json:"cover_background,omitempty"`
-	CoverBackgroundSongs *bool `json:"cover_background_songs,omitempty"`
-	CoverBackgroundMV    *bool `json:"cover_background_mv,omitempty"`
-	CoverBackgroundBlur  *int  `json:"cover_background_blur,omitempty"`
-	Volume               *int  `json:"volume,omitempty"`
+	CoverBackground      *bool   `json:"cover_background,omitempty"`
+	CoverBackgroundSongs *bool   `json:"cover_background_songs,omitempty"`
+	CoverBackgroundMV    *bool   `json:"cover_background_mv,omitempty"`
+	CoverBackgroundBlur  *int    `json:"cover_background_blur,omitempty"`
+	DefaultAudioQuality  *string `json:"default_audio_quality,omitempty"`
+	DefaultVideoQuality  *string `json:"default_video_quality,omitempty"`
 }
 
 func (s *Store) GetPreferences(ctx context.Context, userID string) (Preferences, error) {
@@ -137,8 +147,11 @@ func (s *Store) GetPreferences(ctx context.Context, userID string) (Preferences,
 			if ext.CoverBackgroundBlur != nil {
 				prefs.CoverBackgroundBlur = *ext.CoverBackgroundBlur
 			}
-			if ext.Volume != nil {
-				prefs.Volume = *ext.Volume
+			if ext.DefaultAudioQuality != nil {
+				prefs.DefaultAudioQuality = *ext.DefaultAudioQuality
+			}
+			if ext.DefaultVideoQuality != nil {
+				prefs.DefaultVideoQuality = *ext.DefaultVideoQuality
 			}
 		}
 	}
@@ -177,8 +190,11 @@ func (s *Store) UpdatePreferences(ctx context.Context, userID string, patch Pref
 	if patch.CoverBackgroundBlur != nil {
 		current.CoverBackgroundBlur = *patch.CoverBackgroundBlur
 	}
-	if patch.Volume != nil {
-		current.Volume = *patch.Volume
+	if patch.DefaultAudioQuality != nil {
+		current.DefaultAudioQuality = *patch.DefaultAudioQuality
+	}
+	if patch.DefaultVideoQuality != nil {
+		current.DefaultVideoQuality = *patch.DefaultVideoQuality
 	}
 
 	ext, err := json.Marshal(extendedPrefs{
@@ -189,7 +205,8 @@ func (s *Store) UpdatePreferences(ctx context.Context, userID string, patch Pref
 		CoverBackgroundSongs: &current.CoverBackgroundSongs,
 		CoverBackgroundMV:    &current.CoverBackgroundMV,
 		CoverBackgroundBlur:  &current.CoverBackgroundBlur,
-		Volume:               &current.Volume,
+		DefaultAudioQuality:  &current.DefaultAudioQuality,
+		DefaultVideoQuality:  &current.DefaultVideoQuality,
 	})
 	if err != nil {
 		return current, fmt.Errorf("序列化偏好: %w", err)

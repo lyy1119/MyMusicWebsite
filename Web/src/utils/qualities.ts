@@ -105,11 +105,40 @@ export function videoQualityOptions(track: QualitySource): QualityOption[] {
   return options;
 }
 
-/** 生成播放页的音质菜单项（含末尾的「自动」） */
+/** 生成播放页的音质菜单项 */
 export function audioQualityOptions(track: QualitySource): QualityOption[] {
-  const options = AUDIO_QUALITY_ORDER.filter(
+  return AUDIO_QUALITY_ORDER.filter(
     (q) => track.qualities.includes(q) && isQualityAllowed(track.allowedQualities, 'audio', q),
   ).map((q) => ({ value: q as string | null, label: AUDIO_MENU_LABELS[q] ?? q }));
-  options.push({ value: null, label: '自动' });
-  return options;
+}
+
+/** 该曲目实际可用的音质档位（按从高到低排序，已应用上传者的白名单） */
+export function availableAudioQualities(track: QualitySource): string[] {
+  return filterQualities(
+    AUDIO_QUALITY_ORDER.filter((q) => track.qualities.includes(q)),
+    track.allowedQualities,
+    'audio',
+  );
+}
+
+/** 该曲目实际可用的清晰度档位（按从高到低排序，已应用白名单） */
+export function availableVideoQualities(track: QualitySource): string[] {
+  const list: string[] = [];
+  if (track.hasWebVideo) list.push('high');
+  if (track.hasWebVideo720) list.push('medium');
+  if (track.hasWebVideoLow) list.push('fluent');
+  if (track.hasOriginalVideo) list.push('original');
+  return filterQualities(list, track.allowedQualities, 'video');
+}
+
+/**
+ * 按用户偏好选默认档位：偏好档位存在就用它，否则取可用里最高的一档。
+ * 可用列表为空（元数据未就绪）时返回偏好值本身。
+ */
+export function pickDefaultQuality(
+  available: readonly string[],
+  preferred: string,
+): string {
+  if (available.includes(preferred)) return preferred;
+  return available.length > 0 ? available[0] : preferred;
 }

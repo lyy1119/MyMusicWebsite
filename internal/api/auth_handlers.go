@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/lyy1119/MyMusicWebsite/internal/auth"
@@ -241,8 +242,9 @@ type mePreferences struct {
 	CoverBackgroundSongs bool `json:"cover_background_songs"`
 	CoverBackgroundMV    bool `json:"cover_background_mv"`
 	CoverBackgroundBlur  int  `json:"cover_background_blur"`
-	// Volume 输出音量 0-100
-	Volume int `json:"volume"`
+	// 默认音质 / 默认画质（没有这个设置时就是 hq / high）
+	DefaultAudioQuality string `json:"default_audio_quality"`
+	DefaultVideoQuality string `json:"default_video_quality"`
 }
 
 type meQuota struct {
@@ -263,7 +265,8 @@ func newMeResponse(u store.User, prefs store.Preferences) meResponse {
 			CoverBackgroundSongs: prefs.CoverBackgroundSongs,
 			CoverBackgroundMV:    prefs.CoverBackgroundMV,
 			CoverBackgroundBlur:  prefs.CoverBackgroundBlur,
-			Volume:               prefs.Volume,
+			DefaultAudioQuality:  prefs.DefaultAudioQuality,
+			DefaultVideoQuality:  prefs.DefaultVideoQuality,
 		},
 		Quota: meQuota{LimitBytes: u.UploadLimitBytes, UsedBytes: u.UploadUsedBytes},
 	}
@@ -292,11 +295,14 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		PlayerStyle *string `json:"player_style"`
 		Accent      *string `json:"accent"`
 
-		CoverBackground      *bool `json:"cover_background"`
-		CoverBackgroundSongs *bool `json:"cover_background_songs"`
-		CoverBackgroundMV    *bool `json:"cover_background_mv"`
-		CoverBackgroundBlur  *int  `json:"cover_background_blur"`
-		Volume               *int  `json:"volume"`
+		CoverBackground      *bool   `json:"cover_background"`
+		CoverBackgroundSongs *bool   `json:"cover_background_songs"`
+		CoverBackgroundMV    *bool   `json:"cover_background_mv"`
+		CoverBackgroundBlur  *int    `json:"cover_background_blur"`
+		DefaultAudioQuality  *string `json:"default_audio_quality"`
+		DefaultVideoQuality  *string `json:"default_video_quality"`
+		// Volume 已改为只存本地（localStorage）；这里保留字段用于兼容旧客户端，直接忽略
+		Volume *int `json:"volume"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -397,15 +403,25 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		}
 		prefsPatch.CoverBackgroundBlur = &blur
 	}
-	if body.Volume != nil {
-		volume := *body.Volume
-		if volume < store.VolumeMin || volume > store.VolumeMax {
+	if body.DefaultAudioQuality != nil {
+		value := strings.TrimSpace(*body.DefaultAudioQuality)
+		if !slices.Contains(store.DefaultAudioQualities, value) {
 			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败",
-				fmt.Sprintf("volume 需在 %d-%d 之间", store.VolumeMin, store.VolumeMax),
-				[]fieldErr{{Field: "volume", Code: "invalid", Message: "超出取值范围"}})
+				"默认音质只能是 "+strings.Join(store.DefaultAudioQualities, "/"),
+				[]fieldErr{{Field: "default_audio_quality", Code: "invalid", Message: "取值不合法"}})
 			return
 		}
-		prefsPatch.Volume = &volume
+		prefsPatch.DefaultAudioQuality = &value
+	}
+	if body.DefaultVideoQuality != nil {
+		value := strings.TrimSpace(*body.DefaultVideoQuality)
+		if !slices.Contains(store.DefaultVideoQualities, value) {
+			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败",
+				"默认画质只能是 "+strings.Join(store.DefaultVideoQualities, "/"),
+				[]fieldErr{{Field: "default_video_quality", Code: "invalid", Message: "取值不合法"}})
+			return
+		}
+		prefsPatch.DefaultVideoQuality = &value
 	}
 
 	updated, err := s.store.UpdateUser(r.Context(), me.ID, patch)

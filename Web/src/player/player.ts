@@ -20,7 +20,10 @@ import type {
 } from '../api/types';
 import { coverUrl, streamUrl } from '../utils/media';
 import {
+  availableAudioQualities,
+  availableVideoQualities,
   audioQualityOptions,
+  pickDefaultQuality,
   videoQualityOptions,
   type QualityOption,
 } from '../utils/qualities';
@@ -645,11 +648,7 @@ export function playTrack(
   lastReport = { posMs: -1, at: 0 };
 
   const effectiveQuality =
-    opts?.quality !== undefined
-      ? opts.quality
-      : mode === 'video'
-        ? defaultVideoQuality()
-        : null;
+    opts?.quality !== undefined ? opts.quality : defaultQualityFor(track, mode);
 
   update({
     current: track,
@@ -676,41 +675,40 @@ export function playTrack(
   if (!previous || previous.id !== track.id) emitTrackChange(track);
 }
 
-/** 按模式与码率拼播放地址；quality 为空表示自动（后端给网页兜底版本）。 */
-/** 视频默认档位：720p（带宽友好），用户可在播放页切到高清/流畅。 */
-const DEFAULT_VIDEO_QUALITY = 'medium';
+/**
+ * 默认音质 / 清晰度（来自用户设置）。
+ * 不再有「自动」档：默认音质 hq（高品质），默认画质 high（1080p）；
+ * 曲目没有这个档位时，自动取它可用的最高档（见 pickDefaultQuality）。
+ */
+let defaultAudioQuality = 'hq';
+let defaultVideoQuality = 'high';
 
-/** 开了「省流量」或明显是弱网时，默认再降一档。 */
-function defaultVideoQuality(): string {
-  try {
-    const conn = (navigator as unknown as {
-      connection?: { saveData?: boolean; effectiveType?: string };
-    }).connection;
-    if (conn?.saveData) return 'fluent';
-    if (conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') return 'fluent';
-    if (conn?.effectiveType === '3g') return 'medium';
-  } catch {
-    // 浏览器不支持 Network Information API
+/** 用户设置变化时由 AuthProvider 调用（播放器不依赖 React 上下文）。 */
+export function setDefaultQualities(audio: string, video: string): void {
+  defaultAudioQuality = audio || 'hq';
+  defaultVideoQuality = video || 'high';
+}
+
+/** 按模式与曲目可用档位挑默认码率（偏好档位不存在 → 取可用里最高的一档）。 */
+export function defaultQualityFor(track: PlayerTrack, mode: PlayMode): string {
+  if (mode === 'video') {
+    return pickDefaultQuality(availableVideoQualities(track), defaultVideoQuality);
   }
-  return DEFAULT_VIDEO_QUALITY;
+  return pickDefaultQuality(availableAudioQualities(track), defaultAudioQuality);
 }
 
 function buildSrc(track: PlayerTrack, mode: PlayMode, quality: string | null): string {
-  if (mode === 'video') {
-    const q = (quality ?? defaultVideoQuality()) as Quality;
-    return streamUrl(track.id, 'video', q);
-  }
-  const q = (quality ?? undefined) as Quality | undefined;
-  return streamUrl(track.id, 'audio', q);
+  const q = (quality ?? defaultQualityFor(track, mode)) as Quality;
+  return streamUrl(track.id, mode, q);
 }
 
 /**
  * 切换码率/清晰度：保持当前位置重新起播。
- * 传 null 表示恢复「自动」（音频用 AAC 兜底、视频用网页通用版）。
+ * 已取消「自动」档；传 null/undefined 直接忽略。
  */
 export function setQuality(quality: string | null): void {
   const track = snapshot.current;
-  if (!track) return;
+  if (!track || !quality) return;
   if (snapshot.quality === quality) return;
 
   const media = activeEl();

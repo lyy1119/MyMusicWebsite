@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   audioQualityOptions,
+  availableAudioQualities,
+  availableVideoQualities,
   filterQualities,
   isQualityAllowed,
+  pickDefaultQuality,
   videoQualityOptions,
   type QualitySource,
 } from './qualities';
@@ -50,19 +53,19 @@ describe('filterQualities', () => {
 });
 
 describe('audioQualityOptions', () => {
-  it('不限制时列出全部档位并以「自动」结尾', () => {
+  it('不限制时列出全部档位，且不再有「自动」', () => {
     const values = audioQualityOptions(audioTrack()).map((o) => o.value);
-    expect(values).toEqual(['hires', 'lossless', 'lossless_ogg', 'hq', 'fluent', null]);
+    expect(values).toEqual(['hires', 'lossless', 'lossless_ogg', 'hq', 'fluent']);
   });
 
   it('被关闭的档位不出现在菜单里', () => {
     const options = audioQualityOptions(audioTrack({ audio: ['hq', 'fluent'] }));
-    expect(options.map((o) => o.value)).toEqual(['hq', 'fluent', null]);
+    expect(options.map((o) => o.value)).toEqual(['hq', 'fluent']);
   });
 
-  it('「自动」始终保留（后端会在允许范围内兜底）', () => {
+  it('只剩低档位时不再补「自动」', () => {
     const options = audioQualityOptions(audioTrack({ audio: ['fluent'] }));
-    expect(options[options.length - 1]).toEqual({ value: null, label: '自动' });
+    expect(options).toEqual([{ value: 'fluent', label: '流畅' }]);
   });
 });
 
@@ -84,5 +87,37 @@ describe('videoQualityOptions', () => {
 
   it('没有视频档位时返回空数组', () => {
     expect(videoQualityOptions({ qualities: [] })).toEqual([]);
+  });
+});
+
+describe('默认码率选择', () => {
+  it('默认档位存在时直接用它（不会因为更高档而改选）', () => {
+    expect(pickDefaultQuality(['hires', 'lossless', 'hq', 'fluent'], 'hq')).toBe('hq');
+    expect(pickDefaultQuality(['medium', 'fluent'], 'fluent')).toBe('fluent');
+  });
+
+  it('默认档位不存在时取可用里最高的一档', () => {
+    // 用户偏好无损，但作品只有 高品质/流畅 → 取最高（hq）
+    expect(pickDefaultQuality(['hq', 'fluent'], 'lossless')).toBe('hq');
+    // 用户偏好 1080p，但 MV 只有 720p/480p → 取最高（medium）
+    expect(pickDefaultQuality(['medium', 'fluent'], 'high')).toBe('medium');
+  });
+
+  it('可用列表为空时返回偏好值本身', () => {
+    expect(pickDefaultQuality([], 'high')).toBe('high');
+  });
+
+  it('availableAudioQualities 会应用白名单且从高到低', () => {
+    expect(availableAudioQualities(audioTrack())).toEqual([
+      'hires', 'lossless', 'lossless_ogg', 'hq', 'fluent',
+    ]);
+    expect(availableAudioQualities(audioTrack({ audio: ['hq'] }))).toEqual(['hq']);
+  });
+
+  it('availableVideoQualities 从高到低并处理缺失档位', () => {
+    expect(availableVideoQualities(videoTrack())).toEqual(['high', 'medium', 'fluent', 'original']);
+    expect(availableVideoQualities(videoTrack({ video: ['medium', 'fluent'] }))).toEqual([
+      'medium', 'fluent',
+    ]);
   });
 });

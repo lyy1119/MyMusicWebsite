@@ -161,42 +161,54 @@ func TestCoverBackgroundPreferencesHTTP(t *testing.T) {
 	}
 }
 
-// TestVolumePreferenceHTTP 验证音量偏好读写与取值范围校验。
-func TestVolumePreferenceHTTP(t *testing.T) {
+// TestDefaultQualityPreferencesHTTP 验证默认音质/画质偏好的读写与校验。
+func TestDefaultQualityPreferencesHTTP(t *testing.T) {
 	env := newTestEnv(t)
-	env.mkUser("u-vol", "voluser", "vol@example.com", "user", "pass12345")
-	tok := env.login("voluser", "pass12345")
+	env.mkUser("u-dq", "dquser", "dq@example.com", "user", "pass12345")
+	tok := env.login("dquser", "pass12345")
 
 	prefs := decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())["preferences"].(map[string]any)
-	if prefs["volume"].(float64) != 100 {
-		t.Fatalf("默认音量应为 100，实际 %v", prefs["volume"])
+	if prefs["default_audio_quality"] != "hq" {
+		t.Fatalf("默认音质应为 hq，实际 %v", prefs["default_audio_quality"])
+	}
+	if prefs["default_video_quality"] != "high" {
+		t.Fatalf("默认画质应为 high（1080p），实际 %v", prefs["default_video_quality"])
+	}
+	if _, ok := prefs["volume"]; ok {
+		t.Fatal("音量不应再保存在服务端偏好里")
 	}
 
-	rec := env.do(http.MethodPatch, "/api/me", map[string]any{"volume": 45}, tok)
+	rec := env.do(http.MethodPatch, "/api/me", map[string]any{
+		"default_audio_quality": "fluent",
+		"default_video_quality": "medium",
+	}, tok)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("更新音量应 200，实际 %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("更新默认码率应 200，实际 %d %s", rec.Code, rec.Body.String())
 	}
 	prefs = decodeJSONBody(t, rec.Body.Bytes())["preferences"].(map[string]any)
-	if prefs["volume"].(float64) != 45 {
-		t.Fatalf("音量应更新为 45，实际 %v", prefs["volume"])
+	if prefs["default_audio_quality"] != "fluent" || prefs["default_video_quality"] != "medium" {
+		t.Fatalf("默认码率未更新: %v", prefs)
 	}
 
 	// 重新拉取应持久化
 	prefs = decodeJSONBody(t, env.do(http.MethodGet, "/api/me", nil, tok).Body.Bytes())["preferences"].(map[string]any)
-	if prefs["volume"].(float64) != 45 {
-		t.Fatalf("音量未持久化: %v", prefs["volume"])
+	if prefs["default_audio_quality"] != "fluent" || prefs["default_video_quality"] != "medium" {
+		t.Fatalf("默认码率未持久化: %v", prefs)
 	}
 
-	// 静音（0）是合法值
-	if rec := env.do(http.MethodPatch, "/api/me", map[string]any{"volume": 0}, tok); rec.Code != http.StatusOK {
-		t.Fatalf("音量 0 应允许，实际 %d", rec.Code)
-	}
-
-	// 越界应 422
-	for _, bad := range []int{-1, 101} {
-		rec := env.do(http.MethodPatch, "/api/me", map[string]any{"volume": bad}, tok)
-		if rec.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("音量 %d 应 422，实际 %d", bad, rec.Code)
+	// 非法值应 422
+	for _, body := range []map[string]any{
+		{"default_audio_quality": "auto"},
+		{"default_audio_quality": "320k"},
+		{"default_video_quality": "1080"},
+	} {
+		if rec := env.do(http.MethodPatch, "/api/me", body, tok); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%v 应 422，实际 %d", body, rec.Code)
 		}
+	}
+
+	// 旧客户端传 volume 应被忽略而不是报错
+	if rec := env.do(http.MethodPatch, "/api/me", map[string]any{"volume": 50}, tok); rec.Code != http.StatusOK {
+		t.Fatalf("volume 字段应被忽略，实际 %d %s", rec.Code, rec.Body.String())
 	}
 }
