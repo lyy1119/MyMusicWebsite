@@ -498,7 +498,7 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 				seenEntry[e.ID] = true
 				entryCount++
 			}
-			queued += s.enqueueAudioLadder(r.Context(), e.ID, srcFile.ID, tier, force)
+			queued += s.enqueueAudioLadder(r.Context(), e.ID, srcFile.ID, tier, force, isFlacSource(srcFile))
 			break
 		}
 	}

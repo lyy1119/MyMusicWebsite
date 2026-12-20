@@ -333,10 +333,11 @@ var tierVariant = map[string]string{
 	"hires":    "audio_hires",
 }
 
-// transcodeVariantsForSourceTier 返回某个源音质需要转码生成的下级变体（从高到低）。
-// 规则见 media.TranscodeTiersForSource：只转更低档；Hi-Res 源也再转一个 1500kbps Hi-Res。
-func transcodeVariantsForSourceTier(sourceTier string) []string {
-	tiers := media.TranscodeTiersForSource(sourceTier)
+// transcodeVariantsForSourceTier 返回某个源音质需要转码生成的变体（从高到低）。
+// 规则见 media.TranscodeTiersForSourceWithFlac：只转更低档；Hi-Res 源也再转一个 1500kbps Hi-Res；
+// FLAC 源额外把自身档位转一份 OGG（无损/Hi-Res → Ogg FLAC，码率不变；有损档 → Ogg Vorbis）。
+func transcodeVariantsForSourceTier(sourceTier string, flacSource bool) []string {
+	tiers := media.TranscodeTiersForSourceWithFlac(sourceTier, flacSource)
 	out := make([]string, 0, len(tiers))
 	for _, tier := range tiers {
 		if v, ok := tierVariant[tier]; ok {
@@ -347,8 +348,8 @@ func transcodeVariantsForSourceTier(sourceTier string) []string {
 }
 
 // enqueueAudioLadder 按源档位把需要转码的下级档位全部入队。
-func (s *Server) enqueueAudioLadder(ctx context.Context, entryID, fileID, sourceTier string, force bool) int {
-	variants := transcodeVariantsForSourceTier(sourceTier)
+func (s *Server) enqueueAudioLadder(ctx context.Context, entryID, fileID, sourceTier string, force, flacSource bool) int {
+	variants := transcodeVariantsForSourceTier(sourceTier, flacSource)
 	if len(variants) == 0 {
 		return 0
 	}

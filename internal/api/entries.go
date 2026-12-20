@@ -274,7 +274,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	autoTranscode := s.autoTranscodeEnabled(r)
 	if autoTranscode && kind == "song" && rels[0].Role == "audio" {
 		// 只转码严格更低的档位；Hi-Res 源再转一个 1500kbps 的 Hi-Res
-		s.enqueueAudioLadder(r.Context(), created.ID, file.ID, quality, false)
+		s.enqueueAudioLadder(r.Context(), created.ID, file.ID, quality, false, isFlacSource(file))
 	}
 	if autoTranscode && kind == "mv" {
 		s.enqueueTranscode(r.Context(), created.ID, file.ID, "video_web", "video_web_720", "video_web_low")
@@ -303,7 +303,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		if createdSong, err := s.store.CreateEntry(r.Context(), songEntry, songRels); err == nil {
 			audioEntry = s.entryView(createdSong)
 			if autoTranscode {
-				s.enqueueAudioLadder(r.Context(), createdSong.ID, splitAudioFile.ID, splitTier, false)
+				s.enqueueAudioLadder(r.Context(), createdSong.ID, splitAudioFile.ID, splitTier, false, isFlacSource(*splitAudioFile))
 			}
 			s.scheduleGainForSource(createdSong.ID, splitAudioFile.ID)
 		} else {
@@ -1773,7 +1773,7 @@ func (s *Server) handleRegenerateTranscode(w http.ResponseWriter, r *http.Reques
 				s.log.Warn("更新源音频档位失败", "entry", entry.ID, "err", err)
 			}
 		}
-		queued += s.enqueueAudioLadder(r.Context(), entry.ID, audio.ID, tier, true)
+		queued += s.enqueueAudioLadder(r.Context(), entry.ID, audio.ID, tier, true, isFlacSource(*audio))
 	}
 	if queued == 0 {
 		writeProblem(w, http.StatusUnprocessableEntity, "无法转码", "该条目没有可转码的音视频关联")

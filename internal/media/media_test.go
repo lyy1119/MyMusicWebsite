@@ -185,3 +185,33 @@ func TestInferQualityBoundaries(t *testing.T) {
 		t.Fatal("aac 320k 应给出档位")
 	}
 }
+
+func TestTranscodeTiersForSourceWithFlac(t *testing.T) {
+	cases := []struct {
+		source string
+		flac   bool
+		want   []string
+	}{
+		// 非 FLAC 与原来一致
+		{"hq", false, []string{"standard", "fluent"}},
+		{"lossless", false, []string{"hq", "standard", "fluent"}},
+		// FLAC 源：同档位也要转一份 OGG（lostless → Ogg FLAC，码率不变；有损档 → Ogg Vorbis）
+		{"lossless", true, []string{"lossless", "hq", "standard", "fluent"}},
+		{"hires", true, []string{"hires", "lossless", "hq", "standard", "fluent"}},
+		{"hq", true, []string{"hq", "standard", "fluent"}},
+		{"standard", true, []string{"standard", "fluent"}},
+		{"fluent", true, []string{"fluent"}},
+		{"lossless_ogg", true, []string{"lossless", "hq", "standard", "fluent"}},
+	}
+	for _, c := range cases {
+		got := TranscodeTiersForSourceWithFlac(c.source, c.flac)
+		if len(got) != len(c.want) {
+			t.Fatalf("TranscodeTiersForSourceWithFlac(%q,%v)=%v, want %v", c.source, c.flac, got, c.want)
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Fatalf("TranscodeTiersForSourceWithFlac(%q,%v)=%v, want %v", c.source, c.flac, got, c.want)
+			}
+		}
+	}
+}

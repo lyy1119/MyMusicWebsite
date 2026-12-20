@@ -734,6 +734,14 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.19 FLAC 源统一转 Ogg
+
+- FLAC 音频源的转码阶梯包含「自身档位」：无损/Hi-Res → Ogg FLAC（码率不变），
+  有损档（如 FLAC 但码率落在 320–700k、被标成原声的高品质档）→ 该档码率的 Ogg Vorbis（向下转）
+- 新增 `media.TranscodeTiersForSourceWithFlac(sourceTier, flacSource)`；`enqueueAudioLadder` 多一个
+  `flacSource` 参数（上传、拆出音轨、条目重转、后台强制重转都按 `isFlacSource` 传入）
+- 测试：`TestTranscodeTiersForSourceWithFlac`
+
 ### 7.5.18 媒体库分组
 
 - Web 媒体库（歌曲 / MV）新增「分组方式」下拉：不分组 / 按歌手 / 按专辑（`localStorage['pmusic_library_group']`）
