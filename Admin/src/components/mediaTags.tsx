@@ -21,16 +21,20 @@ const ENTRY_KIND_COLORS: Record<MediaKind, string> = {
 
 export const QUALITY_LABELS: Record<Quality, string> = {
   fluent: '流畅',
+  standard: '标准',
   hq: '高品质',
   lossless: '无损',
   hires: 'Hi-Res',
+  lossless_ogg: '无损 Ogg',
 };
 
 const QUALITY_COLORS: Record<Quality, string> = {
   fluent: 'default',
+  standard: 'cyan',
   hq: 'blue',
   lossless: 'green',
   hires: 'gold',
+  lossless_ogg: 'green',
 };
 
 export const VISIBILITY_LABELS: Record<MediaVisibility, string> = {

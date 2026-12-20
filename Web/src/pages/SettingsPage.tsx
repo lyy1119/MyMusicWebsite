@@ -27,6 +27,7 @@ const DEFAULT_AUDIO_QUALITY_OPTIONS: { value: string; label: string }[] = [
   { value: 'lossless', label: '无损' },
   { value: 'lossless_ogg', label: '无损 Ogg' },
   { value: 'hq', label: '高品质' },
+  { value: 'standard', label: '标准' },
   { value: 'fluent', label: '流畅' },
 ];
 

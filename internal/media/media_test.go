@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestInferQuality(t *testing.T) {
+func TestInferAudioTier(t *testing.T) {
 	cases := []struct {
 		name       string
 		codec      string
@@ -15,21 +15,59 @@ func TestInferQuality(t *testing.T) {
 		bits       int64
 		sampleRate int64
 		want       string
+		original   bool
 	}{
-		{"FLAC 16bit/44.1k -> lossless", "flac", 0, 16, 44100, "lossless"},
-		{"FLAC 24bit/96k -> hires", "flac", 0, 24, 96000, "hires"},
-		{"FLAC 16bit/48k -> lossless（Hi-Res 需 24bit 或 >48k）", "flac", 0, 16, 48000, "lossless"},
-		{"PCM 24bit -> hires", "pcm_s24le", 0, 24, 48000, "hires"},
-		{"MP3 320k -> hq", "mp3", 320, 0, 0, "hq"},
-		{"AAC 192k -> hq", "aac", 192, 0, 0, "hq"},
-		{"AAC 96k -> fluent", "aac", 96, 0, 0, "fluent"},
-		{"MP3 128k -> fluent", "mp3", 128, 0, 0, "fluent"},
-		{"未知码率 -> fluent", "", 0, 0, 0, "fluent"},
+		// 落在区间内：直接算该档位
+		{"MP3 320k -> hq", "mp3", 320, 0, 0, "hq", false},
+		{"MP3 256k -> hq", "mp3", 256, 0, 0, "hq", false},
+		{"AAC 192k -> standard", "aac", 192, 0, 0, "standard", false},
+		{"MP3 128k -> standard", "mp3", 128, 0, 0, "standard", false},
+		{"AAC 98k -> fluent", "aac", 98, 0, 0, "fluent", false},
+		{"AAC 96k -> fluent", "aac", 96, 0, 0, "fluent", false},
+		{"FLAC 900k -> lossless", "flac", 900, 16, 44100, "lossless", false},
+		{"FLAC 1411k -> lossless", "flac", 1411, 16, 44100, "lossless", false},
+		{"FLAC 2000k -> hires", "flac", 2000, 24, 96000, "hires", false},
+		{"FLAC 1500k -> hires", "flac", 1500, 24, 48000, "hires", false},
+		// 没落区间：取相邻更低一档，并标记为原声
+		{"AAC 110k -> fluent(原声)", "aac", 110, 0, 0, "fluent", true},
+		{"MP3 500k -> hq(原声)", "mp3", 500, 0, 0, "hq", true},
+		{"FLAC 1450k -> lossless(原声)", "flac", 1450, 24, 96000, "lossless", true},
+		// 码率未知：按编码/位深推断
+		{"FLAC 16bit/44.1k 未知码率 -> lossless", "flac", 0, 16, 44100, "lossless", false},
+		{"FLAC 24bit/96k 未知码率 -> hires", "flac", 0, 24, 96000, "hires", false},
+		{"未知码率未知编码 -> fluent", "", 0, 0, 0, "fluent", false},
 	}
 	for _, c := range cases {
-		if got := InferQuality(c.codec, c.bitrate, c.bits, c.sampleRate); got != c.want {
-			t.Errorf("%s: InferQuality(%q,%d,%d,%d)=%q, want %q",
-				c.name, c.codec, c.bitrate, c.bits, c.sampleRate, got, c.want)
+		got, orig := InferAudioTier(c.codec, c.bitrate, c.bits, c.sampleRate)
+		if got != c.want || orig != c.original {
+			t.Errorf("%s: InferAudioTier(%q,%d,%d,%d)=(%q,%v), want (%q,%v)",
+				c.name, c.codec, c.bitrate, c.bits, c.sampleRate, got, orig, c.want, c.original)
+		}
+	}
+}
+
+func TestTranscodeTiersForSource(t *testing.T) {
+	cases := []struct {
+		source string
+		want   []string
+	}{
+		{"fluent", nil},
+		{"standard", []string{"fluent"}},
+		{"hq", []string{"standard", "fluent"}},
+		{"lossless", []string{"hq", "standard", "fluent"}},
+		// Hi-Res 源也要再转一个 1500kbps 的 Hi-Res
+		{"hires", []string{"hires", "lossless", "hq", "standard", "fluent"}},
+		{"lossless_ogg", []string{"hq", "standard", "fluent"}},
+	}
+	for _, c := range cases {
+		got := TranscodeTiersForSource(c.source)
+		if len(got) != len(c.want) {
+			t.Fatalf("TranscodeTiersForSource(%q)=%v, want %v", c.source, got, c.want)
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Fatalf("TranscodeTiersForSource(%q)=%v, want %v", c.source, got, c.want)
+			}
 		}
 	}
 }

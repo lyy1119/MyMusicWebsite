@@ -88,6 +88,13 @@ func (s *Server) detectFile(file store.File) detectedMeta {
 }
 
 func inferQualityOf(f store.File) string {
+	tier, _ := inferTierOf(f)
+	return tier
+}
+
+// inferTierOf 按码率区间推断上传文件的音质档位；original=true 表示码率没落在任何区间，
+// 取了相邻更低档并标记为「原声」。
+func inferTierOf(f store.File) (tier string, original bool) {
 	var bitrate, bits, sampleRate int64
 	if f.BitrateKbps != nil {
 		bitrate = *f.BitrateKbps
@@ -102,7 +109,7 @@ func inferQualityOf(f store.File) string {
 	if f.Codec != nil {
 		codec = *f.Codec
 	}
-	return media.InferQuality(codec, bitrate, bits, sampleRate)
+	return media.InferAudioTier(codec, bitrate, bits, sampleRate)
 }
 
 // handlePreviewEntry 只做识别、不落库，供前端预填表单。
@@ -183,11 +190,17 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "quality 取值不合法")
 		return
 	}
-
 	rels := []store.NewRelation{{FileID: file.ID, Role: "audio", IsPrimary: true, Source: "upload"}}
 	if kind == "mv" || file.Kind == "video" {
 		// MV 本身作为 video 关联；音频由下面 ffmpeg 抽出后追加
 		rels[0] = store.NewRelation{FileID: file.ID, Role: "video", IsPrimary: true, Source: "upload"}
+	}
+	// 原声标记：上传的音频码率没落在任何档位区间时，取相邻更低档并标记为原声
+	originalQuality := false
+	if rels[0].Role == "audio" && body.Quality == "" {
+		if _, orig := inferTierOf(file); orig {
+			originalQuality = true
+		}
 	}
 
 	entry := store.Entry{
@@ -204,6 +217,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	// 主音轨：音频文件直接挂 audio + 推断音质
 	if rels[0].Role == "audio" {
 		rels[0].Quality = quality
+		rels[0].OriginalQuality = originalQuality
 	}
 
 	// 视频：抽出音频后**单独**建一个歌曲条目（两者互不关联），
@@ -259,12 +273,8 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	// 管理后台的「自动转码」开关关掉后就不再自动入队（可手动重新转码）。
 	autoTranscode := s.autoTranscodeEnabled(r)
 	if autoTranscode && kind == "song" && rels[0].Role == "audio" {
-		switch quality {
-		case "hires", "lossless":
-			s.enqueueTranscode(r.Context(), created.ID, file.ID, "audio_hq", "audio_fluent", "audio_ogg")
-		case "hq":
-			s.enqueueTranscode(r.Context(), created.ID, file.ID, "audio_fluent")
-		}
+		// 只转码严格更低的档位；Hi-Res 源再转一个 1500kbps 的 Hi-Res
+		s.enqueueAudioLadder(r.Context(), created.ID, file.ID, quality, false)
 	}
 	if autoTranscode && kind == "mv" {
 		s.enqueueTranscode(r.Context(), created.ID, file.ID, "video_web", "video_web_720", "video_web_low")
@@ -273,7 +283,9 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	// 把抽出的音频建成独立歌曲条目（封面/歌词复用同一批文件）
 	var audioEntry map[string]any
 	if splitAudioFile != nil {
-		songRels := []store.NewRelation{{FileID: splitAudioFile.ID, Role: "audio", Quality: "hq", IsPrimary: true, Source: "extracted"}}
+		splitTier, splitOriginal := inferTierOf(*splitAudioFile)
+		songRels := []store.NewRelation{{FileID: splitAudioFile.ID, Role: "audio", Quality: splitTier,
+			IsPrimary: true, Source: "extracted", OriginalQuality: splitOriginal}}
 		songRels = append(songRels, coverImages...)
 		if body.LyricsFileID != "" {
 			for _, rel := range rels {
@@ -288,7 +300,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		if createdSong, err := s.store.CreateEntry(r.Context(), songEntry, songRels); err == nil {
 			audioEntry = s.entryView(createdSong)
 			if autoTranscode {
-				s.enqueueTranscode(r.Context(), createdSong.ID, splitAudioFile.ID, "audio_fluent")
+				s.enqueueAudioLadder(r.Context(), createdSong.ID, splitAudioFile.ID, splitTier, false)
 			}
 		} else {
 			s.log.Warn("拆分音频条目失败", "entry", created.ID, "err", err)
@@ -904,62 +916,37 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var chosen *store.Relation
-	var fallback *store.Relation
-	// 音频请求的档位不存在时，回退到「可用的最高码率」（而不是随便取一条关系）
 	if wantKind == "audio" && wantQuality != "" {
-		bestRank := len(audioQualities)
-		var best *store.Relation
+		// 音频指定档位：精确匹配优先（同档既有原声又有转码产物时给转码产物）；
+		// 没有该档位则回退到可用最高档，「原声」不参与默认选路（除非只有原声文件）。
+		chosen = pickAudioRelation(e, wantQuality, restricted)
+	} else {
+		var fallback *store.Relation
 		for i := range e.Relations {
 			rel := &e.Relations[i]
-			if rel.Role != "audio" {
+			if wantKind == "audio" && rel.Role != "audio" {
 				continue
 			}
-			if restricted && !entryAllowsQuality(e, "audio", relationQualityKey(rel)) {
+			if wantKind == "video" && rel.Role != roleWanted {
 				continue
 			}
-			rank := len(audioQualities)
-			for idx, q := range audioQualities {
-				if rel.Quality != nil && *rel.Quality == q {
-					rank = idx
-					break
-				}
+			if restricted && !entryAllowsQuality(e, wantKind, relationQualityKey(rel)) {
+				continue
 			}
-			if rank < bestRank {
-				bestRank = rank
-				best = rel
+			if rel.Quality != nil && wantQuality != "" && *rel.Quality == wantQuality {
+				chosen = rel
+				break
+			}
+			if wantQuality == "" && rel.IsPrimary && chosen == nil {
+				chosen = rel
+			}
+			if fallback == nil {
+				fallback = rel
 			}
 		}
-		if best != nil {
-			chosen = best
+		if chosen == nil {
+			chosen = fallback
 		}
-	}
-	for i := range e.Relations {
-		rel := &e.Relations[i]
-		if wantKind == "audio" && rel.Role != "audio" {
-			continue
-		}
-		if wantKind == "video" && rel.Role != roleWanted {
-			continue
-		}
-		if restricted && !entryAllowsQuality(e, wantKind, relationQualityKey(rel)) {
-			continue
-		}
-		if rel.Quality != nil && wantQuality != "" && *rel.Quality == wantQuality {
-			chosen = rel
-			break
-		}
-		if wantQuality == "" && rel.IsPrimary && chosen == nil {
-			chosen = rel
-		}
-		if wantQuality != "" && chosen != nil {
-			continue
-		}
-		if fallback == nil {
-			fallback = rel
-		}
-	}
-	if chosen == nil {
-		chosen = fallback
 	}
 	if chosen == nil {
 		writeProblem(w, http.StatusNotFound, "没有可播放的文件", "")
@@ -999,7 +986,9 @@ func (s *Server) serveRelation(w http.ResponseWriter, r *http.Request, rel *stor
 
 // entryView 把数据库模型转成前端契约：摘要字段 + relations，并派生 qualities/has_mv/cover_url。
 func (s *Server) entryView(e store.Entry) map[string]any {
-	qualities := make([]string, 0, 4)
+	qualities := make([]string, 0, 5)
+	qualitySeen := make(map[string]bool, 5)
+	originalAudioQuality := ""
 	hasMV := false
 	var coverPath string
 	hasWebVideo := false
@@ -1040,7 +1029,14 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 				hasWebAudio = true
 			}
 			if rel.Quality != nil {
-				qualities = append(qualities, *rel.Quality)
+				if !qualitySeen[*rel.Quality] {
+					qualitySeen[*rel.Quality] = true
+					qualities = append(qualities, *rel.Quality)
+				}
+				// 原声标记：码率没落区间、取了相邻更低档的那条上传文件
+				if rel.OriginalQuality {
+					originalAudioQuality = *rel.Quality
+				}
 			}
 		case "video":
 			hasMV = true
@@ -1089,11 +1085,13 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"original_video_label": videoQualityLabel(sourceHeight),
 		"has_web_video_low":    hasWebVideoLow,
 		"has_web_audio":        hasWebAudio,
-		"linked_mv_id":         primaryMV,
-		"linked_mv_ids":        linkedIDs,
-		"linked_mvs":           linkedMVs,
-		"linked_audio_id":      e.LinkedAudioEntryID,
-		"lyrics_file_id":       lyricsFileID, "has_cover": hasCover,
+		// 原声档位（码率没落在任何区间时取了相邻更低档的那条）；空串表示没有原声标记
+		"original_audio_quality": originalAudioQuality,
+		"linked_mv_id":           primaryMV,
+		"linked_mv_ids":          linkedIDs,
+		"linked_mvs":             linkedMVs,
+		"linked_audio_id":        e.LinkedAudioEntryID,
+		"lyrics_file_id":         lyricsFileID, "has_cover": hasCover,
 		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
 		// 下载：是否开放由上传者控制；开放时给出各码位文件供前端列成菜单
@@ -1668,18 +1666,15 @@ func (s *Server) handleRegenerateTranscode(w http.ResponseWriter, r *http.Reques
 	}
 
 	var video, audio *store.File
-	hasLossless := false
 	for i := range entry.Relations {
 		rel := &entry.Relations[i]
 		switch rel.Role {
 		case "video":
 			video = &rel.File
 		case "audio":
-			if rel.Source == "upload" {
+			// 原始音频（上传 / 抽出的音轨）；转码产物不算
+			if rel.Source != "transcoded" && audio == nil {
 				audio = &rel.File
-			}
-			if derefStr(rel.Quality) == "lossless" || derefStr(rel.Quality) == "hires" {
-				hasLossless = true
 			}
 		}
 	}
@@ -1691,15 +1686,18 @@ func (s *Server) handleRegenerateTranscode(w http.ResponseWriter, r *http.Reques
 		queued += 3
 	}
 	if audio != nil {
-		if hasLossless {
-			s.enqueueTranscodeForce(r.Context(), entry.ID, audio.ID, true,
-				"audio_hq", "audio_fluent", "audio_ogg")
-			queued += 3
-		} else {
-			s.enqueueTranscodeForce(r.Context(), entry.ID, audio.ID, true,
-				"audio_hq", "audio_fluent")
-			queued += 2
+		// 手动重转：先删掉现有转码产物，按新规则重新判定源档位，再按阶梯转码
+		sourceRel := findSourceAudioRelation(entry)
+		tier, original := inferTierOf(*audio)
+		if sourceRel != nil {
+			if _, err := s.store.DeleteTranscodedAudioRelations(r.Context(), entry.ID); err != nil {
+				s.log.Warn("清理旧转码音频失败", "entry", entry.ID, "err", err)
+			}
+			if err := s.store.UpdateRelationQuality(r.Context(), sourceRel.ID, tier, original); err != nil {
+				s.log.Warn("更新源音频档位失败", "entry", entry.ID, "err", err)
+			}
 		}
+		queued += s.enqueueAudioLadder(r.Context(), entry.ID, audio.ID, tier, true)
 	}
 	if queued == 0 {
 		writeProblem(w, http.StatusUnprocessableEntity, "无法转码", "该条目没有可转码的音视频关联")
@@ -1925,4 +1923,77 @@ func (s *Server) autoTranscodeEnabled(r *http.Request) bool {
 		return v
 	}
 	return true
+}
+
+// tierRankOf 返回音频关联的档位排名（hires=0；越小越高）。
+func tierRankOf(rel *store.Relation) int {
+	rank := len(audioQualities)
+	if rel == nil || rel.Quality == nil {
+		return rank
+	}
+	for i, q := range audioQualities {
+		if q == *rel.Quality {
+			return i
+		}
+	}
+	return rank
+}
+
+// findSourceAudioRelation 找出条目的原始音频关联（上传或从视频抽出的音轨）。
+func findSourceAudioRelation(e store.Entry) *store.Relation {
+	for i := range e.Relations {
+		rel := &e.Relations[i]
+		if rel.Role == "audio" && rel.Source != "transcoded" {
+			return rel
+		}
+	}
+	return nil
+}
+
+// pickAudioRelation 选一条音频关联：先精确匹配请求档位（同档优先转码产物），
+// 否则回退到可用的最高档；「原声」不参与默认选路，只有在没有其它可用时才用它。
+func pickAudioRelation(e store.Entry, wantQuality string, restricted bool) *store.Relation {
+	var exact, exactOriginal *store.Relation
+	bestRank := len(audioQualities)
+	var best, bestOriginal *store.Relation
+	for i := range e.Relations {
+		rel := &e.Relations[i]
+		if rel.Role != "audio" {
+			continue
+		}
+		if restricted && !entryAllowsQuality(e, "audio", relationQualityKey(rel)) {
+			continue
+		}
+		if rel.Quality != nil && *rel.Quality == wantQuality {
+			if rel.OriginalQuality {
+				if exactOriginal == nil {
+					exactOriginal = rel
+				}
+			} else if exact == nil {
+				exact = rel
+			}
+			continue
+		}
+		rank := tierRankOf(rel)
+		if rel.OriginalQuality {
+			if bestOriginal == nil || rank < tierRankOf(bestOriginal) {
+				bestOriginal = rel
+			}
+			continue
+		}
+		if rank < bestRank {
+			bestRank = rank
+			best = rel
+		}
+	}
+	if exact != nil {
+		return exact
+	}
+	if exactOriginal != nil {
+		return exactOriginal
+	}
+	if best != nil {
+		return best
+	}
+	return bestOriginal
 }

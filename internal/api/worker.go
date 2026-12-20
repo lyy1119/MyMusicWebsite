@@ -24,10 +24,14 @@ type transcodePayload struct {
 
 // 转码变体的目标参数，对齐 Readme 1.3 的音质/清晰度阶梯。
 type transcodeTarget struct {
-	kind     string // audio | video
-	role     string
-	quality  string
-	bitrate  string
+	kind    string // audio | video
+	role    string
+	quality string
+	bitrate string
+	// flacBits > 0 表示输出 FLAC（无损/Hi-Res 档）：16 → 16bit/44.1k（约 1411kbps），
+	// 24 → 24bit/48k（Hi-Res 档，目标约 1500kbps）
+	flacBits int
+	flacRate int
 	crf      int
 	maxH     int
 	maxKbps  int
@@ -36,9 +40,15 @@ type transcodeTarget struct {
 }
 
 var transcodeTargets = map[string]transcodeTarget{
-	"audio_hq":     {kind: "audio", role: "audio", quality: "hq", bitrate: "320k", fileName: "audio_hq.m4a", mime: "audio/mp4"},
-	"audio_fluent": {kind: "audio", role: "audio", quality: "fluent", bitrate: "128k", fileName: "audio_fluent.m4a", mime: "audio/mp4"},
-	// 无损音频的 Ogg 封装版：仅换容器不重量化，兼容性比裸 .flac 好
+	// 音质阶梯：流畅 98k / 标准 192k / 高品质 320k（都是 AAC），无损与 Hi-Res 用 FLAC
+	"audio_fluent":   {kind: "audio", role: "audio", quality: "fluent", bitrate: "98k", fileName: "audio_fluent.m4a", mime: "audio/mp4"},
+	"audio_standard": {kind: "audio", role: "audio", quality: "standard", bitrate: "192k", fileName: "audio_standard.m4a", mime: "audio/mp4"},
+	"audio_hq":       {kind: "audio", role: "audio", quality: "hq", bitrate: "320k", fileName: "audio_hq.m4a", mime: "audio/mp4"},
+	"audio_lossless": {kind: "audio", role: "audio", quality: "lossless", flacBits: 16, flacRate: 44100,
+		fileName: "audio_lossless.flac", mime: "audio/flac"},
+	"audio_hires": {kind: "audio", role: "audio", quality: "hires", flacBits: 24, flacRate: 48000,
+		fileName: "audio_hires.flac", mime: "audio/flac"},
+	// 历史变体：无损音频的 Ogg 封装版（新阶梯不再生成，保留以兼容排队中的旧任务）
 	"audio_ogg": {kind: "audio", role: "audio", quality: "lossless_ogg", fileName: "audio_lossless.oga", mime: "audio/ogg"},
 	// 清晰度阶梯：capped-CRF，避免高动态画面把码率顶到几十 Mbps
 	"video_web":     {kind: "video", role: "video_web", crf: 23, maxH: 1080, maxKbps: 2200, fileName: "video_web.mp4", mime: "video/mp4"},
@@ -158,6 +168,8 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 	start := time.Now()
 	if target.kind == "audio" && target.quality == "lossless_ogg" {
 		err = media.TranscodeAudioToOgg(ctx, srcPath, tmpPath)
+	} else if target.kind == "audio" && target.flacBits > 0 {
+		err = media.TranscodeAudioToFlac(ctx, srcPath, tmpPath, target.flacBits, target.flacRate)
 	} else if target.kind == "audio" {
 		err = media.TranscodeAudio(ctx, srcPath, tmpPath, target.bitrate)
 	} else {
@@ -250,15 +262,55 @@ func canUseSourceAsVariant(src store.File, target transcodeTarget) (bool, string
 	if codec != "aac" && codec != "mp3" && codec != "opus" && codec != "vorbis" {
 		return false, ""
 	}
+	// 无损/Hi-Res 档一律重编码（源不可能是同规格产物）
+	if target.flacBits > 0 {
+		return false, ""
+	}
 	limit := 0
 	switch target.bitrate {
 	case "320k":
 		limit = 320
+	case "192k":
+		limit = 192
 	case "128k":
 		limit = 128
+	case "98k":
+		limit = 98
 	}
 	if limit == 0 || src.BitrateKbps == nil || *src.BitrateKbps <= 0 || *src.BitrateKbps > int64(limit) {
 		return false, ""
 	}
 	return true, "源音频已是通用编码且码率不高于该档"
+}
+
+// tierVariant 把音质档位映射到转码变体名。
+var tierVariant = map[string]string{
+	"fluent":   "audio_fluent",
+	"standard": "audio_standard",
+	"hq":       "audio_hq",
+	"lossless": "audio_lossless",
+	"hires":    "audio_hires",
+}
+
+// transcodeVariantsForSourceTier 返回某个源音质需要转码生成的下级变体（从高到低）。
+// 规则见 media.TranscodeTiersForSource：只转更低档；Hi-Res 源也再转一个 1500kbps Hi-Res。
+func transcodeVariantsForSourceTier(sourceTier string) []string {
+	tiers := media.TranscodeTiersForSource(sourceTier)
+	out := make([]string, 0, len(tiers))
+	for _, tier := range tiers {
+		if v, ok := tierVariant[tier]; ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// enqueueAudioLadder 按源档位把需要转码的下级档位全部入队。
+func (s *Server) enqueueAudioLadder(ctx context.Context, entryID, fileID, sourceTier string, force bool) int {
+	variants := transcodeVariantsForSourceTier(sourceTier)
+	if len(variants) == 0 {
+		return 0
+	}
+	s.enqueueTranscodeForce(ctx, entryID, fileID, force, variants...)
+	return len(variants)
 }

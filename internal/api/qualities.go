@@ -12,12 +12,13 @@ import (
 //
 // 客户端用的画质取值与 uid 一一对应，键按「播放类型」分组存放：
 //
-//	audio: hires / lossless / lossless_ogg / hq / fluent
+//	audio: hires / lossless / lossless_ogg / hq / standard / fluent
 //	video: fluent(480p) / medium(720p) / high(1080p) / original(原画)
 //
 // 注意 audio 的 fluent 与 video 的 fluent 同名但含义不同，所以必须按 kind 分组。
 var (
-	audioQualities = []string{"hires", "lossless", "lossless_ogg", "hq", "fluent"}
+	// 从高到低；standard（标准 128-192kbps）是新增档位，lossless_ogg 为历史档位
+	audioQualities = []string{"hires", "lossless", "lossless_ogg", "hq", "standard", "fluent"}
 	videoQualities = []string{"fluent", "medium", "high", "original"}
 )
 

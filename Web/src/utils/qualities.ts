@@ -6,7 +6,7 @@
 export type QualityKind = 'audio' | 'video';
 
 /** 音频档位（从高到低） */
-export const AUDIO_QUALITY_ORDER = ['hires', 'lossless', 'lossless_ogg', 'hq', 'fluent'] as const;
+export const AUDIO_QUALITY_ORDER = ['hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent'] as const;
 /** 视频档位（从高到低） */
 export const VIDEO_QUALITY_ORDER = ['high', 'medium', 'fluent', 'original'] as const;
 
@@ -15,7 +15,8 @@ export const AUDIO_QUALITY_LABELS: Record<string, string> = {
   lossless: '无损',
   lossless_ogg: '无损 Ogg',
   hq: '高品质 320k',
-  fluent: '流畅 128k',
+  standard: '标准 192k',
+  fluent: '流畅 98k',
 };
 
 export const VIDEO_QUALITY_LABELS: Record<string, string> = {
@@ -37,6 +38,7 @@ export const AUDIO_MENU_LABELS: Record<string, string> = {
   lossless: '无损',
   lossless_ogg: '无损 Ogg',
   hq: '高品质',
+  standard: '标准',
   fluent: '流畅',
 };
 
@@ -84,6 +86,8 @@ export interface QualitySource {
   hasOriginalVideo?: boolean;
   originalVideoLabel?: string | null;
   allowedQualities?: AllowedQualitiesInput | null;
+  /** 被标记为「原声」的档位：不参与默认音质判断 */
+  originalAudioQuality?: string;
 }
 
 /** 生成播放页的清晰度菜单项（视频） */
@@ -105,17 +109,26 @@ export function videoQualityOptions(track: QualitySource): QualityOption[] {
   return options;
 }
 
-/** 生成播放页的音质菜单项 */
+/** 生成播放页的音质菜单项（原声档位在标签后加「（原声）」，仍可手动选） */
 export function audioQualityOptions(track: QualitySource): QualityOption[] {
   return AUDIO_QUALITY_ORDER.filter(
     (q) => track.qualities.includes(q) && isQualityAllowed(track.allowedQualities, 'audio', q),
-  ).map((q) => ({ value: q as string | null, label: AUDIO_MENU_LABELS[q] ?? q }));
+  ).map((q) => ({
+    value: q as string | null,
+    label:
+      (AUDIO_MENU_LABELS[q] ?? q) + (track.originalAudioQuality === q ? '（原声）' : ''),
+  }));
 }
 
-/** 该曲目实际可用的音质档位（按从高到低排序，已应用上传者的白名单） */
+/**
+ * 该曲目实际可用的音质档位（按从高到低排序，已应用上传者的白名单）。
+ * 被标记为「原声」的档位不参与默认音质判断：默认选档时排除它（手动选择仍可通过菜单）。
+ */
 export function availableAudioQualities(track: QualitySource): string[] {
   return filterQualities(
-    AUDIO_QUALITY_ORDER.filter((q) => track.qualities.includes(q)),
+    AUDIO_QUALITY_ORDER.filter(
+      (q) => track.qualities.includes(q) && q !== track.originalAudioQuality,
+    ),
     track.allowedQualities,
     'audio',
   );

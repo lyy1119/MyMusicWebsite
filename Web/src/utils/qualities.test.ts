@@ -11,7 +11,7 @@ import {
 } from './qualities';
 
 const audioTrack = (allowed?: QualitySource['allowedQualities']): QualitySource => ({
-  qualities: ['hires', 'lossless', 'lossless_ogg', 'hq', 'fluent'],
+  qualities: ['hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent'],
   allowedQualities: allowed,
 });
 
@@ -55,7 +55,7 @@ describe('filterQualities', () => {
 describe('audioQualityOptions', () => {
   it('不限制时列出全部档位，且不再有「自动」', () => {
     const values = audioQualityOptions(audioTrack()).map((o) => o.value);
-    expect(values).toEqual(['hires', 'lossless', 'lossless_ogg', 'hq', 'fluent']);
+    expect(values).toEqual(['hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent']);
   });
 
   it('被关闭的档位不出现在菜单里', () => {
@@ -109,7 +109,7 @@ describe('默认码率选择', () => {
 
   it('availableAudioQualities 会应用白名单且从高到低', () => {
     expect(availableAudioQualities(audioTrack())).toEqual([
-      'hires', 'lossless', 'lossless_ogg', 'hq', 'fluent',
+      'hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent',
     ]);
     expect(availableAudioQualities(audioTrack({ audio: ['hq'] }))).toEqual(['hq']);
   });
@@ -119,5 +119,23 @@ describe('默认码率选择', () => {
     expect(availableVideoQualities(videoTrack({ video: ['medium', 'fluent'] }))).toEqual([
       'medium', 'fluent',
     ]);
+  });
+});
+
+describe('原声档位', () => {
+  it('原声档位不出现在默认选档（available）里，但仍出现在菜单里并带（原声）后缀', () => {
+    const track: QualitySource = {
+      qualities: ['hq', 'standard', 'fluent'],
+      originalAudioQuality: 'hq',
+    };
+    expect(availableAudioQualities(track)).toEqual(['standard', 'fluent']);
+    const labels = audioQualityOptions(track).map((o) => o.label);
+    expect(labels).toEqual(['高品质（原声）', '标准', '流畅']);
+  });
+
+  it('原声不出现在默认选档时，默认档位回退到可用最高档', () => {
+    const track: QualitySource = { qualities: ['hq', 'standard', 'fluent'], originalAudioQuality: 'hq' };
+    // 用户默认 hq，但 hq 是原声，不参与默认选档 → 取可用最高（standard）
+    expect(pickDefaultQuality(availableAudioQualities(track), 'hq')).toBe('standard');
   });
 });

@@ -118,9 +118,10 @@ func TestEntryRelationConstraints(t *testing.T) {
 	ctx := context.Background()
 	uid, fid := mkUserAndFile(t, st, "2")
 
+	// 同一档位若 source 相同仍算重复（Hi-Res 源允许 upload 与 transcoded 同档并存）
 	dup := []NewRelation{
 		{FileID: fid, Role: "audio", Quality: "hq", IsPrimary: true, Source: "upload"},
-		{FileID: fid, Role: "audio", Quality: "hq", Source: "transcoded"},
+		{FileID: fid, Role: "audio", Quality: "hq", Source: "upload"},
 	}
 	if _, err := st.CreateEntry(ctx, Entry{
 		ID: "e1", Kind: "song", Title: "dup", OwnerID: uid, Visibility: "private", Status: "ready",

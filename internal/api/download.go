@@ -23,8 +23,9 @@ var audioQualityLabels = map[string]string{
 	"lossless":     "无损",
 	"lossless_ogg": "无损 Ogg",
 	"hq":           "高品质",
+	"standard":     "标准",
 	"fluent":       "流畅",
-	"original":     "原始文件",
+	"original":     "原声",
 }
 
 // downloadOption 是给前端渲染下载列表用的结构。
@@ -37,11 +38,13 @@ type downloadOption struct {
 	MimeType  string `json:"mime_type"`
 	SizeBytes int64  `json:"size_bytes"`
 	Ext       string `json:"ext"`
+	// Original 该文件就是上传的原文件（原声）：码率没落在任何档位区间时取相邻更低档
+	Original bool `json:"original"`
 }
 
 // downloadOptions 列出该条目可下载的文件（音频各档位 + 视频各档位 + 原始文件）。
 func downloadOptions(e store.Entry) []downloadOption {
-	options := make([]downloadOption, 0, 6)
+	options := make([]downloadOption, 0, 7)
 	seen := make(map[string]bool)
 
 	add := func(quality, label, kind string, file store.File) {
@@ -59,18 +62,53 @@ func downloadOptions(e store.Entry) []downloadOption {
 		})
 	}
 
+	// 先收集音频关联：同一档位可能同时有「原声」和「转码产物」（如 Hi-Res 源），
+	// 这时档位条目用转码产物，原声文件再单独列一条 quality=original。
+	audioByTier := map[string][]store.Relation{}
+	for _, rel := range e.Relations {
+		if rel.Role == "audio" {
+			audioByTier[derefStr(rel.Quality)] = append(audioByTier[derefStr(rel.Quality)], rel)
+		}
+	}
+	for _, q := range audioQualities {
+		rels := audioByTier[q]
+		if len(rels) == 0 {
+			continue
+		}
+		// 优先取转码产物（非原声），否则取原声/其它
+		pick := rels[0]
+		for _, r := range rels {
+			if r.Source == "transcoded" {
+				pick = r
+				break
+			}
+		}
+		label := audioQualityLabels[q]
+		if label == "" {
+			label = q
+		}
+		explicitOriginal := pick.OriginalQuality
+		if explicitOriginal {
+			label += "（原声）"
+		}
+		add(q, label, "audio", pick.File)
+		// 同档位还有另一条（原声 + 转码并存）时，原声另外列一条
+		if len(rels) > 1 {
+			for _, r := range rels {
+				if r.ID != pick.ID {
+					add("original", audioQualityLabels["original"], "audio", r.File)
+				}
+			}
+		} else if pick.Source != "transcoded" && q != "" {
+			// 单条且就是源文件：允许用 quality=original 下载它（pickDownloadRelation 支持）
+			_ = pick
+		}
+	}
+
 	for _, rel := range e.Relations {
 		switch rel.Role {
 		case "audio":
-			quality := "original"
-			if rel.Quality != nil && *rel.Quality != "" {
-				quality = *rel.Quality
-			}
-			label := audioQualityLabels[quality]
-			if label == "" {
-				label = quality
-			}
-			add(quality, label, "audio", rel.File)
+			continue
 		case "video":
 			add("original", "原始视频", "video", rel.File)
 		case "video_web":

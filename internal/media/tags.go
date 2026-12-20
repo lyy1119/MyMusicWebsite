@@ -99,13 +99,41 @@ func KindFromProbe(fileKind string) string {
 	return "song"
 }
 
-// InferQuality 依据编码与码率推断音质档位，对齐 Readme 1.3 的四档。
+// AudioTierOrder 是音频档位从低到高的顺序（音质阶梯）。
+var AudioTierOrder = []string{"fluent", "standard", "hq", "lossless", "hires"}
+
+// 音质档位的码率区间（kbps）：
 //
-//	hires    : 无损且位深 >16 或采样率 >48k（如 24bit/96k FLAC）
-//	lossless : 无损且 16bit/44.1k（FLAC/ALAC/APE/WAV）
-//	hq       : 有损且码率 >= 192kbps
-//	fluent   : 其余有损
-func InferQuality(codec string, bitrateKbps, bitsPerSample, sampleRate int64) string {
+//	流畅   fluent   (0, 98]
+//	标准   standard [128, 192]
+//	高品质 hq       (192, 320]
+//	无损   lossless [700, 1411]
+//	Hi-Res hires    [1500, +∞)
+//
+// InferAudioTier 只按码率判定；没落在任何区间时取相邻更低一档并返回 original=true
+// （该上传文件被标记为「原声」）。码率缺失时退回按编码/位深/采样率推断。
+func InferAudioTier(codec string, bitrateKbps, bitsPerSample, sampleRate int64) (tier string, original bool) {
+	if bitrateKbps > 0 {
+		switch {
+		case bitrateKbps >= 1500:
+			return "hires", false
+		case bitrateKbps >= 700 && bitrateKbps <= 1411:
+			return "lossless", false
+		case bitrateKbps > 192 && bitrateKbps <= 320:
+			return "hq", false
+		case bitrateKbps >= 128 && bitrateKbps <= 192:
+			return "standard", false
+		case bitrateKbps <= 98:
+			return "fluent", false
+		case bitrateKbps < 128: // (98,128) → 相邻更低：流畅
+			return "fluent", true
+		case bitrateKbps < 700: // (320,700) → 相邻更低：高品质
+			return "hq", true
+		default: // (1411,1500) → 相邻更低：无损
+			return "lossless", true
+		}
+	}
+	// 码率未知（探测不到）时退回按编码推断
 	codec = strings.ToLower(codec)
 	lossless := map[string]bool{
 		"flac": true, "alac": true, "ape": true, "wav": true,
@@ -114,14 +142,50 @@ func InferQuality(codec string, bitrateKbps, bitsPerSample, sampleRate int64) st
 	}
 	if lossless[codec] || strings.HasPrefix(codec, "pcm_") || strings.HasPrefix(codec, "dsd_") {
 		if bitsPerSample > 16 || sampleRate > 48000 {
-			return "hires"
+			return "hires", false
 		}
-		return "lossless"
+		return "lossless", false
 	}
-	if bitrateKbps >= 192 || strings.HasPrefix(codec, "flac") {
-		return "hq"
+	return "fluent", false
+}
+
+// InferQuality 保留旧签名（只返回档位），供暂时不需要「原声」标记的调用方使用。
+func InferQuality(codec string, bitrateKbps, bitsPerSample, sampleRate int64) string {
+	tier, _ := InferAudioTier(codec, bitrateKbps, bitsPerSample, sampleRate)
+	return tier
+}
+
+// TierIndex 返回档位在阶梯中的位置（-1 表示不认识的档位）。
+func TierIndex(tier string) int {
+	for i, t := range AudioTierOrder {
+		if t == tier {
+			return i
+		}
 	}
-	return "fluent"
+	return -1
+}
+
+// TranscodeTiersForSource 返回某个源档位需要转码生成的下级档位（从高到低）。
+//
+// 规则：只转码严格更低的档位；Hi-Res 例外 —— 源本身就是 Hi-Res 时，
+// 也再转一个目标码率 1500kbps 的 Hi-Res（见 Readme 音质阶梯）。
+func TranscodeTiersForSource(sourceTier string) []string {
+	idx := TierIndex(sourceTier)
+	if idx < 0 {
+		if sourceTier == "lossless_ogg" { // 历史档位：按无损处理
+			idx = TierIndex("lossless")
+		} else {
+			return nil
+		}
+	}
+	out := make([]string, 0, idx+1)
+	if sourceTier == "hires" {
+		out = append(out, "hires")
+	}
+	for i := idx - 1; i >= 0; i-- {
+		out = append(out, AudioTierOrder[i])
+	}
+	return out
 }
 
 func cleanTag(s string) string {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -316,6 +317,35 @@ func GenerateCoverFromVideo(ctx context.Context, srcPath, dstPath string, size i
 	}
 	if stat, err := os.Stat(dstPath); err != nil || stat.Size() == 0 {
 		return fmt.Errorf("ffmpeg 抽封面失败: 输出为空")
+	}
+	return nil
+}
+
+// TranscodeAudioToFlac 把音频转成 FLAC（无损）。
+// bits=16 时重采样到 44.1kHz（对应「无损」档，未压缩约 1411kbps）；
+// bits=24 时输出 24bit/48kHz（对应「Hi-Res」档，目标约 1500kbps）。
+// FLAC 为可变码率，实际码率取决于内容；这里固定位深与采样率。
+func TranscodeAudioToFlac(ctx context.Context, srcPath, dstPath string, bits int, sampleRate int) error {
+	bin := ffmpegPath()
+	if bin == "" {
+		return ErrFFmpegUnavailable
+	}
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+
+	args := []string{"-y", "-hide_banner", "-loglevel", "error", "-i", srcPath, "-vn", "-map", "0:a:0"}
+	if bits >= 24 {
+		args = append(args, "-c:a", "flac", "-sample_fmt", "s32", "-ar", strconv.Itoa(sampleRate))
+	} else {
+		args = append(args, "-c:a", "flac", "-sample_fmt", "s16", "-ar", strconv.Itoa(sampleRate))
+	}
+	args = append(args, dstPath)
+	out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg FLAC 转码失败: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

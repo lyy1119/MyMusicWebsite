@@ -57,8 +57,10 @@ type Relation struct {
 	Quality   *string `json:"quality"`
 	IsPrimary bool    `json:"is_primary"`
 	Source    string  `json:"source"`
-	CreatedAt int64   `json:"created_at"`
-	File      File    `json:"file"`
+	// OriginalQuality 上传的原始文件被标记为「原声」（码率没落在任何档位区间时的相邻更低档）
+	OriginalQuality bool  `json:"original_quality"`
+	CreatedAt       int64 `json:"created_at"`
+	File            File  `json:"file"`
 }
 
 // NewRelation 是创建条目时提交的关联描述。
@@ -68,6 +70,8 @@ type NewRelation struct {
 	Quality   string
 	IsPrimary bool
 	Source    string
+	// OriginalQuality 标记该关联的文件是「原声」（码率不在任何档位区间时用）
+	OriginalQuality bool
 }
 
 const entryColumns = `id, kind, title, artist, album, track_no, release_year, genre,
@@ -292,7 +296,7 @@ func (s *Store) relationsFor(ctx context.Context, entryIDs []string) (map[string
 	}
 
 	rows, err := s.db.QueryContext(ctx, `SELECT r.id, r.entry_id, r.role, r.quality, r.is_primary,
-		r.source, r.created_at, `+qualifiedFileColumns("f")+`
+		r.source, r.original_quality, r.created_at, `+qualifiedFileColumns("f")+`
 		FROM media_relations r JOIN files f ON f.id = r.file_id
 		WHERE r.entry_id IN (`+placeholders+`)
 		ORDER BY CASE r.role
@@ -313,7 +317,8 @@ func (s *Store) relationsFor(ctx context.Context, entryIDs []string) (map[string
 		var original, uploader, codec sql.NullString
 		var duration, bitrate, sampleRate, bits, channels, width, height sql.NullInt64
 
-		if err := rows.Scan(&rel.ID, &entryID, &rel.Role, &quality, &isPrimary, &rel.Source, &rel.CreatedAt,
+		var originalQuality int64
+		if err := rows.Scan(&rel.ID, &entryID, &rel.Role, &quality, &isPrimary, &rel.Source, &originalQuality, &rel.CreatedAt,
 			&f.ID, &f.SHA256, &f.SizeBytes, &f.MimeType, &f.Kind, &f.StoragePath,
 			&original, &uploader, &f.RefCount, &duration, &bitrate, &codec,
 			&sampleRate, &bits, &channels, &width, &height, &f.CreatedAt); err != nil {
@@ -321,6 +326,7 @@ func (s *Store) relationsFor(ctx context.Context, entryIDs []string) (map[string
 		}
 		rel.Quality = strPtr(quality)
 		rel.IsPrimary = isPrimary == 1
+		rel.OriginalQuality = originalQuality != 0
 		f.OriginalName = strPtr(original)
 		f.UploadedBy = strPtr(uploader)
 		f.Codec = strPtr(codec)
@@ -472,9 +478,10 @@ func boolToInt(b bool) int {
 // AddRelation 给已存在的条目追加一条关联（例如转码完成后补 video_web）。
 func (s *Store) AddRelation(ctx context.Context, entryID string, rel NewRelation) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO media_relations
-		(id, entry_id, file_id, role, quality, is_primary, source)
-		VALUES (?,?,?,?,?,?,?)`,
-		newID(), entryID, rel.FileID, rel.Role, nullStr(rel.Quality), boolToInt(rel.IsPrimary), rel.Source)
+		(id, entry_id, file_id, role, quality, is_primary, source, original_quality)
+		VALUES (?,?,?,?,?,?,?,?)`,
+		newID(), entryID, rel.FileID, rel.Role, nullStr(rel.Quality), boolToInt(rel.IsPrimary), rel.Source,
+		boolToInt(rel.OriginalQuality))
 	if err != nil && isUniqueErr(err) {
 		return ErrConflict
 	}
@@ -630,4 +637,26 @@ func (s *Store) EntriesHavingRole(ctx context.Context, role string) ([]Entry, er
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// DeleteTranscodedAudioRelations 删除某条目所有「转码生成」的音频关联（原始文件不动）。
+// 用于手工「重新转码」：先清掉旧产物再按新阶梯重新生成。
+func (s *Store) DeleteTranscodedAudioRelations(ctx context.Context, entryID string) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM media_relations WHERE entry_id = ? AND role = 'audio' AND source = 'transcoded'`, entryID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// UpdateRelationQuality 更新某条音频关联的档位与「原声」标记（重新推断音质用）。
+func (s *Store) UpdateRelationQuality(ctx context.Context, relationID, quality string, original bool) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE media_relations SET quality = ?, original_quality = ? WHERE id = ?`,
+		nullStr(quality), boolToInt(original), relationID)
+	if err != nil && isUniqueErr(err) {
+		return ErrConflict
+	}
+	return err
 }

@@ -353,12 +353,27 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 			continue
 		}
 		for i := range full.Relations {
-			if full.Relations[i].Role == "audio" && full.Relations[i].Source != "transcoded" {
-				s.enqueueTranscodeForce(r.Context(), e.ID, full.Relations[i].File.ID, force,
-					"audio_hq", "audio_fluent", "audio_ogg")
-				queued += 2
-				break
+			rel := full.Relations[i]
+			if rel.Role != "audio" || rel.Source == "transcoded" {
+				continue
 			}
+			srcFile := rel.File
+			// 源档位：按当前规则重新判定（force 时旧数据可能还是旧档位）
+			tier, original := inferTierOf(srcFile)
+			if force {
+				// 手动重转：先删掉现有转码产物，再按新阶梯重新转码；
+				// 否则旧档位（如 128k 流畅、无损 Ogg）会残留，且新档位可能与旧关系冲突
+				if _, err := s.store.DeleteTranscodedAudioRelations(r.Context(), e.ID); err != nil {
+					s.log.Warn("清理旧转码音频失败", "entry", e.ID, "err", err)
+				}
+				if err := s.store.UpdateRelationQuality(r.Context(), rel.ID, tier, original); err != nil {
+					s.log.Warn("更新源音频档位失败", "entry", e.ID, "err", err)
+				}
+			} else if q := derefStr(rel.Quality); q != "" && media.TierIndex(q) >= 0 {
+				tier, original = q, rel.OriginalQuality
+			}
+			queued += s.enqueueAudioLadder(r.Context(), e.ID, srcFile.ID, tier, force)
+			break
 		}
 	}
 

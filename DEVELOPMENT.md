@@ -718,6 +718,22 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 音量不再写服务端偏好：只存 `localStorage['pmusic_volume']`；
   PATCH /api/me 仍接受 `volume` 字段但忽略（兼容旧前端）
 
+### 7.5.7 音质档位重构（按码率区间）
+
+- `media.InferAudioTier(codec, bitrate, bits, rate) (tier, original)`：
+  流畅 (0,98]、标准 [128,192]、高品质 (192,320]、无损 [700,1411]、Hi-Res [1500,∞)；
+  没落区间取相邻更低档并返回 original=true（原声）。`media.TranscodeTiersForSource(tier)`
+  给出需要转码的下级档位（Hi-Res 源额外含 hires）。
+- 新增档位 `standard`：`media_relations.quality` 的 CHECK 允许 standard（`migrateQualityTiers`
+  重建表，仅 schema 级，不改写既有数据），唯一索引改为 (entry_id, quality, source)
+  —— Hi-Res 源允许「原声 + 1500k 转码」两条 hires 并存；新增列 original_quality。
+- 转码变体：audio_fluent 98k / audio_standard 192k / audio_hq 320k / audio_lossless FLAC 16-44.1 /
+  audio_hires FLAC 24-48（旧 audio_ogg 保留兼容不再入队）。上传后按源档位入队下级阶梯。
+- 选路（`pickAudioRelation`）：精确档位优先转码产物，否则原声；缺档回退到可用最高档时跳过原声
+  （只有原声文件时才用它）。前端 `availableAudioQualities` 同步排除原声档位（默认音质判断）。
+- 手动重新转码：`handleTranscodeMissing(force)` 与条目级 `handleRegenerateTranscode`
+  先 `DeleteTranscodedAudioRelations` 删旧转码产物，再按源文件码率重判档位并转码。
+
 ### 7.5.6 下载附加内容 / 上传分离音频开关 / 自动转码开关
 
 - 下载弹窗新增「附加内容」：`歌词`（`/api/lyrics/{id}/download`）与 `封面（512×512）`

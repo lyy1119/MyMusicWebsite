@@ -265,10 +265,11 @@ CREATE TABLE IF NOT EXISTS media_relations (
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
     role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_medium', 'cover_small')),
-    quality                 TEXT CHECK (quality IN ('fluent', 'hq', 'lossless', 'hires', 'lossless_ogg')),
+    quality                 TEXT CHECK (quality IN ('fluent', 'standard', 'hq', 'lossless', 'hires', 'lossless_ogg')),
     is_primary              INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     source                  TEXT NOT NULL DEFAULT 'upload'
                             CHECK (source IN ('upload', 'transcoded', 'extracted', 'replaced')),
+    original_quality        INTEGER NOT NULL DEFAULT 0 CHECK (original_quality IN (0, 1)),
     derived_from_relation_id TEXT REFERENCES media_relations(id) ON DELETE SET NULL,
     created_at              INTEGER NOT NULL DEFAULT (unixepoch()),
 
@@ -276,8 +277,9 @@ CREATE TABLE IF NOT EXISTS media_relations (
     CHECK (role =  'audio' OR quality IS NULL)
 );
 
--- 同一实体每种音质仅一条
-CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality) WHERE role = 'audio';
+-- 同一实体每种音质（按 source 区分）仅一条：
+-- Hi-Res 源会同时存在「原声（upload）」与「1500kbps 转码（transcoded）」两条 hires
+CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality, source) WHERE role = 'audio';
 -- 视频/歌词/大封面/小封面各仅一条
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)
     WHERE role IN ('video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_small');

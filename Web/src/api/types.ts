@@ -2,7 +2,7 @@
 
 export type Role = 'admin' | 'user' | 'audience';
 export type ColorScheme = 'light' | 'dark' | 'auto';
-export type Quality = 'fluent' | 'hq' | 'lossless' | 'hires' | 'lossless_ogg';
+export type Quality = 'fluent' | 'standard' | 'hq' | 'lossless' | 'hires' | 'lossless_ogg';
 export type EntryKind = 'song' | 'mv';
 export type Visibility = 'private' | 'shared' | 'global';
 export type EntryStatus = 'processing' | 'ready' | 'failed' | 'deleted';
@@ -175,6 +175,8 @@ export interface MediaEntrySummary {
   has_web_video: boolean;
   has_web_video_720?: boolean;
   has_cover?: boolean;
+  /** 原声档位：码率没落在任何档位区间时取了相邻更低档的那条上传文件；空串表示没有 */
+  original_audio_quality?: string;
   /** 画质标记：1080p / 720p / 480p 之类，按现存最高视频档位计算 */
   video_label?: string | null;
   video_max_height?: number;

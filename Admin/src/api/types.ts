@@ -261,7 +261,7 @@ export interface GcResponse {
 /* ---------- 媒资条目（/api/media/entries） ---------- */
 
 /** 音质档位：流畅 / 高品质 / 无损 / Hi-Res。 */
-export type Quality = 'fluent' | 'hq' | 'lossless' | 'hires';
+export type Quality = 'fluent' | 'standard' | 'hq' | 'lossless' | 'hires' | 'lossless_ogg';
 export type MediaKind = 'song' | 'mv';
 export type MediaVisibility = 'private' | 'shared' | 'global';
 export type MediaEntryStatus = 'processing' | 'ready' | 'failed' | 'deleted';
