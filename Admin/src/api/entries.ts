@@ -67,6 +67,22 @@ export interface BatchDeleteResult {
 }
 
 /** 批量删除条目（逐条校验归属，管理员可删任意条目）。 */
+/** 从源文件提取封面（音频内嵌封面 / MV 视频首帧）。 */
+export async function extractCover(id: string): Promise<MediaEntry> {
+  const { data } = await api.post<MediaEntry>(
+    `/media/entries/${encodeURIComponent(id)}/cover/extract`,
+  );
+  return data;
+}
+
+/** 从源文件重新提取标签并更新条目元数据。 */
+export async function extractMeta(id: string): Promise<MediaEntry> {
+  const { data } = await api.post<MediaEntry>(
+    `/media/entries/${encodeURIComponent(id)}/meta/extract`,
+  );
+  return data;
+}
+
 export async function batchDeleteEntries(ids: string[]): Promise<BatchDeleteResult> {
   const { data } = await api.post<BatchDeleteResult>('/media/entries/batch-delete', { ids });
   return data;

@@ -5375,3 +5375,9 @@ body::-webkit-scrollbar {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+
+.entry-edit__maintenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -1366,6 +1366,48 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '422': {$ref: '#/components/responses/UnprocessableEntity'}
 
+  /api/media/entries/{entryId}/cover/extract:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    post:
+      tags: [Media]
+      summary: 从源文件提取封面
+      description: |
+        重新从条目的源文件提取封面并替换现有封面（owner 或管理员）：
+        歌曲取音频内嵌封面，MV 取视频首帧。没有可用封面时返回 422，不会改动现有封面。
+      operationId: extractEntryCover
+      x-roles: [user, admin]
+      responses:
+        '200':
+          description: 提取后的条目
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaEntry'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
+  /api/media/entries/{entryId}/meta/extract:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    post:
+      tags: [Media]
+      summary: 从源文件重新提取 meta
+      description: |
+        重新读取源文件的标签（内嵌标签，缺失时用文件名兜底），更新条目的
+        title / artist / album / genre / track_no / release_year（owner 或管理员）。
+      operationId: extractEntryMeta
+      x-roles: [user, admin]
+      responses:
+        '200':
+          description: 提取后的条目
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaEntry'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
   /api/media/entries/{entryId}/jobs:
     parameters:
       - $ref: '#/components/parameters/EntryIdParam'

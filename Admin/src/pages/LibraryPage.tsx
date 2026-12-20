@@ -23,7 +23,15 @@ import {
   type TableProps,
 } from 'antd';
 import { CustomerServiceOutlined, DeleteOutlined, PictureOutlined, PlusOutlined, ReloadOutlined, SyncOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { batchDeleteEntries, deleteEntry, getEntry, listEntries, updateEntry } from '../api/entries';
+import {
+  batchDeleteEntries,
+  deleteEntry,
+  extractCover,
+  extractMeta,
+  getEntry,
+  listEntries,
+  updateEntry,
+} from '../api/entries';
 import { backfillCovers, computeLoudness, triggerTranscode } from '../api/admin';
 import { listUsers } from '../api/users';
 import type {
@@ -123,6 +131,8 @@ export function LibraryPage() {
   const [covering, setCovering] = useState(false);
   const [forcing, setForcing] = useState(false);
   const [loudnessBusy, setLoudnessBusy] = useState(false);
+  const [extractingCover, setExtractingCover] = useState(false);
+  const [extractingMeta, setExtractingMeta] = useState(false);
   // 多选与批量删除
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchDeleting, setBatchDeleting] = useState(false);
@@ -315,6 +325,37 @@ export function LibraryPage() {
       message.error(getErrorMessage(err, '触发转码失败'));
     } finally {
       setTranscoding(false);
+    }
+  };
+
+  // 从源文件提取封面 / meta（管理后台）
+  const handleExtractCover = async () => {
+    if (!detail) return;
+    setExtractingCover(true);
+    try {
+      const updated = await extractCover(detail.id);
+      setDetail(updated);
+      message.success('已从源文件提取封面');
+      await fetchEntries();
+    } catch (err) {
+      message.error(getErrorMessage(err, '提取封面失败'));
+    } finally {
+      setExtractingCover(false);
+    }
+  };
+
+  const handleExtractMeta = async () => {
+    if (!detail) return;
+    setExtractingMeta(true);
+    try {
+      const updated = await extractMeta(detail.id);
+      setDetail(updated);
+      message.success('已从源文件重新提取 meta 信息');
+      await fetchEntries();
+    } catch (err) {
+      message.error(getErrorMessage(err, '提取 meta 失败'));
+    } finally {
+      setExtractingMeta(false);
     }
   };
 
@@ -744,7 +785,23 @@ export function LibraryPage() {
         onClose={closeDetail}
         extra={
           detail ? (
-            <Button onClick={openEditFromDetail}>编辑</Button>
+            <Space wrap>
+              <Button
+                icon={<PictureOutlined />}
+                loading={extractingCover}
+                onClick={() => void handleExtractCover()}
+              >
+                提取封面
+              </Button>
+              <Button
+                icon={<SyncOutlined />}
+                loading={extractingMeta}
+                onClick={() => void handleExtractMeta()}
+              >
+                提取 meta
+              </Button>
+              <Button onClick={openEditFromDetail}>编辑</Button>
+            </Space>
           ) : null
         }
       >

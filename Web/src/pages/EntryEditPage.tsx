@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
+  extractCover,
+  extractMeta,
   getEntry,
   linkEntryMv,
   listEntries,
   regenerateCover,
+  replaceSource,
   retranscodeEntry,
   unlinkEntryMv,
   updateEntry,
 } from '../api/entries';
 import { listLyrics } from '../api/lyrics';
 import type { LinkedMVSummary, Lyric, MediaEntry, MediaEntrySummary, Visibility } from '../api/types';
-import { uploadDirect } from '../api/upload';
+import { kindHint, shouldUseTus, uploadDirect, uploadWithTus } from '../api/upload';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
 import { CoverPickerDialog } from '../components/CoverPickerDialog';
@@ -90,6 +93,11 @@ export function EntryEditPage() {
   const [saving, setSaving] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [coverRegenerating, setCoverRegenerating] = useState(false);
+  const [coverExtracting, setCoverExtracting] = useState(false);
+  const [metaExtracting, setMetaExtracting] = useState(false);
+  const [sourceBusy, setSourceBusy] = useState(false);
+  const [sourcePercent, setSourcePercent] = useState(0);
+  const sourceInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -334,6 +342,81 @@ export function EntryEditPage() {
       setRegenerating(false);
     }
   }, [entry, regenerating]);
+
+  /** 从源文件提取封面（音频内嵌封面 / MV 视频首帧） */
+  const handleExtractCover = useCallback(async () => {
+    if (!entry || coverExtracting) return;
+    setCoverExtracting(true);
+    setError(null);
+    try {
+      await extractCover(entry.id);
+      setCoverFileId(null);
+      setCoverFromEntryId(null);
+      setCoverRemoved(false);
+      setCoverPreview(`${coverUrl(entry.id)}?v=${Date.now()}`);
+      setNotice('已从源文件提取封面');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '提取封面失败'));
+    } finally {
+      setCoverExtracting(false);
+    }
+  }, [entry, coverExtracting]);
+
+  /** 从源文件重新读取标签并更新表单 */
+  const handleExtractMeta = useCallback(async () => {
+    if (!entry || metaExtracting) return;
+    setMetaExtracting(true);
+    setError(null);
+    try {
+      const updated = await extractMeta(entry.id);
+      setEntry(updated);
+      setTitle(updated.title);
+      setArtist(updated.artist ?? '');
+      setAlbum(updated.album ?? '');
+      setGenre(updated.genre ?? '');
+      setYear(updated.release_year ? String(updated.release_year) : '');
+      setTrackNo(updated.track_no ? String(updated.track_no) : '');
+      setNotice('已从源文件重新提取 meta 信息');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '提取 meta 失败'));
+    } finally {
+      setMetaExtracting(false);
+    }
+  }, [entry, metaExtracting]);
+
+  /** 换源：上传新文件并替换条目的源文件（不触发自动转码） */
+  async function handleSourcePicked(event: ChangeEvent<HTMLInputElement>) {
+    const picked = event.target.files?.[0];
+    event.target.value = '';
+    if (!picked || sourceBusy || !entry) return;
+    const wanted = entry.kind === 'mv' ? 'video' : 'audio';
+    const hint = kindHint(picked);
+    if (hint && hint !== wanted) {
+      setError(entry.kind === 'mv' ? '请选择视频文件' : '请选择音频文件');
+      return;
+    }
+    setSourceBusy(true);
+    setSourcePercent(0);
+    setNotice(null);
+    setError(null);
+    try {
+      const onProgress = (p: { percent: number }) => setSourcePercent(p.percent);
+      const handle = shouldUseTus(picked)
+        ? uploadWithTus(picked, onProgress)
+        : uploadDirect(picked, onProgress);
+      const ref = await handle.promise;
+      const updated = await replaceSource(entry.id, ref.id);
+      setEntry(updated);
+      setNotice(
+        `已替换源文件：${picked.name}（标记为原声）。旧的转码产物保留；换源后不会自动转码，需要时请手动重新转码。`,
+      );
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '换源失败'));
+    } finally {
+      setSourceBusy(false);
+      setSourcePercent(0);
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -717,14 +800,52 @@ export function EntryEditPage() {
             重新转码会用当前码率上限重新生成网页版产物（原始文件不会被修改），
             旧产物随后由回收站清理。视频会重转 1080p / 720p / 480p 三档。
           </p>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={() => void handleRetranscode()}
-            disabled={regenerating}
-          >
-            <Icon name="repeat" size={15} /> {regenerating ? '排队中…' : '重新转码'}
-          </button>
+          <div className="entry-edit__maintenance">
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => void handleRetranscode()}
+              disabled={regenerating}
+            >
+              <Icon name="repeat" size={15} /> {regenerating ? '排队中…' : '重新转码'}
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => void handleExtractCover()}
+              disabled={coverExtracting}
+            >
+              <Icon name="image" size={15} /> {coverExtracting ? '提取中…' : '提取封面'}
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => void handleExtractMeta()}
+              disabled={metaExtracting}
+            >
+              <Icon name="edit" size={15} /> {metaExtracting ? '提取中…' : '提取 meta'}
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => sourceInputRef.current?.click()}
+              disabled={sourceBusy}
+            >
+              <Icon name="upload" size={15} />
+              {sourceBusy ? `上传中…${sourcePercent}%` : '换源'}
+            </button>
+            <input
+              ref={sourceInputRef}
+              type="file"
+              hidden
+              accept={
+                entry.kind === 'mv'
+                  ? 'video/*,.mkv,.mov,.avi,.ts,.webm'
+                  : 'audio/*,.flac,.mp3,.m4a,.wav,.ape,.aiff,.ogg'
+              }
+              onChange={(event) => void handleSourcePicked(event)}
+            />
+          </div>
         </div>
 
         <div className="panel__actions entry-edit__actions">

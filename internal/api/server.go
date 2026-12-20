@@ -128,6 +128,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/media/entries/{id}/mvs", s.authed(s.handleLinkEntryMV))
 	mux.HandleFunc("DELETE /api/media/entries/{id}/mvs/{mvId}", s.authed(s.handleUnlinkEntryMV))
 	mux.HandleFunc("POST /api/media/entries/{id}/cover/regenerate", s.authed(s.handleRegenerateCover))
+	mux.HandleFunc("POST /api/media/entries/{id}/cover/extract", s.authed(s.handleExtractCover))
+	mux.HandleFunc("POST /api/media/entries/{id}/meta/extract", s.authed(s.handleExtractMeta))
 	mux.HandleFunc("POST /api/media/entries/{id}/transcode", s.authed(s.handleRegenerateTranscode))
 	mux.HandleFunc("POST /api/media/entries/{id}/source", s.authed(s.handleReplaceSource))
 	mux.HandleFunc("GET /api/media/entries/{id}/stream", s.optionalAuth(s.handleEntryStream))

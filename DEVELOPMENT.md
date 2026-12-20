@@ -734,6 +734,17 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.20 提取封面 / 提取 meta；换源移到编辑页
+
+- 新接口 `POST /api/media/entries/{id}/cover/extract`：歌曲取源音频内嵌封面、MV 取视频首帧，
+  渲染 3 份封面并替换现有封面（无可用封面时 422，不改动现有封面）；`Store` + `extractCoverFromSource`
+- 新接口 `POST /api/media/entries/{id}/meta/extract`：`detectFile(源文件)` → 更新
+  title/artist/album/genre/track_no/release_year（标签缺失用文件名兜底）
+- 权限均为 owner 或管理员；写审计 `media.extract_cover` / `media.extract_meta`
+- 网页编辑页「维护」区新增「提取封面」「提取 meta」「换源」按钮；作品详情页不再放「换源」
+- 管理台条目详情抽屉新增「提取封面」「提取 meta」按钮
+- 测试：`TestExtractMetaFromSource`、`TestExtractCoverNoEmbedded`
+
 ### 7.5.19 FLAC 源统一转 Ogg
 
 - FLAC 音频源的转码阶梯包含「自身档位」：无损/Hi-Res → Ogg FLAC（码率不变），

@@ -34,6 +34,22 @@ export async function updateEntry(id: string, payload: UpdateEntryPayload): Prom
   return data;
 }
 
+/** 从源文件提取封面（音频内嵌封面 / MV 视频首帧）并替换当前封面。 */
+export async function extractCover(id: string): Promise<MediaEntry> {
+  const { data } = await api.post<MediaEntry>(
+    `/media/entries/${encodeURIComponent(id)}/cover/extract`,
+  );
+  return data;
+}
+
+/** 从源文件重新读取标签（标题/歌手/专辑/流派/年份/音轨号）并更新条目。 */
+export async function extractMeta(id: string): Promise<MediaEntry> {
+  const { data } = await api.post<MediaEntry>(
+    `/media/entries/${encodeURIComponent(id)}/meta/extract`,
+  );
+  return data;
+}
+
 /** 换源：把条目当前的源文件换成刚上传的文件（owner 或管理员；不会自动转码）。 */
 export async function replaceSource(id: string, fileId: string): Promise<MediaEntry> {
   const { data } = await api.post<MediaEntry>(
