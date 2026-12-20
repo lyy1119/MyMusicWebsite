@@ -181,7 +181,7 @@ export function EntryDetailPage() {
       const updated = await replaceSource(entry.id, ref.id);
       setEntry(updated);
       setNotice(
-        `已替换源文件：${picked.name}。旧源生成的转码产物已清除；换源后不会自动转码，需要时请到编辑页手动重新转码。`,
+        `已替换源文件：${picked.name}（标记为原声）。旧的转码产物保留；换源后不会自动转码，需要时请到编辑页手动重新转码。`,
       );
     } catch (err: unknown) {
       setError(getErrorMessage(err, '换源失败'));

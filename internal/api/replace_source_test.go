@@ -56,8 +56,29 @@ func TestReplaceSource(t *testing.T) {
 	if !got["lossless"] || !got["original"] {
 		t.Fatalf("换源后应有 lossless + original，实际 %v", qualities)
 	}
-	if got["standard"] || got["hq"] {
-		t.Fatalf("旧源档位/转码产物应被清除，实际 %v", qualities)
+	// 旧的转码产物保留（standard 来自旧源），旧源自身的档位（hq）不再存在
+	if !got["standard"] {
+		t.Fatalf("旧的转码产物 standard 应保留，实际 %v", qualities)
+	}
+	if got["hq"] {
+		t.Fatalf("旧源自身的档位（hq）应被新源替换，实际 %v", qualities)
+	}
+	// 新源关联标记为原声（original_quality=true），source=replaced
+	found := false
+	for _, r := range view["relations"].([]any) {
+		m := r.(map[string]any)
+		if m["role"] == "audio" && m["source"] == "replaced" {
+			found = true
+			if m["original_quality"] != true {
+				t.Fatalf("换源后的源关联应标记为原声: %v", m)
+			}
+			if m["quality"] != "lossless" {
+				t.Fatalf("换源后的源关联档位应为 lossless: %v", m)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("没有找到 source=replaced 的音频关联: %v", view["relations"])
 	}
 
 	// 不应有任何转码任务（换源后不由这个功能负责转码，与自动转码设置无关）
@@ -124,11 +145,22 @@ func TestReplaceSourceMv(t *testing.T) {
 	}
 	view := decodeJSONBody(t, rec.Body.Bytes())
 	rels := view["relations"].([]any)
+	hasWeb := false
+	hasReplaced := false
 	for _, r := range rels {
 		m := r.(map[string]any)
 		if m["role"] == "video_web" {
-			t.Fatalf("旧的网页版清晰度产物应被清除: %v", rels)
+			hasWeb = true
 		}
+		if m["role"] == "video" && m["source"] == "replaced" {
+			hasReplaced = true
+		}
+	}
+	if !hasWeb {
+		t.Fatalf("MV 换源后旧的网页版清晰度产物应保留: %v", rels)
+	}
+	if !hasReplaced {
+		t.Fatalf("MV 换源后应有 source=replaced 的 video 关联: %v", rels)
 	}
 	jobs, _, _ := env.st.ListJobs(context.Background(), store.JobFilter{Page: 1, PageSize: 50, JobType: "transcode"})
 	if len(jobs) != 0 {

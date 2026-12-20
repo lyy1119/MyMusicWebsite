@@ -679,8 +679,8 @@ func (s *Store) UpdateRelationQuality(ctx context.Context, relationID, quality s
 }
 
 // ReplaceSourceRelation 把条目的「源」关联换成新的文件：旧源关联删除、新文件以
-// source='replaced' 重新插入（is_primary=1，保持 primary 唯一索引），
-// 并删除基于旧源生成的派生转码关联（audio 的 source='transcoded' / 视频三档网页版）。
+// source='replaced' 重新插入（is_primary=1，保持 primary 唯一索引，标记为原声）。
+// 旧的派生转码产物（audio 的 source='transcoded' / 视频三档网页版）**保留不动**。
 // 只换索引，不排队转码——换源后的转码由用户自行决定。
 // quality 只在 audio 角色时有效（video 必须为 nil）。
 func (s *Store) ReplaceSourceRelation(ctx context.Context, entryID, role, fileID string, quality *string, original bool) error {
@@ -705,18 +705,7 @@ func (s *Store) ReplaceSourceRelation(ctx context.Context, entryID, role, fileID
 		return ErrConflict // 同一文件不用换
 	}
 
-	// 删除基于旧源的派生转码产物（它们的引用计数由触发器自动递减，GC 会清理文件）
-	if role == "audio" {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM media_relations
-			WHERE entry_id = ? AND role = 'audio' AND source = 'transcoded'`, entryID); err != nil {
-			return err
-		}
-	} else {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM media_relations
-			WHERE entry_id = ? AND role IN ('video_web', 'video_web_720', 'video_web_low')`, entryID); err != nil {
-			return err
-		}
-	}
+	// 旧的转码产物保留（换源只替换源文件关联）
 	if _, err := tx.ExecContext(ctx, `DELETE FROM media_relations WHERE id = ?`, oldID); err != nil {
 		return err
 	}

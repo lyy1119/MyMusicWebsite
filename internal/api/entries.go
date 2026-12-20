@@ -1653,8 +1653,8 @@ func normalizeServeMIME(mimeType string) string {
 }
 
 // handleReplaceSource 换源：把条目当前的源文件换成刚上传的文件（owner 或管理员）。
-// 只替换源文件索引（source='replaced'）：删除基于旧源的派生转码产物，
-// 但**不排队任何转码任务**，与全局「自动转码」开关无关。
+// 只替换源文件索引（source='replaced'，标记为原声）；旧的转码产物保留；
+// **不排队任何转码任务**，与全局「自动转码」开关无关。
 func (s *Server) handleReplaceSource(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 	entry, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
@@ -1696,9 +1696,10 @@ func (s *Server) handleReplaceSource(w http.ResponseWriter, r *http.Request) {
 	var quality *string
 	original := false
 	if role == "audio" {
-		tier, orig := inferTierOf(file)
+		// 换源上传的文件只标记为「原声」：档位仍按码率推断，但原声标记恒为真
+		tier, _ := inferTierOf(file)
 		quality = &tier
-		original = orig
+		original = true
 	}
 	if err := s.store.ReplaceSourceRelation(r.Context(), entry.ID, role, file.ID, quality, original); err != nil {
 		switch {

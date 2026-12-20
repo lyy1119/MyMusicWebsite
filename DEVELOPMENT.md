@@ -772,9 +772,9 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 ### 7.5.15 换源
 
 - 接口：`POST /api/media/entries/{id}/source` `{file_id}`（owner 或管理员；歌曲只能换音频、MV 只能换视频）
-- `Store.ReplaceSourceRelation`：旧源关联删除 → 新文件以 `source='replaced'` 重新插入（保持 is_primary），
-  同时删除基于旧源的派生转码关联（audio 的 `source='transcoded'` / 视频三档 `video_web*`）；
-  旧文件引用归零后交给 GC
+- `Store.ReplaceSourceRelation`：旧源关联删除 → 新文件以 `source='replaced'` 重新插入（保持 is_primary，
+  标记为原声 `original_quality=1`）；旧的派生转码关联（audio 的 `source='transcoded'` / 视频三档 `video_web*`）
+  **保留不动**；旧源文件引用归零后交给 GC
 - **不排任何转码任务**，与「自动转码」设置无关（换源后的转码由用户自己决定）
 - 网页「作品详情」页：owner/管理员可见「替换源」按钮，选择文件（小文件直传、大文件走 tus），
   上传完成后替换并刷新条目（旧源转码产物提示已清除）
