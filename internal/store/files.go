@@ -329,14 +329,21 @@ func (s *Store) DeleteFileIfOrphan(ctx context.Context, id string) (string, bool
 
 // EnqueueJob 写入一条异步任务。
 func (s *Store) EnqueueJob(ctx context.Context, jobType, entryID, fileID string, payload any) error {
+	return s.EnqueueJobWithQuality(ctx, jobType, entryID, fileID, "", payload)
+}
+
+// EnqueueJobWithQuality 写入一条带目标音质的异步任务（音质档位会显示在管理台的任务队列里）。
+func (s *Store) EnqueueJobWithQuality(ctx context.Context, jobType, entryID, fileID, quality string, payload any) error {
 	var raw any
 	if payload != nil {
 		if b, err := json.Marshal(payload); err == nil {
 			raw = string(b)
 		}
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO media_jobs(id, job_type, entry_id, file_id, payload_json, status)
-		VALUES (?,?,?,?,?,'queued')`, newID(), jobType, nullStr(entryID), nullStr(fileID), raw)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO media_jobs
+		(id, job_type, entry_id, file_id, target_quality, payload_json, status)
+		VALUES (?,?,?,?,?,?,'queued')`,
+		newID(), jobType, nullStr(entryID), nullStr(fileID), nullStr(quality), raw)
 	return err
 }
 

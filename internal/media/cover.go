@@ -340,6 +340,9 @@ func TranscodeAudioToOggVorbis(ctx context.Context, srcPath, dstPath, bitrate st
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", srcPath,
 		"-vn", "-map", "0:a:0",
+		// libvorbis 在单声道下不接受高码率（例如单声道 320k 会 encoder setup failed），
+		// 统一按双声道输出，避免高码率档转码失败
+		"-ac", "2",
 		"-c:a", "libvorbis", "-b:a", bitrate,
 		"-f", "ogg",
 		dstPath)

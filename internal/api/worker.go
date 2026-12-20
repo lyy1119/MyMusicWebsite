@@ -222,14 +222,18 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 			return
 		}
 	}
+	relationNote := ""
 	if err := s.store.AddRelation(ctx, payload.EntryID, store.NewRelation{
 		FileID: file.ID, Role: target.role, Quality: target.quality, Source: "transcoded",
-	}); err != nil && !errors.Is(err, store.ErrConflict) {
-		_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
-		s.log.Warn("转码关联写入失败", "entry", payload.EntryID, "err", err)
-		return
+	}); err != nil {
+		if !errors.Is(err, store.ErrConflict) {
+			_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
+			s.log.Warn("转码关联写入失败", "entry", payload.EntryID, "err", err)
+			return
+		}
+		relationNote = "已存在同类版本（本次转码结果未写入关联）"
 	}
-	_ = s.store.FinishJob(ctx, job.ID, "succeeded", "")
+	_ = s.store.FinishJob(ctx, job.ID, "succeeded", relationNote)
 	s.log.Info("转码完成", "entry", payload.EntryID, "variant", payload.Variant,
 		"size", file.SizeBytes, "dur_ms", time.Since(start).Milliseconds())
 }
@@ -242,7 +246,11 @@ func (s *Server) enqueueTranscode(ctx context.Context, entryID, fileID string, v
 // enqueueTranscodeForce 是 enqueueTranscode 的带 force 版本。
 func (s *Server) enqueueTranscodeForce(ctx context.Context, entryID, fileID string, force bool, variants ...string) {
 	for _, v := range variants {
-		if err := s.store.EnqueueJob(ctx, "transcode", entryID, fileID, transcodePayload{
+		quality := ""
+		if t, ok := transcodeTargets[v]; ok && t.kind == "audio" && t.quality != "" && t.quality != "lossless_ogg" {
+			quality = t.quality
+		}
+		if err := s.store.EnqueueJobWithQuality(ctx, "transcode", entryID, fileID, quality, transcodePayload{
 			EntryID: entryID, FileID: fileID, Variant: v, Force: force,
 		}); err != nil {
 			s.log.Warn("转码任务入队失败", "entry", entryID, "variant", v, "err", err)

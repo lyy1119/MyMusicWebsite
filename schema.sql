@@ -335,7 +335,7 @@ CREATE TABLE IF NOT EXISTS media_jobs (
                        'gc_file', 'rehash')),
     entry_id       TEXT REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id        TEXT REFERENCES files(id)         ON DELETE CASCADE,
-    target_quality TEXT CHECK (target_quality IN ('fluent', 'hq', 'lossless', 'hires')),
+    target_quality TEXT CHECK (target_quality IN ('fluent', 'standard', 'hq', 'lossless', 'hires')),
     status         TEXT NOT NULL DEFAULT 'queued'
                    CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'canceled')),
     attempts       INTEGER NOT NULL DEFAULT 0,
