@@ -16,6 +16,47 @@ const PAGE_SIZE = 24;
 const LIBRARY_VIEW_KEY = 'pmusic_library_view';
 type LibraryView = 'grid' | 'detail';
 
+/** 分组方式的本地存储键与取值（类似资源管理器按日期分组：这里按歌手 / 专辑） */
+const LIBRARY_GROUP_KEY = 'pmusic_library_group';
+type GroupMode = 'none' | 'artist' | 'album';
+
+const GROUP_OPTIONS: { value: GroupMode; label: string }[] = [
+  { value: 'none', label: '不分组' },
+  { value: 'artist', label: '按歌手分组' },
+  { value: 'album', label: '按专辑分组' },
+];
+
+interface EntryGroup {
+  key: string;
+  label: string;
+  items: MediaEntrySummary[];
+}
+
+/** 按歌手 / 专辑把当前已加载的条目分组；空值归到「未知歌手 / 未知专辑」并排在最后。 */
+function groupEntries(items: MediaEntrySummary[], mode: Exclude<GroupMode, 'none'>): EntryGroup[] {
+  const map = new Map<string, EntryGroup>();
+  for (const item of items) {
+    const raw = (mode === 'artist' ? item.artist : item.album) ?? '';
+    const label = raw.trim();
+    const key = label || '__unknown__';
+    let group = map.get(key);
+    if (!group) {
+      group = {
+        key,
+        label: label || (mode === 'artist' ? '未知歌手' : '未知专辑'),
+        items: [],
+      };
+      map.set(key, group);
+    }
+    group.items.push(item);
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.key === '__unknown__') return 1;
+    if (b.key === '__unknown__') return -1;
+    return a.label.localeCompare(b.label, 'zh-Hans-CN');
+  });
+}
+
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: '-created_at', label: '最近添加' },
   { value: 'created_at', label: '最早添加' },
@@ -48,6 +89,17 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
     }
   });
 
+  // 分组方式：不分组 / 按歌手 / 按专辑
+  const [groupMode, setGroupMode] = useState<GroupMode>(() => {
+    try {
+      const saved = localStorage.getItem(LIBRARY_GROUP_KEY);
+      return saved === 'artist' || saved === 'album' ? saved : 'none';
+    } catch {
+      return 'none';
+    }
+  });
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+
   const [items, setItems] = useState<MediaEntrySummary[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -64,6 +116,14 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
       // 隐私模式忽略
     }
   }, [view]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LIBRARY_GROUP_KEY, groupMode);
+    } catch {
+      // 隐私模式忽略
+    }
+  }, [groupMode]);
 
   useEffect(() => {
     document.title = `${isVideo ? 'MV' : '歌曲'} · 媒体库 · 个人音乐站`;
@@ -101,6 +161,24 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
   }, [debouncedQ, kind, sort]);
 
   const queue = useMemo(() => toPlayQueue(items), [items]);
+  const groups = useMemo(
+    () => (groupMode === 'none' ? null : groupEntries(items, groupMode)),
+    [items, groupMode],
+  );
+  const indexById = useMemo(() => {
+    const map = new Map<string, number>();
+    items.forEach((item, index) => map.set(item.id, index));
+    return map;
+  }, [items]);
+
+  function toggleGroup(key: string) {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   async function loadMore() {
     if (loadingMore) return;
@@ -197,6 +275,24 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
           </div>
 
           <label className="select-field">
+            <span className="sr-only">分组方式</span>
+            <select
+              className="select"
+              value={groupMode}
+              onChange={(event) => {
+                setGroupMode(event.target.value as GroupMode);
+                setCollapsed(new Set());
+              }}
+            >
+              {GROUP_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="select-field">
             <span className="sr-only">排序方式</span>
             <select
               className="select"
@@ -251,27 +347,86 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
         )
       ) : (
         <>
-          {view === 'grid' ? (
-            <div className="card-grid">
-              {items.map((entry, index) => (
-                <EntryCard key={entry.id} entry={entry} queue={queue} index={index} />
-              ))}
-            </div>
-          ) : (
-            <div className="entry-table">
-              <div className="entry-table__head" aria-hidden="true">
-                <span>标题</span>
-                <span>类型</span>
-                <span>音质 / 画质</span>
-                <span>时长</span>
-                <span>播放</span>
-              </div>
-              <ul className="entry-table__body">
+          {groups ? (
+            groups.map((group) => {
+              const isCollapsed = collapsed.has(group.key);
+              return (
+                <section key={group.key} className="lib-group">
+                  <button
+                    type="button"
+                    className="lib-group__head"
+                    aria-expanded={!isCollapsed}
+                    onClick={() => toggleGroup(group.key)}
+                  >
+                    <Icon
+                      name="chevron-left"
+                      size={16}
+                      className={`lib-group__chevron${isCollapsed ? ' is-collapsed' : ''}`}
+                    />
+                    <span className="lib-group__title">{group.label}</span>
+                    <span className="lib-group__count">{group.items.length}</span>
+                  </button>
+                  {!isCollapsed &&
+                    (view === 'grid' ? (
+                      <div className="card-grid">
+                        {group.items.map((entry) => (
+                          <EntryCard
+                            key={entry.id}
+                            entry={entry}
+                            queue={queue}
+                            index={indexById.get(entry.id) ?? 0}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="entry-table">
+                        <div className="entry-table__head" aria-hidden="true">
+                          <span>标题</span>
+                          <span>类型</span>
+                          <span>音质 / 画质</span>
+                          <span>时长</span>
+                          <span>播放</span>
+                        </div>
+                        <ul className="entry-table__body">
+                          {group.items.map((entry) => (
+                            <EntryRow
+                              key={entry.id}
+                              entry={entry}
+                              queue={queue}
+                              index={indexById.get(entry.id) ?? 0}
+                            />
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                </section>
+              );
+            })
+          ) : view === 'grid' ? (
+            <>
+              <div className="card-grid">
                 {items.map((entry, index) => (
-                  <EntryRow key={entry.id} entry={entry} queue={queue} index={index} />
+                  <EntryCard key={entry.id} entry={entry} queue={queue} index={index} />
                 ))}
-              </ul>
-            </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="entry-table">
+                <div className="entry-table__head" aria-hidden="true">
+                  <span>标题</span>
+                  <span>类型</span>
+                  <span>音质 / 画质</span>
+                  <span>时长</span>
+                  <span>播放</span>
+                </div>
+                <ul className="entry-table__body">
+                  {items.map((entry, index) => (
+                    <EntryRow key={entry.id} entry={entry} queue={queue} index={index} />
+                  ))}
+                </ul>
+              </div>
+            </>
           )}
 
           {items.length < total && (

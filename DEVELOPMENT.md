@@ -734,6 +734,13 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.18 媒体库分组
+
+- Web 媒体库（歌曲 / MV）新增「分组方式」下拉：不分组 / 按歌手 / 按专辑（`localStorage['pmusic_library_group']`）
+- 分组标题是一条可折叠的横条（名称 + 数量），空值归「未知歌手 / 未知专辑」并排最后，其余按中文名称排序
+- 分组只针对**已加载**的条目（分页不变，加载更多后自动重新分组）；卡片视图与详细信息视图都支持
+- 播放队列顺序仍按原始排序
+
 ### 7.5.16 声音平衡（响度增益）
 
 - `media_entries.gain`（REAL，默认 1）：线性振幅增益；`ALTER TABLE` 迁移

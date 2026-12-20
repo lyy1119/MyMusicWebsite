@@ -5324,3 +5324,54 @@ body::-webkit-scrollbar {
   font-size: 13px;
   color: var(--text-soft);
 }
+
+/* ------------------------------ 媒体库：按歌手 / 专辑分组 ------------------------------ */
+
+.lib-group {
+  margin-bottom: 18px;
+}
+
+.lib-group__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.lib-group__head:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lib-group__chevron {
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
+  flex: none;
+}
+
+.lib-group__chevron.is-collapsed {
+  transform: rotate(180deg);
+}
+
+.lib-group__title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-group__count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
