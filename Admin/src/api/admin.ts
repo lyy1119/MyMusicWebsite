@@ -34,14 +34,25 @@ export async function listJobs(params: ListJobsParams): Promise<JobPage> {
   return data;
 }
 
-/** 清除任务队列里选中的任务（运行中的任务不会被删除）。 */
+/** 清除任务队列里选中的任务（includeRunning 时可连运行中的一起删）。 */
 export async function deleteJobs(
   ids: string[],
+  includeRunning = false,
 ): Promise<{ deleted: number; skipped: string[]; total: number }> {
   const { data } = await api.post<{ deleted: number; skipped: string[]; total: number }>(
     '/admin/jobs/delete',
-    { ids },
+    { ids, include_running: includeRunning },
   );
+  return data;
+}
+
+/** 一键清除已完成（成功）与失败的任务；includeRunning 时连运行中的一起清。 */
+export async function clearFinishedJobs(
+  includeRunning = false,
+): Promise<{ deleted: number }> {
+  const { data } = await api.post<{ deleted: number }>('/admin/jobs/clear-finished', {
+    include_running: includeRunning,
+  });
   return data;
 }
 

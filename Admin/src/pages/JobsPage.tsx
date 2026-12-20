@@ -3,6 +3,7 @@ import {
   App,
   Button,
   Card,
+  Checkbox,
   Empty,
   Flex,
   Popconfirm,
@@ -15,8 +16,8 @@ import {
   Typography,
   type TableProps,
 } from 'antd';
-import { DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
-import { deleteJobs, listJobs } from '../api/admin';
+import { ClearOutlined, DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
+import { clearFinishedJobs, deleteJobs, listJobs } from '../api/admin';
 import type { Job, JobStatus, JobType } from '../api/types';
 import { formatDateTime } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
@@ -76,6 +77,8 @@ export function JobsPage() {
   const [jobType, setJobType] = useState<JobType | undefined>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [clearing, setClearing] = useState(false);
+  const [includeRunning, setIncludeRunning] = useState(false);
+  const [clearingFinished, setClearingFinished] = useState(false);
 
   const fetchJobs = useCallback(async () => {
     setLoading(true);
@@ -102,11 +105,25 @@ export function JobsPage() {
     void fetchJobs();
   }, [fetchJobs]);
 
+  const handleClearFinished = async () => {
+    setClearingFinished(true);
+    try {
+      const data = await clearFinishedJobs(includeRunning);
+      message.success(`已清除 ${data.deleted} 个已完成/失败的任务`);
+      await fetchJobs();
+    } catch (err) {
+      message.error(getErrorMessage(err, '清除已完成任务失败'));
+    } finally {
+      setClearingFinished(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  };
+
   const handleDeleteSelected = async () => {
     if (selectedIds.length === 0) return;
     setClearing(true);
     try {
-      const data = await deleteJobs(selectedIds);
+      const data = await deleteJobs(selectedIds, includeRunning);
       if (data.skipped.length > 0) {
         message.warning(
           `已清除 ${data.deleted} 个任务；${data.skipped.length} 个未清除（运行中的任务不能删除）`,
@@ -240,8 +257,24 @@ export function JobsPage() {
             刷新
           </Button>
           <Popconfirm
+            title={`清除全部已完成和失败的任务${includeRunning ? '（含运行中）' : ''}？`}
+            description="删除所有成功与失败的任务记录；勾选「同时清除运行中的任务」时也会删掉运行中的任务（正在执行的 ffmpeg 不会中断）。"
+            okText="清除"
+            cancelText="取消"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => void handleClearFinished()}
+          >
+            <Button danger icon={<ClearOutlined />} loading={clearingFinished}>
+              清除已完成任务
+            </Button>
+          </Popconfirm>
+          <Popconfirm
             title={`清除所选 ${selectedIds.length} 个任务？`}
-            description="会从任务队列里删除所选任务；运行中的任务不会删除。"
+            description={
+              includeRunning
+                ? '会删除所选任务（含运行中的任务；正在执行的 ffmpeg 不会中断）。'
+                : '会从任务队列里删除所选任务；运行中的任务不会删除（勾选「同时清除运行中的任务」可一起清除）。'
+            }
             okText="清除"
             cancelText="取消"
             okButtonProps={{ danger: true }}
@@ -257,6 +290,12 @@ export function JobsPage() {
               清除所选{selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}
             </Button>
           </Popconfirm>
+          <Checkbox
+            checked={includeRunning}
+            onChange={(event) => setIncludeRunning(event.target.checked)}
+          >
+            同时清除运行中的任务
+          </Checkbox>
         </Space>
         <Typography.Text type="secondary">共 {total} 个任务</Typography.Text>
       </Flex>

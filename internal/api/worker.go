@@ -58,6 +58,12 @@ var transcodeTargets = map[string]transcodeTarget{
 
 // StartTranscodeWorker 常驻消费转码任务，上传后就后台跑，播放端不需要等待提示。
 func (s *Server) StartTranscodeWorker(ctx context.Context) {
+	// 上次进程崩溃 / 被强制重启时正在跑的任务会永远停在 running：启动时重新排队
+	if n, err := s.store.RequeueRunningJobs(ctx); err != nil {
+		s.log.Warn("重新排队遗留的转码任务失败", "err", err)
+	} else if n > 0 {
+		s.log.Info("已把上次遗留的运行中任务重新排队", "count", n)
+	}
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {

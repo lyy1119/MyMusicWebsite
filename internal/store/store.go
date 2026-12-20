@@ -766,9 +766,22 @@ func (s *Store) migrateRegistrationOpen(ctx context.Context) error {
 	return err
 }
 
+// RequeueRunningJobs 启动时把上次进程遗留的 running 任务重新排队：
+// 进程崩溃/被强制重启时正在跑的任务不会自己结束，状态会永远停在 running。
+func (s *Store) RequeueRunningJobs(ctx context.Context) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE media_jobs
+		SET status = 'queued', started_at = NULL
+		WHERE status = 'running'`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // DeleteJobs 删除任务队列里的若干任务（按 id）。
-// 运行中的任务不删（worker 还在用）；不存在的 id 也跳过，返回实际删除数与未删除的 id 列表。
-func (s *Store) DeleteJobs(ctx context.Context, ids []string) (int, []string, error) {
+// includeRunning=false 时运行中的任务不删（worker 还在用）；不存在的 id 也跳过，
+// 返回实际删除数与未删除的 id 列表。
+func (s *Store) DeleteJobs(ctx context.Context, ids []string, includeRunning bool) (int, []string, error) {
 	deleted := 0
 	skipped := make([]string, 0)
 	for _, id := range ids {
@@ -784,11 +797,11 @@ func (s *Store) DeleteJobs(ctx context.Context, ids []string) (int, []string, er
 		if err != nil {
 			return deleted, skipped, err
 		}
-		if status == "running" {
+		if status == "running" && !includeRunning {
 			skipped = append(skipped, id)
 			continue
 		}
-		res, err := s.db.ExecContext(ctx, `DELETE FROM media_jobs WHERE id = ? AND status <> 'running'`, id)
+		res, err := s.db.ExecContext(ctx, `DELETE FROM media_jobs WHERE id = ?`, id)
 		if err != nil {
 			return deleted, skipped, err
 		}
@@ -799,4 +812,18 @@ func (s *Store) DeleteJobs(ctx context.Context, ids []string) (int, []string, er
 		}
 	}
 	return deleted, skipped, nil
+}
+
+// DeleteFinishedJobs 一键清除已完成（succeeded）和失败（failed）的任务；
+// includeRunning 时连运行中的任务一起清除。
+func (s *Store) DeleteFinishedJobs(ctx context.Context, includeRunning bool) (int64, error) {
+	query := `DELETE FROM media_jobs WHERE status IN ('succeeded', 'failed')`
+	if includeRunning {
+		query = `DELETE FROM media_jobs WHERE status IN ('succeeded', 'failed', 'running')`
+	}
+	res, err := s.db.ExecContext(ctx, query)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }

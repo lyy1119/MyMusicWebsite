@@ -450,10 +450,11 @@ func (s *Server) handleSpeedTest(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDeleteJobs 清除任务队列里选中的任务（管理员）。
-// 运行中的任务不删（worker 仍在执行）；返回实际删除数与未删除的 id。
+// include_running=true 时连运行中的任务一起删除；否则运行中的任务保留，返回在 skipped 里。
 func (s *Server) handleDeleteJobs(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		IDs []string `json:"ids"`
+		IDs            []string `json:"ids"`
+		IncludeRunning bool     `json:"include_running"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
@@ -467,16 +468,42 @@ func (s *Server) handleDeleteJobs(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "一次最多清除 500 个任务")
 		return
 	}
-	deleted, skipped, err := s.store.DeleteJobs(r.Context(), body.IDs)
+	deleted, skipped, err := s.store.DeleteJobs(r.Context(), body.IDs, body.IncludeRunning)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "清除失败", err.Error())
 		return
 	}
 	actor := userFrom(r)
 	s.store.InsertAudit(r.Context(), actor.ID, "jobs.delete", "media_jobs", "",
-		map[string]any{"requested": len(body.IDs), "deleted": deleted, "skipped": len(skipped)},
+		map[string]any{"requested": len(body.IDs), "deleted": deleted, "skipped": len(skipped),
+			"include_running": body.IncludeRunning},
 		clientIP(r), r.UserAgent())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"deleted": deleted, "skipped": skipped, "total": len(body.IDs),
 	})
+}
+
+// handleClearFinishedJobs 一键清除已完成与失败的任务（管理员）。
+// include_running=true 时连运行中的任务一起清除。
+func (s *Server) handleClearFinishedJobs(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IncludeRunning bool `json:"include_running"`
+	}
+	// 允许空 body（没有 include_running 时按 false 处理）
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+			return
+		}
+	}
+	deleted, err := s.store.DeleteFinishedJobs(r.Context(), body.IncludeRunning)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "清除失败", err.Error())
+		return
+	}
+	actor := userFrom(r)
+	s.store.InsertAudit(r.Context(), actor.ID, "jobs.clear_finished", "media_jobs", "",
+		map[string]any{"deleted": deleted, "include_running": body.IncludeRunning},
+		clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
 }

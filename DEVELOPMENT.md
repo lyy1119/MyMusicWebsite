@@ -734,6 +734,16 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.11 任务队列清理增强
+
+- 「清除已完成任务」按钮：`POST /api/admin/jobs/clear-finished` `{include_running}` →
+  删除 succeeded + failed（`include_running` 时连 running 一起）
+- 工具栏复选框「同时清除运行中的任务」：对「清除所选」与「清除已完成任务」都生效
+- 运行中任务被删除后，正在执行的 ffmpeg 不会中断；任务结果不再写回任务表
+- `StartTranscodeWorker` 启动时把上次进程遗留的 `running` 重新排队（`Store.RequeueRunningJobs`）：
+  崩溃 / 强制重启后任务不会永远卡在 running
+- 测试：`TestClearFinishedJobsAndRequeue`、`TestDeleteJobs`
+
 ### 7.5.10 桌面歌词 wss（HTTPS 站点）
 
 - `cmd/lyricstls`：Go 小工具（`lyricstls.exe` == `MyMusicLyricsTlsProxy.exe`），在 127.0.0.1 上
