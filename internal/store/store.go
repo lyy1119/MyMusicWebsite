@@ -582,10 +582,12 @@ type Job struct {
 	Attempts      int64   `json:"attempts"`
 	MaxAttempts   int64   `json:"max_attempts"`
 	LastError     *string `json:"last_error"`
-	Progress      int64   `json:"progress"`
-	CreatedAt     int64   `json:"created_at"`
-	StartedAt     *int64  `json:"started_at"`
-	FinishedAt    *int64  `json:"finished_at"`
+	// Payload 任务参数原文（JSON），管理台用来展示目标对象/变体
+	Payload    *string `json:"payload,omitempty"`
+	Progress   int64   `json:"progress"`
+	CreatedAt  int64   `json:"created_at"`
+	StartedAt  *int64  `json:"started_at"`
+	FinishedAt *int64  `json:"finished_at"`
 }
 
 type JobFilter struct {
@@ -620,7 +622,7 @@ func (s *Store) ListJobs(ctx context.Context, f JobFilter) ([]Job, int64, error)
 		size = 20
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, job_type, status, entry_id, file_id, target_quality,
-		attempts, max_attempts, last_error, created_at, started_at, finished_at
+		attempts, max_attempts, last_error, payload_json, created_at, started_at, finished_at
 		FROM media_jobs WHERE `+cond+` ORDER BY created_at DESC LIMIT ? OFFSET ?`,
 		append(args, size, (page-1)*size)...)
 	if err != nil {
@@ -631,16 +633,17 @@ func (s *Store) ListJobs(ctx context.Context, f JobFilter) ([]Job, int64, error)
 	out := make([]Job, 0, size)
 	for rows.Next() {
 		var j Job
-		var entryID, fileID, quality, lastErr sql.NullString
+		var entryID, fileID, quality, lastErr, payload sql.NullString
 		var started, finished sql.NullInt64
 		if err := rows.Scan(&j.ID, &j.JobType, &j.Status, &entryID, &fileID, &quality,
-			&j.Attempts, &j.MaxAttempts, &lastErr, &j.CreatedAt, &started, &finished); err != nil {
+			&j.Attempts, &j.MaxAttempts, &lastErr, &payload, &j.CreatedAt, &started, &finished); err != nil {
 			return nil, 0, err
 		}
 		j.EntryID = strPtr(entryID)
 		j.FileID = strPtr(fileID)
 		j.TargetQuality = strPtr(quality)
 		j.LastError = strPtr(lastErr)
+		j.Payload = strPtr(payload)
 		if started.Valid {
 			v := started.Int64
 			j.StartedAt = &v

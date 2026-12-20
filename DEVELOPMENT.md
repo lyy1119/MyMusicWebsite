@@ -734,6 +734,15 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.12 任务队列可读性
+
+- `store.Job` 增加 `payload`；`ListJobs` 一并取出 `payload_json`
+- `GET /api/admin/jobs` 的每条任务附带：`variant` / `variant_label`（如「标准（192k）」「网页版 720p（≤1300kbps）」）、
+  `force`（是否强制重转）、`entry_title` / `entry_kind`、`file_name` / `file_codec` / `file_bitrate_kbps` / `file_size_bytes`
+- 管理台任务队列新增「内容」「条目」「源文件」列（条目与文件 ID 放在 tooltip 里），
+  原来空的「目标音质」列合并进「内容」；`gc_file` 任务会显示回收的文件路径
+- 测试：`TestAdminListJobsShowsDetails`
+
 ### 7.5.11 任务队列清理增强
 
 - 「清除已完成任务」按钮：`POST /api/admin/jobs/clear-finished` `{include_running}` →

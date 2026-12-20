@@ -19,7 +19,7 @@ import {
 import { ClearOutlined, DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
 import { clearFinishedJobs, deleteJobs, listJobs } from '../api/admin';
 import type { Job, JobStatus, JobType } from '../api/types';
-import { formatDateTime } from '../utils/format';
+import { formatBytes, formatDateTime } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 
 const JOB_TYPE_LABELS: Record<JobType, string> = {
@@ -50,10 +50,25 @@ const JOB_STATUS_COLORS: Record<JobStatus, string> = {
 
 const QUALITY_LABELS: Record<string, string> = {
   fluent: '流畅',
+  standard: '标准',
   hq: '高品质',
   lossless: '无损',
-  hires: '高解析',
+  hires: 'Hi-Res',
+  lossless_ogg: '无损 Ogg',
 };
+
+const ENTRY_KIND_LABELS: Record<string, string> = {
+  song: '歌曲',
+  mv: 'MV',
+};
+
+function formatFileMeta(job: Job): string {
+  const parts: string[] = [];
+  if (job.file_codec) parts.push(job.file_codec);
+  if (job.file_bitrate_kbps) parts.push(`${job.file_bitrate_kbps}kbps`);
+  if (job.file_size_bytes) parts.push(formatBytes(job.file_size_bytes));
+  return parts.join(' · ');
+}
 
 const JOB_STATUS_OPTIONS = (Object.keys(JOB_STATUS_LABELS) as JobStatus[]).map((status) => ({
   value: status,
@@ -150,6 +165,69 @@ export function JobsPage() {
       render: (value: JobType) => <Tag color="geekblue">{JOB_TYPE_LABELS[value] ?? value}</Tag>,
     },
     {
+      title: '内容',
+      key: 'content',
+      width: 210,
+      render: (_, record) => (
+        <Space size={4} wrap>
+          <Typography.Text>
+            {record.variant_label ||
+              (record.target_quality
+                ? QUALITY_LABELS[record.target_quality] ?? record.target_quality
+                : '—')}
+          </Typography.Text>
+          {record.force ? <Tag color="magenta">强制</Tag> : null}
+        </Space>
+      ),
+    },
+    {
+      title: '条目',
+      key: 'entry',
+      width: 200,
+      render: (_, record) =>
+        record.entry_id ? (
+          <Tooltip title={`条目 ID：${record.entry_id}`}>
+            <Space size={4}>
+              {record.entry_kind ? (
+                <Tag color={record.entry_kind === 'mv' ? 'purple' : 'blue'}>
+                  {ENTRY_KIND_LABELS[record.entry_kind] ?? record.entry_kind}
+                </Tag>
+              ) : null}
+              <Typography.Text ellipsis className="ellipsis-cell">
+                {record.entry_title || record.entry_id}
+              </Typography.Text>
+            </Space>
+          </Tooltip>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+    {
+      title: '源文件',
+      key: 'source_file',
+      width: 230,
+      render: (_, record) => {
+        if (!record.file_id) {
+          return <Typography.Text type="secondary">—</Typography.Text>;
+        }
+        const meta = formatFileMeta(record);
+        return (
+          <Tooltip title={`文件 ID：${record.file_id}${meta ? `（${meta}）` : ''}`}>
+            <Space direction="vertical" size={0}>
+              <Typography.Text ellipsis className="ellipsis-cell">
+                {record.file_name || record.file_id}
+              </Typography.Text>
+              {meta ? (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {meta}
+                </Typography.Text>
+              ) : null}
+            </Space>
+          </Tooltip>
+        );
+      },
+    },
+    {
       title: '状态',
       dataIndex: 'status',
       key: 'status',
@@ -169,14 +247,6 @@ export function JobsPage() {
           ) : null}
         </Space>
       ),
-    },
-    {
-      title: '目标音质',
-      dataIndex: 'target_quality',
-      key: 'target_quality',
-      width: 110,
-      render: (value: string | null) =>
-        value ? QUALITY_LABELS[value] ?? value : <Typography.Text type="secondary">—</Typography.Text>,
     },
     {
       title: '尝试次数',
@@ -305,7 +375,7 @@ export function JobsPage() {
         columns={columns}
         dataSource={jobs}
         loading={loading}
-        scroll={{ x: 1300 }}
+        scroll={{ x: 1700 }}
         rowSelection={{
           selectedRowKeys: selectedIds,
           preserveSelectedRowKeys: true,

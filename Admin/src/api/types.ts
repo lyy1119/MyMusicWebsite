@@ -239,10 +239,21 @@ export interface Job {
   attempts: number;
   max_attempts: number;
   last_error: string | null;
+  payload?: string | null;
   progress: number;
   created_at: number;
   started_at: number | null;
   finished_at: number | null;
+  /** 以下为列表接口补充的展示信息（目标条目 / 源文件 / 变体） */
+  entry_title?: string | null;
+  entry_kind?: 'song' | 'mv' | null;
+  file_name?: string | null;
+  file_codec?: string | null;
+  file_bitrate_kbps?: number | null;
+  file_size_bytes?: number | null;
+  variant?: string | null;
+  variant_label?: string | null;
+  force?: boolean;
 }
 
 export type JobPage = Page<Job>;
