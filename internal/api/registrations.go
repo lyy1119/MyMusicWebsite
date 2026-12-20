@@ -28,6 +28,14 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
 		return
 	}
+	// 后台「站点设置 → 开放注册」关掉时，不再接受新的注册申请
+	if settings, err := s.store.GetSettings(r.Context()); err == nil {
+		if open, _ := settings["registration_open"].(bool); !open {
+			writeProblem(w, http.StatusForbidden, "当前未开放注册", "站点暂时关闭了自助注册，请联系管理员")
+			return
+		}
+	}
+
 	handle := strings.TrimSpace(body.Handle)
 	email := strings.ToLower(strings.TrimSpace(body.Email))
 	note := strings.TrimSpace(body.Note)

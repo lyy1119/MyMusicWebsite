@@ -718,6 +718,16 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 音量不再写服务端偏好：只存 `localStorage['pmusic_volume']`；
   PATCH /api/me 仍接受 `volume` 字段但忽略（兼容旧前端）
 
+### 7.5.4 注册开关 / 后台拒绝申请修复
+
+- `registration_open` 设置之前只是一个不起作用的开关（注册接口从不检查它）：
+  现在 `handleRegister` 会检查它，关闭时返回 403「当前未开放注册」；
+  默认值改为 `true`，老库启动时用 `migrateRegistrationOpen()` 做一次性迁移
+  （把旧的 false 改成 true，避免升级瞬间把注册关掉）
+- Web 注册页会读 `/api/config` 的 `registration_open`，关闭时直接显示「当前未开放注册」
+- 管理后台「注册审核」的拒绝按钮之前用 `Modal.confirm` 静态方法，
+  在 React 19 + antd v5 下不可用（点了没反应）；改成 `App.useApp()` 的 `modal.confirm`
+
 ### 7.5.3 可见性默认值反转 + 批量设置
 
 - 新建条目的默认可见性由 `private` 改为 `global`（公开共享）；

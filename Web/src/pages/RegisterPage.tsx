@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { submitRegistration } from '../api/auth';
+import { getPublicConfig } from '../api/site';
 import { usePageMeta } from '../utils/meta';
 import { getErrorMessage } from '../utils/problem';
 
@@ -22,6 +23,22 @@ export function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 后台关掉「开放注册」时，这里直接说明，而不是让用户填完才被拒
+  const [closed, setClosed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getPublicConfig()
+      .then((config) => {
+        if (!cancelled) setClosed(config.registration_open === false);
+      })
+      .catch(() => {
+        // 拿不到配置就不拦着，后端仍会按开关校验
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -54,7 +71,17 @@ export function RegisterPage() {
           <span>个人音乐站</span>
         </div>
 
-        {done ? (
+        {closed ? (
+          <>
+            <h1>当前未开放注册</h1>
+            <p className="login__brand__sub">
+              站点暂时关闭了自助注册，请联系管理员创建账号。
+            </p>
+            <Link to="/login" className="btn btn--primary btn--block">
+              返回登录
+            </Link>
+          </>
+        ) : done ? (
           <>
             <h1>申请已提交</h1>
             <p className="login__brand__sub">

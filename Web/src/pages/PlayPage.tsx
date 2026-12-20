@@ -755,7 +755,16 @@ export function PlayPage() {
         )}
 
         <div className="player__info">
-          <h1 className="player__title">{entry.title}</h1>
+          {/* 点标题进入该歌曲 / MV 的详情页 */}
+          <h1 className="player__title">
+            <Link
+              to={`/entry/${entry.id}`}
+              className="player__title-link"
+              title="查看详情"
+            >
+              {entry.title}
+            </Link>
+          </h1>
           <p className="player__sub">
             {entry.artist || '未知艺术家'}
             {entry.album ? ` · ${entry.album}` : ''}

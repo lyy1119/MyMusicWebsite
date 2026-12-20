@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.19.0
+  version: 3.20.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -96,6 +96,7 @@ paths:
         填写邮箱与想要的用户 ID 后提交，进入管理员审核队列。
         审核通过才会创建账号；通过后可用邮箱验证码登录，再自行设置密码。
         同一 IP 每小时最多 5 次；邮箱或 ID 已被占用返回 409，重复待审申请也返回 409。
+        后台「站点设置 → 开放注册」关闭时返回 403（当前未开放注册）。
       requestBody:
         required: true
         content:
@@ -121,6 +122,7 @@ paths:
                   id: {type: string}
                   status: {type: string, example: pending}
                   message: {type: string}
+        '403': {description: 未开放注册}
         '409': {description: 邮箱/ID 已被占用，或已有待审申请}
         '422': {description: 参数校验失败}
         '429': {description: 提交过于频繁}

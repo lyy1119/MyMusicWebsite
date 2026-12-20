@@ -73,6 +73,9 @@ func (s *Store) Migrate(ctx context.Context, schema string) error {
 	if err := s.migrateRelationRoles(ctx); err != nil {
 		return err
 	}
+	if err := s.migrateRegistrationOpen(ctx); err != nil {
+		return err
+	}
 	return s.seedSettings(ctx)
 }
 
@@ -81,7 +84,7 @@ func (s *Store) seedSettings(ctx context.Context) error {
 		key, value, desc string
 	}{
 		{"site_name", `"MyMusicWebsite"`, "站点名称"},
-		{"registration_open", `false`, "是否开放注册（当前由管理员建号，恒为 false）"},
+		{"registration_open", `true`, "是否开放注册（关闭后只能由管理员建号）"},
 		{"default_upload_limit_bytes", `-1`, "新建用户默认上传配额，-1 表示无限制"},
 		{"gc_retention_hours", `24`, "孤儿文件进入 GC 前的保留小时数"},
 		{"lyrics_encoding", `"auto"`, "歌词默认编码：auto/utf-8/gb18030/big5/utf-16le/utf-16be"},
@@ -736,4 +739,25 @@ func writeHint(dir string) string {
 		"容器部署时常见原因是绑定挂载的宿主机目录属主是 root，"+
 		"可在宿主机执行 chown -R %d:%d %s，或使用官方镜像（启动时自动修正 /data 属主）",
 		uid, uid, os.Getgid(), dir)
+}
+
+// migrateRegistrationOpen 一次性迁移：registration_open 之前只是个不起作用的开关
+// （注册接口并未检查它，老库里的值恒为 false）。现在它真正生效了，
+// 为了不因为升级而突然关闭注册，这里把老库里的 false 改成 true（只做一次）。
+func (s *Store) migrateRegistrationOpen(ctx context.Context) error {
+	var done int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM settings WHERE key = 'registration_open_migrated_v1'`).Scan(&done); err != nil {
+		return err
+	}
+	if done > 0 {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE settings SET value = 'true' WHERE key = 'registration_open' AND value = 'false'`); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT OR IGNORE INTO settings(key, value, description) VALUES('registration_open_migrated_v1','true','注册开关迁移标记')`)
+	return err
 }

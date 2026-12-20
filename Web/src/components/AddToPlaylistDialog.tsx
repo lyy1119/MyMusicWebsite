@@ -170,7 +170,7 @@ export function AddToPlaylistDialog({ entry, onClose, onAdded }: AddToPlaylistDi
                   />
                   <Icon name="playlist" size={18} className="pick-row__icon" />
                   <span className="pick-row__main">
-                    <span className="pick-row__title">当前播放列表（临时）</span>
+                    <span className="pick-row__title">播放列表</span>
                     <span className="pick-row__sub">
                       仅本次会话有效 · 队列中已有 {queueCount} 首
                     </span>

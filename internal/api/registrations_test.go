@@ -212,3 +212,26 @@ func TestChangeEmail(t *testing.T) {
 		t.Fatalf("管理员改邮箱未生效: %v", got)
 	}
 }
+
+// TestRegistrationClosedSetting 后台关闭「开放注册」后，公开注册接口应拒绝。
+func TestRegistrationClosedSettingHTTP(t *testing.T) {
+	env := newTestEnv(t)
+	if _, err := env.st.UpdateSettings(t.Context(), map[string]any{"registration_open": false}, ""); err != nil {
+		t.Fatalf("关闭注册开关失败: %v", err)
+	}
+	rec := env.do(http.MethodPost, "/api/auth/register",
+		map[string]any{"handle": "closeduser", "email": "closed@example.com"}, "")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("关闭注册时应 403，实际 %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 重新打开后可提交
+	if _, err := env.st.UpdateSettings(t.Context(), map[string]any{"registration_open": true}, ""); err != nil {
+		t.Fatalf("打开注册开关失败: %v", err)
+	}
+	rec = env.do(http.MethodPost, "/api/auth/register",
+		map[string]any{"handle": "closeduser", "email": "closed@example.com"}, "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("打开注册后应 202，实际 %d %s", rec.Code, rec.Body.String())
+	}
+}

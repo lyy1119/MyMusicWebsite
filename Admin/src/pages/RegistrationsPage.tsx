@@ -5,7 +5,6 @@ import {
   Card,
   Empty,
   Input,
-  Modal,
   Segmented,
   Space,
   Table,
@@ -36,7 +35,7 @@ const STATUS_TAG: Record<RegistrationRequest['status'], { color: string; label: 
  * 同意后直接创建 active 用户（不设密码，用户用邮箱验证码登录后自行设置）。
  */
 export function RegistrationsPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [status, setStatus] = useState<StatusFilter>('pending');
   const [items, setItems] = useState<RegistrationRequest[]>([]);
   const [total, setTotal] = useState(0);
@@ -79,7 +78,8 @@ export function RegistrationsPage() {
 
   const handleReject = (record: RegistrationRequest) => {
     let reason = '';
-    Modal.confirm({
+    // 用 App.useApp() 的 modal（上下文版）：React 19 下静态 Modal.confirm 不可用
+    modal.confirm({
       title: `拒绝 ${record.handle} 的申请？`,
       content: (
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
