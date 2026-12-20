@@ -228,18 +228,24 @@ jobs:
             echo "version=${GITHUB_REF_NAME}-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 配置 CMake
-        run: cmake -S Rainmeter/dll -B build-dll -A x64
+      - name: 配置 CMake（x64）
+        run: cmake -S Rainmeter/dll -B build-dll-x64 -A x64
 
-      - name: 编译 Release
-        run: cmake --build build-dll --config Release
+      - name: 编译 Release（x64）
+        run: cmake --build build-dll-x64 --config Release
+
+      - name: 配置 CMake（x86）
+        run: cmake -S Rainmeter/dll -B build-dll-x86 -A Win32
+
+      - name: 编译 Release（x86）
+        run: cmake --build build-dll-x86 --config Release
 
       - name: 打包（DLL + 皮肤）
         shell: pwsh
         run: |
           $ver = "${{ steps.version.outputs.version }}"
           New-Item -ItemType Directory -Force -Path "dist/MyMusicWebsite-rainmeter-$ver" | Out-Null
-          Copy-Item "build-dll/Release/MyMusicLyrics.dll" "dist/MyMusicWebsite-rainmeter-$ver/MyMusicLyrics.dll"
+          Copy-Item "build-dll-x64/Release/MyMusicLyrics.dll" "dist/MyMusicWebsite-rainmeter-$ver/MyMusicLyrics.dll"
           Copy-Item "Rainmeter/skin/MyMusicLyrics" "dist/MyMusicWebsite-rainmeter-$ver/Skins/MyMusicLyrics" -Recurse
           Copy-Item "Rainmeter/README.md" "dist/MyMusicWebsite-rainmeter-$ver/README.md"
           Compress-Archive -Path "dist/MyMusicWebsite-rainmeter-$ver/*" -DestinationPath "MyMusicWebsite-rainmeter-$ver.zip" -Force
@@ -252,7 +258,10 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist/rmskin/Skins/MyMusicLyrics" | Out-Null
           New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins" | Out-Null
           Copy-Item "Rainmeter/skin/MyMusicLyrics/Lyrics.ini" "dist/rmskin/Skins/MyMusicLyrics/Lyrics.ini"
-          Copy-Item "build-dll/Release/MyMusicLyrics.dll" "dist/rmskin/Plugins/MyMusicLyrics.dll"
+          New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins/MyMusicLyrics" | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins/_x86" | Out-Null
+          Copy-Item "build-dll-x64/Release/MyMusicLyrics.dll" "dist/rmskin/Plugins/MyMusicLyrics/MyMusicLyrics.dll"
+          Copy-Item "build-dll-x86/Release/MyMusicLyrics.dll" "dist/rmskin/Plugins/_x86/MyMusicLyrics.dll"
           (Get-Content -Raw -Encoding UTF8 "Rainmeter/RMSKIN.ini") -replace '#VERSION#', $ver |
             Set-Content -NoNewline -Encoding UTF8 "dist/rmskin/RMSKIN.ini"
 
