@@ -39,7 +39,11 @@ function collectHooks(node, hooks = []) {
   if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && HOOK_RE.test(node.expression.text)) {
     hooks.push({ name: node.expression.text, pos: node.getStart() });
   }
-  ts.forEachChild(node, (child) => collectHooks(child, hooks));
+  // 注意：forEachChild 会把回调的返回值当作「是否跳过后续子节点」，
+  // 所以这里必须用块体丢弃返回值，否则递归只走第一个子节点，深处的 hook 会被漏掉。
+  ts.forEachChild(node, (child) => {
+    collectHooks(child, hooks);
+  });
   return hooks;
 }
 

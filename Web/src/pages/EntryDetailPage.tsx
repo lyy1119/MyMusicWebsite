@@ -33,6 +33,7 @@ export function EntryDetailPage() {
   const [reloadToken] = useState(0);
   const [adding, setAdding] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [mvPickerOpen, setMvPickerOpen] = useState(false);
 
 
   useEffect(() => {
@@ -129,8 +130,6 @@ export function EntryDetailPage() {
       ? '已挂载'
       : '未挂载';
   const playState: PlayLocationState = { queue, index: 0, source: 'global' };
-
-  const [mvPickerOpen, setMvPickerOpen] = useState(false);
 
   /** 点「看 MV」：只挂了一个直接跳，挂了多个先弹窗选。 */
   function openLinkedMv() {
