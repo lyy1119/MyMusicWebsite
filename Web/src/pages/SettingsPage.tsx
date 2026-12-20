@@ -7,11 +7,12 @@ import { PasswordDialog } from '../components/PasswordDialog';
 import { ACCENT_PRESETS } from '../theme/theme';
 import { getErrorMessage } from '../utils/problem';
 
-type TabID = 'account' | 'appearance' | 'layout';
+type TabID = 'account' | 'appearance' | 'play' | 'layout';
 
 const TABS: { id: TabID; label: string; icon: IconName }[] = [
   { id: 'account', label: '账号', icon: 'user' },
   { id: 'appearance', label: '外观', icon: 'image' },
+  { id: 'play', label: '播放', icon: 'play' },
   { id: 'layout', label: '个性化', icon: 'grid' },
 ];
 
@@ -25,12 +26,12 @@ const DEFAULT_AUDIO_QUALITY_OPTIONS: { value: string; label: string }[] = [
   { value: 'hires', label: 'Hi-Res' },
   { value: 'lossless', label: '无损' },
   { value: 'lossless_ogg', label: '无损 Ogg' },
-  { value: 'hq', label: '高品质（默认）' },
+  { value: 'hq', label: '高品质' },
   { value: 'fluent', label: '流畅' },
 ];
 
 const DEFAULT_VIDEO_QUALITY_OPTIONS: { value: string; label: string }[] = [
-  { value: 'high', label: '1080p（默认）' },
+  { value: 'high', label: '1080p' },
   { value: 'medium', label: '720p' },
   { value: 'fluent', label: '480p' },
   { value: 'original', label: '原画' },
@@ -302,6 +303,49 @@ export function SettingsPage() {
             </>
           )}
 
+          {tab === 'play' && (
+            <>
+              <article className="panel">
+                <h2 className="panel__title">默认码率</h2>
+                <label className="field">
+                  <span className="field__label">默认音质</span>
+                  <select
+                    className="input"
+                    value={uiPrefs.defaultAudioQuality}
+                    disabled={styleBusy}
+                    onChange={(event) =>
+                      void handleStyle({ defaultAudioQuality: event.target.value })
+                    }
+                  >
+                    {DEFAULT_AUDIO_QUALITY_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="field__label">默认画质（MV）</span>
+                  <select
+                    className="input"
+                    value={uiPrefs.defaultVideoQuality}
+                    disabled={styleBusy}
+                    onChange={(event) =>
+                      void handleStyle({ defaultVideoQuality: event.target.value })
+                    }
+                  >
+                    {DEFAULT_VIDEO_QUALITY_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </article>
+
+            </>
+          )}
+
           {tab === 'layout' && (
             <>
               <article className="panel">
@@ -409,51 +453,6 @@ export function SettingsPage() {
                     />
                   </label>
                 </div>
-              </article>
-
-              <article className="panel">
-                <h2 className="panel__title">默认码率</h2>
-                <p className="page__sub">
-                  开始播放新作品时使用的默认音质 / 画质。若该作品没有对应档位，会自动选取其可用的最高码率。
-                </p>
-                <label className="field">
-                  <span className="field__label">默认音质</span>
-                  <select
-                    className="input"
-                    value={uiPrefs.defaultAudioQuality}
-                    disabled={styleBusy}
-                    onChange={(event) =>
-                      void handleStyle({ defaultAudioQuality: event.target.value })
-                    }
-                  >
-                    {DEFAULT_AUDIO_QUALITY_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  <span className="field__label">默认画质（MV）</span>
-                  <select
-                    className="input"
-                    value={uiPrefs.defaultVideoQuality}
-                    disabled={styleBusy}
-                    onChange={(event) =>
-                      void handleStyle({ defaultVideoQuality: event.target.value })
-                    }
-                  >
-                    {DEFAULT_VIDEO_QUALITY_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p className="field__hint">
-                  说明：默认档位在该作品不存在（或已被上传者关闭）时，会选取可用的最高码率。
-                  未登录时使用默认值：高品质 / 1080p。
-                </p>
               </article>
 
               <article className="panel">

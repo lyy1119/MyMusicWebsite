@@ -664,12 +664,24 @@ export function playTrack(
   // 先让另一个元素彻底停下，避免两个元素同时出声
   teardown(inactiveEl());
 
+  // Media Session：元数据要在发起播放请求**之前**写好，
+  // 否则系统媒体面板可能先拿到空/旧信息（尤其在 load() 触发 emptied 之后）
+  updateMediaSession(track);
+
   const media = activeEl();
   media.src = buildSrc(track, mode, effectiveQuality);
   media.load();
-  void media.play().catch(() => update({ playing: false }));
-
-  updateMediaSession(track);
+  void media.play().catch((err: unknown) => {
+    // 播放被拒（自动播放策略、解码失败、会话被系统打断等）时把具体原因打出来，
+    // 而不是只把状态改成「未播放」让问题无从排查
+    console.warn('[player] play() 失败', {
+      track: track.id,
+      mode,
+      quality: effectiveQuality,
+      error: err,
+    });
+    update({ playing: false });
+  });
   if (opts?.seekTo == null) freshStartAt.set(track.id, Date.now());
   else freshStartAt.delete(track.id);
   if (!previous || previous.id !== track.id) emitTrackChange(track);
@@ -719,7 +731,18 @@ export function setQuality(quality: string | null): void {
   media.src = buildSrc(track, snapshot.mode, quality);
   media.load();
   pendingSeekSec = position > 0.5 ? position : null;
-  if (wasPlaying) void media.play().catch(() => update({ playing: false }));
+  if (wasPlaying) {
+    void media.play().catch((err: unknown) => {
+      // 同上：切档后的 play() 失败也要留下可排查的原因
+      console.warn('[player] 切档后 play() 失败', {
+        track: track.id,
+        mode: snapshot.mode,
+        quality,
+        error: err,
+      });
+      update({ playing: false });
+    });
+  }
 }
 
 /** 设置循环方式并持久化。 */
@@ -958,6 +981,8 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
     }
     update({ duration, currentSec: applied > 0 ? applied : media.currentTime });
     if (mode === 'video') applyVideoAspect();
+    // load() 之后浏览器可能把会话信息清掉，这里重新确认元数据与状态
+    if (snapshot.current) updateMediaSession(snapshot.current);
     syncPositionState();
     if (media.paused) void media.play().catch(() => undefined);
   });
@@ -984,6 +1009,17 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
     if (!isActive()) return;
     update({ playing: true });
     setMediaPlaybackState('playing');
+  });
+
+  // playing：真正开始出声（含切歌/切档/模式切换后重新 load 完成）。
+  // 切歌、切音质、音视频切换都会走 media.src + load()，浏览器在这一步可能把
+  // Media Session 的会话状态短暂置为 empty/paused，这里再确认一次元数据与状态。
+  media.addEventListener('playing', () => {
+    if (!isActive()) return;
+    if (!snapshot.playing) update({ playing: true });
+    if (snapshot.current) updateMediaSession(snapshot.current);
+    setMediaPlaybackState('playing');
+    syncPositionState();
   });
 
   media.addEventListener('pause', () => {

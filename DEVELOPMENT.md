@@ -708,8 +708,8 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 
 - 取消音频菜单里的「自动」档：音频和视频都按「默认档位」直接选
 - 用户偏好新增 `default_audio_quality`（默认 `hq` 高品质）与 `default_video_quality`
-  （默认 `high` 1080p），在「设置 → 个性化 → 默认码率」里修改；
-  页面说明：若作品没有对应档位，则选取可用的最高码率
+  （默认 `high` 1080p），在「设置 → 播放」标签页里修改；
+  选项标签不带「（默认）」，页面不放说明文字（说明写在 Readme 功能说明里）
 - 播放器（`player.ts`）持有 `defaultQualityFor(track, mode)`：
   `pickDefaultQuality(available, preferred)` 在偏好缺失时取 `available[0]`
   （`AUDIO_QUALITY_ORDER` / `VIDEO_QUALITY_ORDER` 都是高→低排序，白名单先过滤）
