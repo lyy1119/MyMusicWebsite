@@ -744,15 +744,22 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   崩溃 / 强制重启后任务不会永远卡在 running
 - 测试：`TestClearFinishedJobsAndRequeue`、`TestDeleteJobs`
 
-### 7.5.10 桌面歌词 wss（HTTPS 站点）
+### 7.5.12 按代码审查修复 Rainmeter 连接
 
-- `cmd/lyricstls`：Go 小工具（`lyricstls.exe` == `MyMusicLyricsTlsProxy.exe`），在 127.0.0.1 上
-  终止 TLS（自签名证书，SAN 127.0.0.1/::1/localhost，首次生成并 `certutil -user -addstore Root`），
-  再原样转发到插件的明文 ws 端口；`TestCertGenerationAndRelay` 覆盖生成与转发
-- 插件 `Reload` 读 `ProxyExe`/`TlsPort` 并用 `CreateProcess` 拉起（`EnsureProxy` 幂等、退出后重启、
-  `Finalize` 时停止）；皮肤 `@Resources` 里放 exe，CI 在 rainmeter 任务里 `go build ./cmd/lyricstls`
-- 网页默认连接地址改为 `wss://127.0.0.1:18766/ws`（旧默认 `ws://127.0.0.1:18765/ws` 自动迁移）
-- 连接失败提示区分 ws/wss 与 HTTPS 场景
+- 移除 Go TLS 反代（`cmd/lyricstls`、皮肤 `ProxyExe`/`TlsPort`、CI 打包 exe、相关文档）
+- 网页默认地址恢复 `ws://127.0.0.1:18765/ws`，不再强制把 ws 改成 wss（用户填写的地址原样保存）；
+  校验地址只允许本机回环；密钥输入框改为 password；输入在失焦/回车后才应用（不再每字符重连）
+- DLL 握手：`Upgrade`/`Connection` 的 token 按 ASCII 不区分大小写、逗号分隔精确匹配；
+  校验请求行 `GET /ws HTTP/1.1`、`Sec-WebSocket-Version: 13`、Key 格式；错误分类记录到日志
+- SDK：改为从 Rainmeter.dll 解析真实导出 `RmReadString` / `RmReadFormula` / `RmLog`
+  （`RmReadInt`/`RmReadDouble` 按官方 SDK 用 RmReadFormula 实现）；x86 装饰名按参数长度查找
+- 启动：Initialize 不再起监听；Reload 读到配置后再启动；`Config=1` 的 Measure 决定全局配置
+- 线程：客户端 socket/线程统一跟踪，StopServer 先 shutdown 再 join；限制 8 个并发连接；
+  10 秒内未认证的连接关闭
+- 新鲜度：区分「连接活性」（lastRecvMs，ping 也刷新）与「播放状态新鲜度」（lastPlaybackMs，
+  只由 snapshot/state 刷新）；断线或状态过期后位置冻结不再外推
+- 前端：补回断线后 stateTimer 重启、空闲发 ping、未知时长时保留完整歌词并在时长确定后补发快照、
+  关闭功能后不再同步/请求、认证超时、保留应用层错误、跨标签页订阅
 
 ### 7.5.9 任务队列清除
 

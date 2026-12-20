@@ -17,9 +17,8 @@ Rainmeter/
 打开网页 **设置 → 桌面歌词**：
 
 - **启用桌面歌词**：开关（默认关闭）
-- **连接地址**：默认 `wss://127.0.0.1:18766/ws`（HTTPS 站点用；皮肤会启动本机 TLS 代理
-  `MyMusicLyricsTlsProxy.exe`，由它终止 TLS 后转发到插件的 `ws://127.0.0.1:18765`）；
-  用 http 访问站点时也可以填 `ws://127.0.0.1:18765/ws`
+- **连接地址**：默认 `ws://127.0.0.1:18765/ws`（本机回环；与皮肤的 `Port` 一致）。
+  仅接受本机回环地址，用户填写的内容会原样保存
 - **连接密钥**：与皮肤文件里的 `Token` 一致（密钥以皮肤文件为准）
 
 这些设置只写入浏览器 `localStorage`，**不会上传到服务器**。
@@ -40,6 +39,9 @@ AllowedOrigin=           ; 可选：允许连接的网页来源（逗号分隔�
 
 示例皮肤只显示「上一句 / 本句 / 下一句」三行（`Lyrics.ini`），没有内容时为空字符串；
 没有连接 / 没有歌词 / 没有播放时，本句显示占位文字 `rainmeter歌词组件`。
+
+配置来源：皮肤里的 `Token` / `Port` / `AllowedOrigin` 只在带 `Config=1` 的 Measure 上生效（示例皮肤三个
+Measure 都有），第一个 Reload 或 `Config=1` 的 Measure 决定全局配置，其它 Measure 不会再覆盖它。
 
 皮肤的 Measure 接口（`Field` 选项，插件都支持，按需在皮肤里加 Measure 即可）：
 
@@ -91,21 +93,6 @@ CI：主工作流 `.github/workflows/build.yml` 的 `rainmeter` 任务在 `windo
 4. Rainmeter 管理器中「刷新全部」，加载 `MyMusicLyrics\Lyrics.ini`。
 5. 网页「设置 → 桌面歌词」里启用并填入同一串连接密钥。
 
-## HTTPS 站点（wss）
-
-部分浏览器不允许 HTTPS 页面连接 `ws://127.0.0.1`。为此皮肤 `@Resources` 里带了一个小工具
-`MyMusicLyricsTlsProxy.exe`（源码 `cmd/lyricstls`，Go 标准库实现）：
-
-- 插件加载时自动启动它（皮肤选项 `ProxyExe=#@#MyMusicLyricsTlsProxy.exe`、`TlsPort=18766`）
-- 首次运行会在 `%APPDATA%\Rainmeter\MyMusicLyrics\` 生成自签名证书
-  （SAN: `127.0.0.1` / `::1` / `localhost`，有效期 10 年），并执行
-  `certutil -user -addstore Root` 把它加入**当前用户**的受信任根证书（无需管理员）
-- 之后在网页里把连接地址填成 `wss://127.0.0.1:18766/ws` 即可（网页默认就是这个地址，
-  旧版本的 `ws://127.0.0.1:18765/ws` 会自动升级）
-- 证书也导出到了 `%APPDATA%\Rainmeter\MyMusicLyrics\MyMusicLyrics.cer`；
-  若自动信任失败，可双击它 → 安装证书 → 受信任的根证书颁发机构
-- 日志：`%APPDATA%\Rainmeter\MyMusicLyrics\tls-proxy.log`
-
 ## 故障排查
 
 - **连不上**：确认 Rainmeter 已加载 `MyMusicLyrics` 皮肤（Rainmeter 管理器里能看到），
@@ -114,8 +101,11 @@ CI：主工作流 `.github/workflows/build.yml` 的 `rainmeter` 任务在 `windo
   或「网页已连接并认证成功」；端口被占用也会给出失败原因
 - **密钥不匹配**：皮肤 `Lyrics.ini` 的 `Token` 与网页「设置 → 桌面歌词 → 连接密钥」必须一致
   （皮肤里默认是 `change-me`，请改成自己的随机串）
-- **HTTPS 站点**：页面是 `https://` 时浏览器可能拦截 `ws://127.0.0.1` 的本地连接
-  （Chrome 本地网络访问权限提示）；此时可改用 `http://` 访问，或在浏览器提示时允许本地网络访问
+- **HTTPS 站点**：Chrome 对 `ws://127.0.0.1` 这类本机回环地址有混合内容豁免，但会走
+  「本地网络访问（LNA）」权限提示（Chrome 147 起也覆盖 WebSocket），请允许；还要检查站点自身的
+  `Content-Security-Policy` 的 `connect-src` 是否允许 `ws://127.0.0.1:*`。这些限制与 PWA 无关
+- 插件把错误分得比较细：端口没监听、Upgrade/Connection 头或路径 `/ws` 不合法、Origin 被拒、
+  配对密钥不匹配，都会在 Rainmeter 日志里有不同的提示
 - 皮肤的 `Port` 与网页连接地址里的端口必须一致（默认 18765）
 
 ## 五、通信协议（与 Web 侧 `Web/src/desktop/bridge.ts` 一致）

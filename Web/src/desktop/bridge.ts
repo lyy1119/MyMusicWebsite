@@ -44,6 +44,8 @@ let lastPlaying: boolean | null = null;
 let lyricRevision = 0;
 let lyricStatus: DesktopSnapshotMessage['lyrics']['status'] = 'unavailable';
 let lyricLines: DesktopLyricLine[] = [];
+let lastSentDurationMs = 0;
+let authTimer: number | null = null;
 let lyricRequestId = 0;
 let lyricAbort: AbortController | null = null;
 
@@ -90,6 +92,10 @@ function sendSnapshot(): void {
   const snap = getSnapshot();
   const track = snap.current;
   const playback = buildPlayback();
+  const durationMs = Math.round((snap.duration || 0) * 1000);
+  // 时长未知（0）时保留完整时间轴，等时长确定后再发一次完整快照
+  const lines = durationMs > 0 ? currentLyricLines(durationMs) : lyricLines;
+  lastSentDurationMs = durationMs;
   const message: DesktopSnapshotMessage = {
     v: 1,
     type: 'snapshot',
@@ -107,7 +113,7 @@ function sendSnapshot(): void {
     lyrics: {
       revision: lyricRevision,
       status: lyricStatus,
-      lines: lyricStatus === 'ready' ? currentLyricLines(playback.durationMs) : [],
+      lines: lyricStatus === 'ready' ? lines : [],
     },
     playback,
   };
@@ -118,6 +124,16 @@ function sendSnapshot(): void {
     lyricsStatus:
       lyricStatus === 'ready' ? 'ready' : lyricStatus === 'loading' ? 'loading' : lyricStatus,
   });
+}
+
+function sendPing(): void {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  try {
+    ws.send(JSON.stringify({ v: 1, type: 'ping' }));
+    setDesktopBridgeStatus({ lastSentAt: Date.now() });
+  } catch {
+    // 忽略
+  }
 }
 
 function sendState(reason: string): void {
@@ -176,6 +192,7 @@ function loadLyricsFor(trackId: string, epoch: number): void {
 }
 
 function syncTrack(force = false): void {
+  if (!settings.enabled) return;
   const snap = getSnapshot();
   const trackId = snap.current?.id ?? null;
   if (trackId !== lastTrackId || force) {
@@ -205,12 +222,9 @@ function syncTrack(force = false): void {
 function connectionHint(): string {
   const pageHttps = typeof location !== 'undefined' && location.protocol === 'https:';
   if (pageHttps && settings.url.startsWith('ws://')) {
-    return '无法连接插件：当前页面是 HTTPS，请把连接地址改成 wss://127.0.0.1:18766/ws（本机 TLS 代理，需新版皮肤/插件）；若浏览器询问「允许访问本地网络」请选择允许';
+    return '无法建立本地 WebSocket：请确认 Rainmeter 已加载皮肤且插件在监听，浏览器询问「本地网络访问」时请允许；也请检查站点 CSP 是否允许 connect-src ws://127.0.0.1:*';
   }
-  if (settings.url.startsWith('wss://')) {
-    return '无法连接插件：请确认 Rainmeter 已加载新版皮肤（会启动 wss 代理），并且本机已信任它生成的证书（%APPDATA%\Rainmeter\MyMusicLyrics\MyMusicLyrics.cer）';
-  }
-  return '无法连接插件：请确认 Rainmeter 已加载我的皮肤且插件监听在 ' + settings.url + '（浏览器询问本地网络访问时请允许）';
+  return '无法连接插件：请确认 Rainmeter 已加载我的皮肤且插件监听在 ' + settings.url;
 }
 
 function scheduleReconnect(): void {
@@ -224,10 +238,6 @@ function scheduleReconnect(): void {
 }
 
 function cleanupSocket(): void {
-  if (stateTimer != null) {
-    window.clearInterval(stateTimer);
-    stateTimer = null;
-  }
   if (reconnectTimer != null) {
     window.clearTimeout(reconnectTimer);
     reconnectTimer = null;
@@ -251,6 +261,10 @@ function cleanupSocket(): void {
 
 function stop(): void {
   cleanupSocket();
+  if (stateTimer != null) {
+    window.clearInterval(stateTimer);
+    stateTimer = null;
+  }
   lyricAbort?.abort();
   lyricAbort = null;
   setDesktopBridgeStatus({ state: 'disabled', detail: '', sessionId: null });
@@ -265,7 +279,12 @@ function parseIncoming(data: unknown): void {
     return;
   }
   if (message.type === 'welcome' && typeof message.sessionId === 'string') {
+    if (authTimer != null) {
+      window.clearTimeout(authTimer);
+      authTimer = null;
+    }
     sessionId = message.sessionId;
+    startStateTimer();
     seq = 0;
     reconnectDelay = 2000;
     setDesktopBridgeStatus({
@@ -308,8 +327,17 @@ function connect(): void {
   }
   ws = socket;
 
+  startStateTimer();
   socket.onopen = () => {
     if (ws !== socket) return;
+    if (authTimer != null) window.clearTimeout(authTimer);
+    authTimer = window.setTimeout(() => {
+      authTimer = null;
+      if (ws === socket && !sessionId) {
+        setDesktopBridgeStatus({ state: 'error', detail: '认证超时：插件没有返回 welcome（检查皮肤 Token 与端口）' });
+        socket.close();
+      }
+    }, 6000);
     send({
       v: 1,
       type: 'hello',
@@ -324,12 +352,24 @@ function connect(): void {
   };
   socket.onerror = () => {
     if (ws !== socket) return;
-    setDesktopBridgeStatus({ state: 'error', detail: connectionHint() });
+    if (getDesktopBridgeStatus().state !== 'error') {
+      setDesktopBridgeStatus({ state: 'error', detail: connectionHint() });
+    }
   };
   socket.onclose = (event) => {
     if (ws !== socket) return;
+    if (authTimer != null) {
+      window.clearTimeout(authTimer);
+      authTimer = null;
+    }
     ws = null;
     sessionId = null;
+    const current = getDesktopBridgeStatus();
+    if (current.state === 'error' && current.detail) {
+      // 保留更具体的应用层错误（认证失败 / 认证超时 / 插件返回错误）
+      scheduleReconnect();
+      return;
+    }
     setDesktopBridgeStatus({
       state: 'disconnected',
       detail: event.code ? `${connectionHint()}（close code ${event.code}）` : connectionHint(),
@@ -341,12 +381,19 @@ function connect(): void {
 function startStateTimer(): void {
   if (stateTimer != null) return;
   stateTimer = window.setInterval(() => {
-    if (!sessionId) return;
-    // 有曲目时 500ms 校准一次真实播放位置；空闲时放慢心跳
-    if (getSnapshot().current) {
+    if (!sessionId || !settings.enabled) return;
+    const snap = getSnapshot();
+    // 有曲目时 500ms 校准一次真实播放位置；空闲时 2 秒发一次 ping 维持连接活性
+    if (snap.current) {
+      // 媒体时长刚确定（例如元数据稍后才到）：补发一次完整快照，避免歌词被裁剪后不再发送
+      const durationMs = Math.round((snap.duration || 0) * 1000);
+      if (durationMs > 0 && Math.abs(durationMs - lastSentDurationMs) > 1000) {
+        sendSnapshot();
+        return;
+      }
       sendState('periodic');
     } else if (Date.now() - (getDesktopBridgeStatus().lastSentAt ?? 0) > 2000) {
-      sendState('idle');
+      sendPing();
     }
   }, 500);
 }

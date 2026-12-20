@@ -1,8 +1,9 @@
 // Rainmeter 插件 API 的最小声明 + 运行时解析。
 //
-// Rainmeter 的 Rm* 函数由 Rainmeter.exe 导出，官方 SDK 通过 Rainmeter.lib 链接。
-// 这里不依赖导入库：运行时用 GetProcAddress 从宿主进程解析（插件就运行在 Rainmeter.exe 里），
-// 这样不引入额外二进制依赖也能编译。
+// Rainmeter 的 Rm* 函数由 Rainmeter.dll 导出（官方 SDK 的 RainmeterAPI.h 用导入库链接）。
+// 这里不引入 Rainmeter.lib：运行时从 Rainmeter.dll 解析真实导出的
+// RmReadString / RmReadFormula / RmLog，并按官方定义实现 RmReadInt / RmReadDouble 等辅助函数。
+// 注意：RmReadInt / RmReadDouble 在官方 SDK 里是内联辅助函数（转调 RmReadFormula），不是导出符号。
 #pragma once
 #include <windows.h>
 #include <string>
@@ -31,39 +32,54 @@ enum LOGLEVEL {
 namespace rmapi {
 
 using ReadStringFn = LPCWSTR(__stdcall*)(void*, LPCWSTR, LPCWSTR, BOOL);
-using ReadIntFn = int(__stdcall*)(void*, LPCWSTR, int);
+using ReadFormulaFn = double(__stdcall*)(void*, LPCWSTR, double);
 using LogFn = void(__stdcall*)(void*, int, LPCWSTR);
 
-inline void* Resolve(const char* name) {
-  HMODULE host = GetModuleHandleW(nullptr);
-  if (!host) return nullptr;
-  void* fn = reinterpret_cast<void*>(GetProcAddress(host, name));
+// 1) 先找 Rainmeter.dll（官方 API 就在这个模块里），找不到再退回宿主 EXE
+inline void* Resolve(const char* name, const char* decoratedX86) {
+  HMODULE module = GetModuleHandleW(L"Rainmeter.dll");
+  if (!module) module = GetModuleHandleW(nullptr);
+  if (!module) return nullptr;
+  void* fn = reinterpret_cast<void*>(GetProcAddress(module, name));
 #ifdef _M_IX86
-  // 32 位宿主里 __stdcall 导出名是装饰过的（如 _RmReadString@16）
-  if (!fn) {
-    std::string decorated = std::string("_") + name + "@16";
-    fn = reinterpret_cast<void*>(GetProcAddress(host, decorated.c_str()));
-  }
+  if (!fn) fn = reinterpret_cast<void*>(GetProcAddress(module, decoratedX86));
 #else
-  (void)name;
+  (void)decoratedX86;
 #endif
   return fn;
 }
 
+inline bool ApiAvailable() {
+  static bool ready = [] {
+    return Resolve("RmReadString", "_RmReadString@16") != nullptr;
+  }();
+  return ready;
+}
+
 inline LPCWSTR ReadString(void* rm, LPCWSTR option, LPCWSTR defValue) {
-  static ReadStringFn fn = reinterpret_cast<ReadStringFn>(Resolve("RmReadString"));
+  static ReadStringFn fn = reinterpret_cast<ReadStringFn>(Resolve("RmReadString", "_RmReadString@16"));
   if (!fn) return defValue;
   return fn(rm, option, defValue, FALSE);
 }
 
-inline int ReadInt(void* rm, LPCWSTR option, int defValue) {
-  static ReadIntFn fn = reinterpret_cast<ReadIntFn>(Resolve("RmReadInt"));
+// 官方 RmReadFormula(rm, option, defValue)（x86 __stdcall 装饰名 _RmReadFormula@16）
+inline double ReadFormula(void* rm, LPCWSTR option, double defValue) {
+  static ReadFormulaFn fn = reinterpret_cast<ReadFormulaFn>(Resolve("RmReadFormula", "_RmReadFormula@16"));
   if (!fn) return defValue;
   return fn(rm, option, defValue);
 }
 
+// 与官方 SDK 的 RmReadInt / RmReadDouble 等价（它们都是 RmReadFormula 的包装）
+inline int ReadInt(void* rm, LPCWSTR option, int defValue) {
+  return static_cast<int>(ReadFormula(rm, option, static_cast<double>(defValue)));
+}
+
+inline double ReadDouble(void* rm, LPCWSTR option, double defValue) {
+  return ReadFormula(rm, option, defValue);
+}
+
 inline void Log(void* rm, int level, LPCWSTR message) {
-  static LogFn fn = reinterpret_cast<LogFn>(Resolve("RmLog"));
+  static LogFn fn = reinterpret_cast<LogFn>(Resolve("RmLog", "_RmLog@12"));
   if (fn) fn(rm, level, message);
 }
 

@@ -304,11 +304,7 @@ struct BridgeService {
   std::string token;
   int port = 18765;
   std::string allowedOrigin;  // 空 = 不限制；可逗号分隔多个 Origin
-
-  // 本机 wss 代理（lyricstls.exe）：HTTPS 页面连 wss://127.0.0.1:TlsPort 时由它终止 TLS 再转发到这里
-  HANDLE proxyProcess = nullptr;
-  int proxyListenPort = 0;
-  int proxyUpstreamPort = 0;
+  bool configured = false;
 
   void SetMessageLocked(const std::string& text) { lastMessage = text; }
 
@@ -326,85 +322,7 @@ struct BridgeService {
     lastMessage = text;
   }
 
-  // 启动（或在退出后重新启动）本机 wss 代理；exe 由皮肤 @Resources 提供
-  void EnsureProxy(const std::string& exeUtf8, int listenPort, int upstreamPort) {
-    std::lock_guard<std::mutex> lock(mutex);
-    if (exeUtf8.empty()) return;
-    std::wstring exe = Utf8ToWide(exeUtf8);
-    if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    DWORD code = 0;
-    if (proxyProcess && GetExitCodeProcess(proxyProcess, &code) && code == STILL_ACTIVE &&
-        proxyListenPort == listenPort && proxyUpstreamPort == upstreamPort) {
-      return;  // 已经在跑
-    }
-    if (proxyProcess) {
-      TerminateProcess(proxyProcess, 0);
-      CloseHandle(proxyProcess);
-      proxyProcess = nullptr;
-    }
-    std::wstring cmd = L"\"" + exe + L"\" -listen 127.0.0.1:" + std::to_wstring(listenPort) +
-                       L" -upstream 127.0.0.1:" + std::to_wstring(upstreamPort) + L" -trust";
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    if (CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-      CloseHandle(pi.hThread);
-      proxyProcess = pi.hProcess;
-      proxyListenPort = listenPort;
-      proxyUpstreamPort = upstreamPort;
-      SetMessageLocked("wss 代理已启动：wss://127.0.0.1:" + std::to_string(listenPort) + "/ws（HTTPS 站点用）");
-    } else {
-      SetMessageLocked("启动 wss 代理失败（" + exeUtf8 + "，err=" + std::to_string(GetLastError()) + "）");
-    }
-  }
-
-  void StopProxy() {
-    std::lock_guard<std::mutex> lock(mutex);
-    if (proxyProcess) {
-      TerminateProcess(proxyProcess, 0);
-      CloseHandle(proxyProcess);
-      proxyProcess = nullptr;
-    }
-    proxyListenPort = 0;
-    proxyUpstreamPort = 0;
-  }
-
-  // 服务端
-  std::atomic<bool> running{false};
-  SOCKET listenSocket = INVALID_SOCKET;
-  std::thread acceptThread;
-  std::atomic<uint64_t> nextConnId{1};
-  std::atomic<uint64_t> activeConnId{0};
-
-  // 会话状态
-  bool connected = false;
-  std::string sessionId;
-  long long lastRecvMs = 0;
-  long long seq = 0;
-  long long trackEpoch = -1;
-  std::wstring title, artist, album;
-  std::string trackId;
-  std::vector<LyricLine> lines;
-  std::string playState = "idle";
-  double positionMs = 0;
-  double durationMs = 0;
-  double rate = 1;
-  long long anchorClockMs = 0;
-
-  void Configure(const std::string& newToken, int newPort, const std::string& origin) {
-    bool restart = false;
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      if (newPort != port || newToken != token) restart = true;
-      token = newToken;
-      port = newPort;
-      allowedOrigin = origin;
-    }
-    if (restart && running.load()) {
-      StopServer();
-      StartServer();
-    }
-  }
+  bool IsRunning() { return running.load(); }
 
   void StartServer() {
     if (running.exchange(true)) return;
@@ -438,12 +356,21 @@ struct BridgeService {
       listenSocket = INVALID_SOCKET;
     }
     if (acceptThread.joinable()) acceptThread.join();
+    std::vector<std::thread> threads;
     {
       std::lock_guard<std::mutex> lock(mutex);
+      // 先 shutdown 让客户端线程的 recv 返回，再在锁外 join（线程退出时要拿这把锁）
+      for (SOCKET s : clientSockets) shutdown(s, SD_BOTH);
+      threads.swap(clientThreads);
+      clientSockets.clear();
       connected = false;
       sessionId.clear();
       lastRecvMs = 0;
+      lastPlaybackMs = 0;
       activeConnId.store(0);
+    }
+    for (auto& t : threads) {
+      if (t.joinable()) t.join();
     }
   }
 
@@ -458,7 +385,15 @@ struct BridgeService {
       SOCKET client = accept(listenSocket, nullptr, nullptr);
       if (client == INVALID_SOCKET) continue;
       uint64_t connId = nextConnId.fetch_add(1);
-      std::thread(&BridgeService::HandleClient, this, client, connId).detach();
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (clientSockets.size() >= 8) {  // 只服务本机浏览器，限制并发连接数
+          closesocket(client);
+          continue;
+        }
+        clientSockets.push_back(client);
+        clientThreads.emplace_back(&BridgeService::HandleClient, this, client, connId);
+      }
     }
   }
 
@@ -557,14 +492,64 @@ struct BridgeService {
       if (a == std::string::npos) return std::string();
       return value.substr(a, b - a + 1);
     };
-    std::string upgrade = headerValue("upgrade");
-    std::string key = headerValue("sec-websocket-key");
-    std::string origin = headerValue("origin");
-    bool isWs = !upgrade.empty() && headerValue("connection").find("upgrade") != std::string::npos;
-    if (!isWs || key.empty() || !OriginAllowed(origin)) {
-      if (isWs && !key.empty()) SetMessage("拒绝连接：AllowedOrigin 不匹配（" + origin + "）");
-      std::string body = isWs ? "Origin not allowed" : "Bad request";
-      std::string resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: " + std::to_string(body.size()) +
+    auto asciiLower = [](std::string text) {
+      for (char& c : text) c = (char)tolower((unsigned char)c);
+      return text;
+    };
+    // RFC 6455：Connection / Upgrade 的 token 按 ASCII 不区分大小写、逗号分隔精确匹配
+    auto hasToken = [&](const std::string& value, const std::string& expectedLower) {
+      std::string item;
+      std::string lowered = asciiLower(value);
+      size_t start = 0;
+      while (start <= lowered.size()) {
+        size_t comma = lowered.find(',', start);
+        item = lowered.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        size_t a = item.find_first_not_of(" \t");
+        size_t b = item.find_last_not_of(" \t");
+        if (a != std::string::npos && item.substr(a, b - a + 1) == expectedLower) return true;
+        if (comma == std::string::npos) break;
+        start = comma + 1;
+      }
+      return false;
+    };
+    const std::string upgrade = headerValue("upgrade");
+    const std::string key = headerValue("sec-websocket-key");
+    const std::string origin = headerValue("origin");
+    const std::string version = headerValue("sec-websocket-version");
+    const bool isWs = hasToken(upgrade, "websocket") && hasToken(headerValue("connection"), "upgrade");
+    // 第一行：要求 GET <路径> HTTP/1.1，路径为 /ws
+    bool pathOk = false;
+    {
+      size_t eol = request.find("\r\n");
+      std::string line = eol == std::string::npos ? request : request.substr(0, eol);
+      size_t sp1 = line.find(' ');
+      size_t sp2 = sp1 == std::string::npos ? std::string::npos : line.find(' ', sp1 + 1);
+      if (sp1 != std::string::npos && sp2 != std::string::npos) {
+        std::string method = line.substr(0, sp1);
+        std::string target = line.substr(sp1 + 1, sp2 - sp1 - 1);
+        std::string proto = line.substr(sp2 + 1);
+        pathOk = (method == "GET" && proto.rfind("HTTP/1.1", 0) == 0 &&
+                  (target == "/ws" || target.rfind("/ws?", 0) == 0));
+      }
+    }
+    bool keyOk = key.size() == 24 && key.compare(22, 2, "==") == 0;
+    bool versionOk = !version.empty() && version == "13";
+    if (!isWs || !pathOk || !keyOk || !versionOk || !OriginAllowed(origin)) {
+      std::string body;
+      int status = 400;
+      if (!isWs || !pathOk || !keyOk || !versionOk) {
+        body = "Bad WebSocket request";
+        SetMessage(!isWs ? "拒绝握手：Upgrade/Connection 头不合法"
+                         : (!pathOk ? "拒绝握手：路径不是 /ws"
+                                    : (!versionOk ? "拒绝握手：Sec-WebSocket-Version 不是 13"
+                                                  : "拒绝握手：Sec-WebSocket-Key 不合法")));
+      } else {
+        body = "Origin not allowed";
+        status = 403;
+        SetMessage("拒绝连接：AllowedOrigin 不匹配（" + origin + "）");
+      }
+      std::string resp = "HTTP/1.1 " + std::to_string(status) + (status == 403 ? " Forbidden" : " Bad Request") +
+                         "\r\nContent-Length: " + std::to_string(body.size()) +
                          "\r\nConnection: close\r\n\r\n" + body;
       SendAll(s, resp.data(), resp.size());
       closesocket(s);
@@ -581,6 +566,7 @@ struct BridgeService {
     SendAll(s, resp.data(), resp.size());
 
     bool authenticated = false;
+    const long long connStart = NowSteadyMs();
     DWORD ioTimeout = 5000;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&ioTimeout, sizeof(ioTimeout));
 
@@ -588,7 +574,11 @@ struct BridgeService {
     while (running.load()) {
       unsigned char head[2];
       RecvResult hr = RecvExact(s, (char*)head, 2);
-      if (hr == RecvResult::Timeout) continue;  // 空闲：连接保持，等下一次消息
+      if (hr == RecvResult::Timeout) {
+        // 空闲：连接保持；但一直不认证的连接 10 秒后关闭
+        if (!authenticated && NowSteadyMs() - connStart > 10000) break;
+        continue;
+      }
       if (hr != RecvResult::Ok) break;
       int opcode = head[0] & 0x0F;
       bool fin = (head[0] & 0x80) != 0;
@@ -635,9 +625,12 @@ struct BridgeService {
 
     {
       std::lock_guard<std::mutex> lock(mutex);
+      clientSockets.erase(std::remove(clientSockets.begin(), clientSockets.end(), s),
+                          clientSockets.end());
       if (activeConnId.load() == connId) {
         connected = false;
         lastRecvMs = 0;
+        lastPlaybackMs = 0;
         sessionId.clear();
         activeConnId.store(0);
       }
@@ -683,6 +676,7 @@ struct BridgeService {
         lastRecvMs = NowSteadyMs();
         seq = 0;
         trackEpoch = -1;
+        lastPlaybackMs = 0;
         title.clear(); artist.clear(); album.clear(); trackId.clear();
         lines.clear();
         playState = "idle"; positionMs = 0; durationMs = 0; rate = 1; anchorClockMs = lastRecvMs;
@@ -698,6 +692,10 @@ struct BridgeService {
     }
     if (type != "snapshot" && type != "state" && type != "lyrics") {
       if (type == "ping") {
+        {  // 心跳只刷新连接活性，不改变播放状态新鲜度
+          std::lock_guard<std::mutex> lock(mutex);
+          lastRecvMs = NowSteadyMs();
+        }
         WsSendJson(s, "{\"v\":1,\"type\":\"pong\"}");
       }
       return;
@@ -716,6 +714,7 @@ struct BridgeService {
       }
       seq = newSeq;
       lastRecvMs = NowSteadyMs();
+      lastPlaybackMs = lastRecvMs;
       if (type == "snapshot") {
         trackEpoch = newEpoch;
         const JValue* track = root.get("track");
@@ -801,14 +800,19 @@ struct BridgeService {
     long long now = NowSteadyMs();
     std::lock_guard<std::mutex> lock(mutex);
     v.fresh = connected && lastRecvMs > 0 && now - lastRecvMs <= kStaleMs;
+    const bool playbackFresh =
+        v.fresh && lastPlaybackMs > 0 && now - lastPlaybackMs <= kStaleMs;
     v.connection = connected ? (v.fresh ? "connected" : "stale") : "disconnected";
-    v.playback = v.fresh ? playState : "idle";
+    v.playback = playbackFresh ? playState : "idle";
     v.title = title;
     v.artist = artist;
     v.album = album;
     v.hasTrack = !title.empty() || !trackId.empty();
     v.hasLyrics = !lines.empty();
-    v.positionMs = EstimatePosition(positionMs, durationMs, rate, playState, anchorClockMs, now);
+    // 断线或播放状态过期后冻结在最后上报的位置，不再继续外推
+    v.positionMs = playbackFresh
+                       ? EstimatePosition(positionMs, durationMs, rate, playState, anchorClockMs, now)
+                       : std::min(positionMs, durationMs > 0 ? durationMs : positionMs);
     v.durationMs = durationMs;
     if (v.fresh && !lines.empty() && playState != "idle") {
       // 二分查找最后一个 atMs <= 当前位置
@@ -854,13 +858,12 @@ PLUGIN_EXPORT void Initialize(void** data, void* rm) {
     std::lock_guard<std::mutex> lock(g_refMutex);
     g_refCount += 1;
   }
-  // 保证 winsock 已初始化
+  // 保证 winsock 已初始化；监听服务在 Reload 读到配置之后再启动
   static bool wsaReady = false;
   if (!wsaReady) {
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) wsaReady = true;
   }
-  g_service.StartServer();
 }
 
 PLUGIN_EXPORT void Reload(void* data, void* rm, double* maxValue) {
@@ -874,8 +877,6 @@ PLUGIN_EXPORT void Reload(void* data, void* rm, double* maxValue) {
   std::wstring tokenW = rmapi::ReadString(rm, L"Token", L"");
   std::wstring originW = rmapi::ReadString(rm, L"AllowedOrigin", L"");
   int port = rmapi::ReadInt(rm, L"Port", 18765);
-  std::wstring proxyW = rmapi::ReadString(rm, L"ProxyExe", L"");
-  int tlsPort = rmapi::ReadInt(rm, L"TlsPort", 18766);
 
   auto toUtf8 = [](const std::wstring& text) -> std::string {
     if (text.empty()) return std::string();
@@ -886,11 +887,19 @@ PLUGIN_EXPORT void Reload(void* data, void* rm, double* maxValue) {
     return out;
   };
   g_service.SetLogTarget(rm);
+  if (!rmapi::ApiAvailable()) {
+    OutputDebugStringW(L"MyMusicLyrics: 未能在 Rainmeter.dll 中解析 RmReadString（配置可能读取失败）");
+  }
   int wsPort = port > 0 && port < 65536 ? port : 18765;
-  g_service.Configure(toUtf8(tokenW), wsPort, toUtf8(originW));
-  // 可选：随插件拉起本机 wss 代理（皮肤 @Resources 下的 lyricstls.exe）
-  int tls = tlsPort > 0 && tlsPort < 65536 ? tlsPort : 18766;
-  g_service.EnsureProxy(toUtf8(proxyW), tls, wsPort);
+  // Config=1 的 Measure 是配置来源；没有这个选项时按「第一个 Reload」决定
+  const bool owner = rmapi::ReadInt(rm, L"Config", 0) == 1 || !g_service.IsConfigured();
+  const bool restart = g_service.Configure(toUtf8(tokenW), wsPort, toUtf8(originW), owner);
+  if (restart) {
+    g_service.StopServer();
+  }
+  if (!g_service.IsRunning()) {
+    g_service.StartServer();
+  }
 }
 
 PLUGIN_EXPORT double Update(void* data) {
@@ -975,6 +984,5 @@ PLUGIN_EXPORT void Finalize(void* data) {
   if (g_refCount <= 0) {
     g_refCount = 0;
     g_service.StopServer();
-    g_service.StopProxy();
   }
 }

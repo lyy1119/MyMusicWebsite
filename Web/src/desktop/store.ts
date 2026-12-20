@@ -1,6 +1,5 @@
 import {
   DESKTOP_LYRICS_DEFAULTS,
-  LEGACY_WS_URL,
   type DesktopBridgeStatus,
   type DesktopLyricsSettings,
 } from './types';
@@ -14,12 +13,11 @@ const SETTINGS_KEY = 'pmusic_desktop_lyrics_v1';
 
 function normalizeSettings(raw: unknown): DesktopLyricsSettings {
   const value = (raw ?? {}) as Partial<DesktopLyricsSettings>;
-  // 旧版本默认是 ws://127.0.0.1:18765/ws：HTTPS 站点常被浏览器拦截，自动改用本机 TLS 代理的 wss
-  let url =
+  // 用户填写的地址原样保留（不再把 ws 自动改成 wss）
+  const url =
     typeof value.url === 'string' && value.url.trim()
       ? value.url.trim()
       : DESKTOP_LYRICS_DEFAULTS.url;
-  if (url === LEGACY_WS_URL) url = DESKTOP_LYRICS_DEFAULTS.url;
   return {
     enabled: value.enabled === true,
     url,

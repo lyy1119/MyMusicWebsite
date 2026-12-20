@@ -3,18 +3,15 @@
 export interface DesktopLyricsSettings {
   /** 是否启用桌面歌词桥接 */
   enabled: boolean;
-  /** WebSocket 地址：HTTPS 站点用 wss://127.0.0.1:18766/ws（本机 TLS 代理），http 站点可用 ws://127.0.0.1:18765/ws */
+  /** 插件监听的 WebSocket 地址（默认 ws://127.0.0.1:18765/ws；按用户输入原样保存） */
   url: string;
   /** 连接密钥（配对令牌）：与 Rainmeter 皮肤文件里的 Token 一致 */
   token: string;
 }
 
-/** 旧版本的默认地址（纯 ws），读取本地设置时自动升级为 wss */
-export const LEGACY_WS_URL = 'ws://127.0.0.1:18765/ws';
-
 export const DESKTOP_LYRICS_DEFAULTS: DesktopLyricsSettings = {
   enabled: false,
-  url: 'wss://127.0.0.1:18766/ws',
+  url: 'ws://127.0.0.1:18765/ws',
   token: '',
 };
 

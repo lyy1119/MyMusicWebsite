@@ -4,6 +4,7 @@ import {
   loadDesktopLyricsSettings,
   saveDesktopLyricsSettings,
   subscribeDesktopBridgeStatus,
+  subscribeDesktopLyricsSettings,
 } from './store';
 import type { DesktopLyricsSettings as Settings } from './types';
 
@@ -21,16 +22,39 @@ const STATE_LABELS: Record<string, string> = {
  */
 export function DesktopLyricsSettingsPanel() {
   const [settings, setSettings] = useState<Settings>(() => loadDesktopLyricsSettings());
+  const [urlDraft, setUrlDraft] = useState(settings.url);
+  const [tokenDraft, setTokenDraft] = useState(settings.token);
+  const [urlError, setUrlError] = useState('');
   const status = useSyncExternalStore(subscribeDesktopBridgeStatus, getDesktopBridgeStatus);
 
   useEffect(() => {
     // 其他标签页改了本地设置时同步过来
-    setSettings(loadDesktopLyricsSettings());
+    return subscribeDesktopLyricsSettings((next) => {
+      setSettings(next);
+      setUrlDraft(next.url);
+      setTokenDraft(next.token);
+    });
   }, []);
 
   function update(patch: Partial<Settings>) {
     saveDesktopLyricsSettings(patch);
     setSettings(loadDesktopLyricsSettings());
+  }
+
+  // 连接地址只接受本机回环的 ws:// / wss://（避免配对密钥被发往无关服务）
+  function applyUrl() {
+    const url = urlDraft.trim();
+    const ok = /^(wss?):\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/.*)?$/i.test(url);
+    if (!ok) {
+      setUrlError('连接地址只能是本机回环地址，例如 ws://127.0.0.1:18765/ws');
+      return;
+    }
+    setUrlError('');
+    if (url !== settings.url) update({ url });
+  }
+
+  function applyToken() {
+    if (tokenDraft.trim() !== settings.token) update({ token: tokenDraft.trim() });
   }
 
   return (
@@ -55,28 +79,42 @@ export function DesktopLyricsSettingsPanel() {
           <span className="field__label">连接地址</span>
           <input
             className="input"
-            value={settings.url}
-            placeholder="wss://127.0.0.1:18766/ws"
-            onChange={(event) => update({ url: event.target.value })}
+            value={urlDraft}
+            placeholder="ws://127.0.0.1:18765/ws"
+            onChange={(event) => {
+              setUrlDraft(event.target.value);
+              setUrlError('');
+            }}
+            onBlur={applyUrl}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') applyUrl();
+            }}
             spellCheck={false}
           />
           <span className="field__hint">
-            本机地址：HTTPS 站点用 <code>wss://127.0.0.1:18766/ws</code>（皮肤会自动启动本机 TLS 代理并信任它生成的证书）；
-            http 站点可直接用 <code>ws://127.0.0.1:18765/ws</code>。
+            Rainmeter 插件监听的 WebSocket 地址（本机回环），与皮肤里的 Port 一致，默认
+            <code>ws://127.0.0.1:18765/ws</code>。修改后按 Enter 或失焦生效。
           </span>
+          {urlError && <span className="form__error">{urlError}</span>}
         </label>
 
         <label className="field">
           <span className="field__label">连接密钥</span>
           <input
             className="input"
-            value={settings.token}
+            type="password"
+            value={tokenDraft}
             placeholder="与皮肤文件里的 Token 一致"
-            onChange={(event) => update({ token: event.target.value })}
+            onChange={(event) => setTokenDraft(event.target.value)}
+            onBlur={applyToken}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') applyToken();
+            }}
             spellCheck={false}
           />
           <span className="field__hint">
             密钥保存在 Rainmeter 皮肤文件中（Lyrics.ini 的 Token 选项），这里填入同一串。
+            仅保存在本机浏览器里，请勿使用服务器的登录密钥。
           </span>
         </label>
 
