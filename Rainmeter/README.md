@@ -6,7 +6,7 @@
 Rainmeter/
   dll/                       Rainmeter 插件（C++，WebSocket 服务端 + 歌词时间轴 + 状态外推）
     MyMusicLyrics.cpp
-    RainmeterAPI.h           Rainmeter 插件 API 的最小声明（不需要官方 SDK 也能编译）
+    RainmeterAPI.h           Rainmeter 插件 API 的最小声明（Rm* 函数用 GetProcAddress 运行时解析，不需要官方 SDK/导入库）
     CMakeLists.txt
     build.cmd                Windows 一键构建（需要 VS C++ 工具链 + CMake）
   skin/MyMusicLyrics/        示例皮肤（Lyrics.ini）

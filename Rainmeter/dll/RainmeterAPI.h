@@ -1,5 +1,8 @@
-// Rainmeter 插件 API 的最小声明（与官方 SDK 的 RainmeterAPI.h 保持一致）。
-// 为了不依赖官方 SDK 头文件即可编译，这里只声明本插件用到的几个函数。
+// Rainmeter 插件 API 的最小声明 + 运行时解析。
+//
+// Rainmeter 的 Rm* 函数由 Rainmeter.exe 导出，官方 SDK 通过 Rainmeter.lib 链接。
+// 这里不依赖导入库：运行时用 GetProcAddress 从宿主进程解析（插件就运行在 Rainmeter.exe 里），
+// 这样不引入额外二进制依赖也能编译。
 #pragma once
 #include <windows.h>
 
@@ -9,13 +12,13 @@
 #define PLUGIN_EXPORT __declspec(dllexport)
 #endif
 
-// Rainmeter 导出（插件测量函数的固定签名）
-// void Initialize(void** data, void* rm)
-// void Reload(void* data, void* rm, double* maxValue)
-// double Update(void* data)
-// LPCWSTR GetString(void* data)
-// void ExecuteBang(void* data, LPCWSTR args)
-// void Finalize(void* data)
+// Rainmeter 测量插件的导出函数（签名固定）：
+//   void Initialize(void** data, void* rm)
+//   void Reload(void* data, void* rm, double* maxValue)
+//   double Update(void* data)
+//   LPCWSTR GetString(void* data)
+//   void ExecuteBang(void* data, LPCWSTR args)
+//   void Finalize(void* data)
 
 enum LOGLEVEL {
   LOG_ERROR = 1,
@@ -24,21 +27,33 @@ enum LOGLEVEL {
   LOG_DEBUG = 4,
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+namespace rmapi {
 
-__declspec(dllimport) LPCWSTR __stdcall RmReadString(
-    void* rm, LPCWSTR option, LPCWSTR defValue, BOOL replaceMeasures);
-__declspec(dllimport) int __stdcall RmReadInt(void* rm, LPCWSTR option, int defValue);
-__declspec(dllimport) double __stdcall RmReadDouble(void* rm, LPCWSTR option, double defValue);
-__declspec(dllimport) void __stdcall RmLog(void* rm, int level, LPCWSTR message);
-__declspec(dllimport) void __stdcall RmLogF(void* rm, int level, LPCWSTR format, ...);
-__declspec(dllimport) LPCWSTR __stdcall RmGetMeasureName(void* rm);
-__declspec(dllimport) void* __stdcall RmGetSkin(void* rm);
-__declspec(dllimport) LPCWSTR __stdcall RmGetSkinName(void* rm);
-__declspec(dllimport) void __stdcall RmExecute(void* skin, LPCWSTR command);
+using ReadStringFn = LPCWSTR(__stdcall*)(void*, LPCWSTR, LPCWSTR, BOOL);
+using ReadIntFn = int(__stdcall*)(void*, LPCWSTR, int);
+using LogFn = void(__stdcall*)(void*, int, LPCWSTR);
 
-#ifdef __cplusplus
+inline void* Resolve(const char* name) {
+  HMODULE host = GetModuleHandleW(nullptr);
+  if (!host) return nullptr;
+  return reinterpret_cast<void*>(GetProcAddress(host, name));
 }
-#endif
+
+inline LPCWSTR ReadString(void* rm, LPCWSTR option, LPCWSTR defValue) {
+  static ReadStringFn fn = reinterpret_cast<ReadStringFn>(Resolve("RmReadString"));
+  if (!fn) return defValue;
+  return fn(rm, option, defValue, FALSE);
+}
+
+inline int ReadInt(void* rm, LPCWSTR option, int defValue) {
+  static ReadIntFn fn = reinterpret_cast<ReadIntFn>(Resolve("RmReadInt"));
+  if (!fn) return defValue;
+  return fn(rm, option, defValue);
+}
+
+inline void Log(void* rm, int level, LPCWSTR message) {
+  static LogFn fn = reinterpret_cast<LogFn>(Resolve("RmLog"));
+  if (fn) fn(rm, level, message);
+}
+
+}  // namespace rmapi

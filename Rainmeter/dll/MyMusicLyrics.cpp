@@ -788,11 +788,11 @@ PLUGIN_EXPORT void Reload(void* data, void* rm, double* maxValue) {
   Measure* measure = (Measure*)data;
   if (!measure) return;
   // 皮肤选项：Field / Token / Port / AllowedOrigin
-  const wchar_t* field = RmReadString(rm, L"Field", L"CurrentLyric", FALSE);
+  const wchar_t* field = rmapi::ReadString(rm, L"Field", L"CurrentLyric");
   measure->field = field ? field : L"CurrentLyric";
-  const wchar_t* token = RmReadString(rm, L"Token", L"", FALSE);
-  const wchar_t* origin = RmReadString(rm, L"AllowedOrigin", L"", FALSE);
-  int port = RmReadInt(rm, L"Port", 18765);
+  const wchar_t* token = rmapi::ReadString(rm, L"Token", L"");
+  const wchar_t* origin = rmapi::ReadString(rm, L"AllowedOrigin", L"");
+  int port = rmapi::ReadInt(rm, L"Port", 18765);
   // token 预期为 ASCII；用系统代码页转换避免依赖 UTF-8 输入
   std::string tokenAnsi;
   if (token && token[0]) {
