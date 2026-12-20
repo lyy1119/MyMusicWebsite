@@ -46,7 +46,8 @@ export function EntryDetailPage() {
         if (cancelled) return;
         setEntry(data);
 
-        const linkedId = (data.kind === 'song' ? data.linked_mv_id : data.linked_audio_id) ?? '';
+        // 歌曲的 MV 列表已经随条目返回（linked_mvs），这里只需要给 MV 取所属歌曲
+        const linkedId = (data.kind === 'mv' ? data.linked_audio_id : null) ?? '';
         if (!linkedId) return;
         getEntry(linkedId)
           .then((partner) => {
@@ -248,31 +249,59 @@ export function EntryDetailPage() {
         </dl>
       </article>
 
-      {linked && (
+      {(entry.kind === 'song' ? (entry.linked_mvs?.length ?? 0) > 0 : linked != null) && (
         <article className="panel">
-          <h2 className="panel__title">{entry.kind === 'song' ? '关联 MV' : '关联歌曲'}</h2>
+          <h2 className="panel__title">
+            {entry.kind === 'song' ? '关联 MV' : '关联歌曲'}
+            {entry.kind === 'song' && entry.linked_mvs ? `（${entry.linked_mvs.length}）` : ''}
+          </h2>
           <ul className="row-list">
-            <li className="song-row">
-              <Link to={`/entry/${linked.id}`} className="song-row__main">
-                <Cover
-                  entryId={linked.id}
-                  title={linked.title}
-                  size="small"
-                  className="song-row__cover"
-                />
-                <span className="song-row__body">
-                  <span className="song-row__title">{linked.title}</span>
-                  <span className="song-row__sub">{linked.artist || '未知艺术家'}</span>
-                  <span className="song-row__meta">
-                    <span className={`tag${linked.kind === 'mv' ? ' tag--accent' : ''}`}>
-                      {kindLabel(linked.kind)}
-                    </span>
-                    <span className="muted">{formatDuration(linked.duration_ms)}</span>
-                  </span>
-                </span>
-                <Icon name="chevron-left" size={16} className="link-row__arrow" />
-              </Link>
-            </li>
+            {entry.kind === 'song'
+              ? (entry.linked_mvs ?? []).map((mv) => (
+                  <li key={mv.id} className="song-row">
+                    <Link to={`/entry/${mv.id}`} className="song-row__main">
+                      <Cover
+                        entryId={mv.id}
+                        title={mv.title}
+                        size="small"
+                        className="song-row__cover"
+                      />
+                      <span className="song-row__body">
+                        <span className="song-row__title">{mv.title}</span>
+                        <span className="song-row__sub">{mv.artist || '未知艺术家'}</span>
+                        <span className="song-row__meta">
+                          <span className="tag tag--accent">MV</span>
+                          {mv.video_label && <span className="tag">{mv.video_label}</span>}
+                          <span className="muted">{formatDuration(mv.duration_ms)}</span>
+                        </span>
+                      </span>
+                      <Icon name="chevron-left" size={16} className="link-row__arrow" />
+                    </Link>
+                  </li>
+                ))
+              : linked && (
+                  <li className="song-row">
+                    <Link to={`/entry/${linked.id}`} className="song-row__main">
+                      <Cover
+                        entryId={linked.id}
+                        title={linked.title}
+                        size="small"
+                        className="song-row__cover"
+                      />
+                      <span className="song-row__body">
+                        <span className="song-row__title">{linked.title}</span>
+                        <span className="song-row__sub">{linked.artist || '未知艺术家'}</span>
+                        <span className="song-row__meta">
+                          <span className={`tag${linked.kind === 'mv' ? ' tag--accent' : ''}`}>
+                            {kindLabel(linked.kind)}
+                          </span>
+                          <span className="muted">{formatDuration(linked.duration_ms)}</span>
+                        </span>
+                      </span>
+                      <Icon name="chevron-left" size={16} className="link-row__arrow" />
+                    </Link>
+                  </li>
+                )}
           </ul>
         </article>
       )}
