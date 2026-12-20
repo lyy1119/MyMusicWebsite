@@ -729,8 +729,14 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   —— Hi-Res 源允许「原声 + 1500k 转码」两条 hires 并存；新增列 original_quality。
 - 转码变体：audio_fluent 98k / audio_standard 192k / audio_hq 320k / audio_lossless FLAC 16-44.1 /
   audio_hires FLAC 24-48（旧 audio_ogg 保留兼容不再入队）。上传后按源档位入队下级阶梯。
-- 选路（`pickAudioRelation`）：精确档位优先转码产物，否则原声；缺档回退到可用最高档时跳过原声
-  （只有原声文件时才用它）。前端 `availableAudioQualities` 同步排除原声档位（默认音质判断）。
+- 选路（`pickAudioRelation`）：`quality=original` 直接取源文件；档位精确匹配优先转码产物
+  （同档位同时有源文件与转码产物时）；缺档回退到可用最高档时只在档位里选。
+  `original` 是「虚拟档位」：不落库，`entryView.qualities` 在存在源音频文件时自动补上，
+  `downloadOptions` 也总是补一条「原声」。前端 `availableAudioQualities` 排除 original
+  （默认音质只在这 5 个档位 + 历史 lossless_ogg 里选），菜单里仍可手动选原声。
+- FLAC 源（`isFlacSource`：codec / MIME / 扩展名）：转码产物用 Ogg 容器 ——
+  有损档 → `TranscodeAudioToOggVorbis`（libvorbis，98/192/320k，.ogg）；
+  无损/Hi-Res 档 → `TranscodeAudioToFlacOgg`（16bit/44.1k 与 24bit/48k，.oga）。
 - 手动重新转码：`handleTranscodeMissing(force)` 与条目级 `handleRegenerateTranscode`
   先 `DeleteTranscodedAudioRelations` 删旧转码产物，再按源文件码率重判档位并转码。
 

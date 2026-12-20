@@ -156,7 +156,18 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		}
 	}
 
-	tmp, err := os.CreateTemp(s.uploadTmp, "tc-*"+extOf(target.fileName))
+	// FLAC 源：转码产物一律用 Ogg 容器（有损档 → Ogg Vorbis，无损/Hi-Res 档 → Ogg FLAC）
+	useOgg := target.kind == "audio" && isFlacSource(srcFile)
+	fileName, mimeType := target.fileName, target.mime
+	if useOgg && target.quality != "lossless_ogg" {
+		if target.flacBits > 0 {
+			fileName = strings.TrimSuffix(target.fileName, ".flac") + ".oga"
+		} else {
+			fileName = strings.TrimSuffix(target.fileName, ".m4a") + ".ogg"
+		}
+		mimeType = "audio/ogg"
+	}
+	tmp, err := os.CreateTemp(s.uploadTmp, "tc-*"+extOf(fileName))
 	if err != nil {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
 		return
@@ -166,13 +177,18 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 	defer os.Remove(tmpPath)
 
 	start := time.Now()
-	if target.kind == "audio" && target.quality == "lossless_ogg" {
+	switch {
+	case target.kind == "audio" && target.quality == "lossless_ogg":
 		err = media.TranscodeAudioToOgg(ctx, srcPath, tmpPath)
-	} else if target.kind == "audio" && target.flacBits > 0 {
+	case target.kind == "audio" && target.flacBits > 0 && useOgg:
+		err = media.TranscodeAudioToFlacOgg(ctx, srcPath, tmpPath, target.flacBits, target.flacRate)
+	case target.kind == "audio" && target.flacBits > 0:
 		err = media.TranscodeAudioToFlac(ctx, srcPath, tmpPath, target.flacBits, target.flacRate)
-	} else if target.kind == "audio" {
+	case target.kind == "audio" && useOgg:
+		err = media.TranscodeAudioToOggVorbis(ctx, srcPath, tmpPath, target.bitrate)
+	case target.kind == "audio":
 		err = media.TranscodeAudio(ctx, srcPath, tmpPath, target.bitrate)
-	} else {
+	default:
 		err = media.TranscodeVideoWith(ctx, srcPath, tmpPath, media.VideoTranscodeOptions{
 			CRF: target.crf, MaxHeight: target.maxH, MaxBitrate: target.maxKbps,
 		})
@@ -183,7 +199,7 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		return
 	}
 
-	file, err := s.registerGeneratedPathCtx(ctx, s.generatedOwner(payload.EntryID), target.fileName, tmpPath, target.mime, target.kind)
+	file, err := s.registerGeneratedPathCtx(ctx, s.generatedOwner(payload.EntryID), fileName, tmpPath, mimeType, target.kind)
 	if err != nil {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
 		return
@@ -313,4 +329,15 @@ func (s *Server) enqueueAudioLadder(ctx context.Context, entryID, fileID, source
 	}
 	s.enqueueTranscodeForce(ctx, entryID, fileID, force, variants...)
 	return len(variants)
+}
+
+// isFlacSource 判断源文件是否是 FLAC（转码产物要用 Ogg 容器）。
+func isFlacSource(f store.File) bool {
+	if strings.EqualFold(derefStr(f.Codec), "flac") {
+		return true
+	}
+	if strings.Contains(strings.ToLower(f.MimeType), "flac") {
+		return true
+	}
+	return strings.HasSuffix(strings.ToLower(f.StoragePath), ".flac")
 }

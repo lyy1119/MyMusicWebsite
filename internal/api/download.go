@@ -62,20 +62,26 @@ func downloadOptions(e store.Entry) []downloadOption {
 		})
 	}
 
-	// 先收集音频关联：同一档位可能同时有「原声」和「转码产物」（如 Hi-Res 源），
-	// 这时档位条目用转码产物，原声文件再单独列一条 quality=original。
+	// 音频：各档位（同档若同时有源文件与转码产物，档位条目用转码产物），
+	// 最后再补一条「原声」指向源文件（每个有源音频的条目都有原声）。
 	audioByTier := map[string][]store.Relation{}
-	for _, rel := range e.Relations {
-		if rel.Role == "audio" {
-			audioByTier[derefStr(rel.Quality)] = append(audioByTier[derefStr(rel.Quality)], rel)
+	var audioSource *store.Relation
+	for i := range e.Relations {
+		rel := &e.Relations[i]
+		if rel.Role != "audio" {
+			continue
 		}
+		if rel.Source != "transcoded" && audioSource == nil {
+			audioSource = rel
+		}
+		q := derefStr(rel.Quality)
+		audioByTier[q] = append(audioByTier[q], *rel)
 	}
-	for _, q := range audioQualities {
+	for _, q := range audioTierQualities {
 		rels := audioByTier[q]
 		if len(rels) == 0 {
 			continue
 		}
-		// 优先取转码产物（非原声），否则取原声/其它
 		pick := rels[0]
 		for _, r := range rels {
 			if r.Source == "transcoded" {
@@ -87,22 +93,10 @@ func downloadOptions(e store.Entry) []downloadOption {
 		if label == "" {
 			label = q
 		}
-		explicitOriginal := pick.OriginalQuality
-		if explicitOriginal {
-			label += "（原声）"
-		}
 		add(q, label, "audio", pick.File)
-		// 同档位还有另一条（原声 + 转码并存）时，原声另外列一条
-		if len(rels) > 1 {
-			for _, r := range rels {
-				if r.ID != pick.ID {
-					add("original", audioQualityLabels["original"], "audio", r.File)
-				}
-			}
-		} else if pick.Source != "transcoded" && q != "" {
-			// 单条且就是源文件：允许用 quality=original 下载它（pickDownloadRelation 支持）
-			_ = pick
-		}
+	}
+	if audioSource != nil {
+		add("original", audioQualityLabels["original"], "audio", audioSource.File)
 	}
 
 	for _, rel := range e.Relations {

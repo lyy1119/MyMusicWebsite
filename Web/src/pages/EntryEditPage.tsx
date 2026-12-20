@@ -180,6 +180,8 @@ export function EntryEditPage() {
       if (rel.role !== 'audio') continue;
       set.add(rel.quality ?? 'hires');
     }
+    // 原声（original）是虚拟档位：有源音频文件就存在
+    if ((entry.qualities ?? []).includes('original')) set.add('original');
     return AUDIO_QUALITY_ORDER.filter((q) => set.has(q)) as string[];
   }, [entry]);
   const availableVideo = useMemo(() => {

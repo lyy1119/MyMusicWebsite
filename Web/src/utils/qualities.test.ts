@@ -11,7 +11,7 @@ import {
 } from './qualities';
 
 const audioTrack = (allowed?: QualitySource['allowedQualities']): QualitySource => ({
-  qualities: ['hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent'],
+  qualities: ['hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent', 'original'],
   allowedQualities: allowed,
 });
 
@@ -55,7 +55,7 @@ describe('filterQualities', () => {
 describe('audioQualityOptions', () => {
   it('不限制时列出全部档位，且不再有「自动」', () => {
     const values = audioQualityOptions(audioTrack()).map((o) => o.value);
-    expect(values).toEqual(['hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent']);
+    expect(values).toEqual(['hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent', 'original']);
   });
 
   it('被关闭的档位不出现在菜单里', () => {
@@ -123,19 +123,20 @@ describe('默认码率选择', () => {
 });
 
 describe('原声档位', () => {
-  it('原声档位不出现在默认选档（available）里，但仍出现在菜单里并带（原声）后缀', () => {
-    const track: QualitySource = {
-      qualities: ['hq', 'standard', 'fluent'],
-      originalAudioQuality: 'hq',
-    };
-    expect(availableAudioQualities(track)).toEqual(['standard', 'fluent']);
+  it('原声出现在菜单里，但不参与默认选档（available）', () => {
+    const track: QualitySource = { qualities: ['hq', 'standard', 'fluent', 'original'] };
+    expect(availableAudioQualities(track)).toEqual(['hq', 'standard', 'fluent']);
     const labels = audioQualityOptions(track).map((o) => o.label);
-    expect(labels).toEqual(['高品质（原声）', '标准', '流畅']);
+    expect(labels).toEqual(['高品质', '标准', '流畅', '原声']);
   });
 
-  it('原声不出现在默认选档时，默认档位回退到可用最高档', () => {
-    const track: QualitySource = { qualities: ['hq', 'standard', 'fluent'], originalAudioQuality: 'hq' };
-    // 用户默认 hq，但 hq 是原声，不参与默认选档 → 取可用最高（standard）
-    expect(pickDefaultQuality(availableAudioQualities(track), 'hq')).toBe('standard');
+  it('默认档位缺失时取可用最高档（不会回退到原声）', () => {
+    const track: QualitySource = { qualities: ['hq', 'standard', 'fluent', 'original'] };
+    expect(pickDefaultQuality(availableAudioQualities(track), 'lossless')).toBe('hq');
+  });
+
+  it('只有原声档位时 available 为空（由服务端兜底）', () => {
+    const track: QualitySource = { qualities: ['original'] };
+    expect(availableAudioQualities(track)).toEqual([]);
   });
 });

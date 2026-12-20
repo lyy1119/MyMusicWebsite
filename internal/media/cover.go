@@ -321,6 +321,62 @@ func GenerateCoverFromVideo(ctx context.Context, srcPath, dstPath string, size i
 	return nil
 }
 
+// TranscodeAudioToOggVorbis 转码成 Ogg Vorbis（有损），用于 FLAC 源的下级档位。
+func TranscodeAudioToOggVorbis(ctx context.Context, srcPath, dstPath, bitrate string) error {
+	bin := ffmpegPath()
+	if bin == "" {
+		return ErrFFmpegUnavailable
+	}
+	if bitrate == "" {
+		bitrate = "192k"
+	}
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, bin,
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-i", srcPath,
+		"-vn", "-map", "0:a:0",
+		"-c:a", "libvorbis", "-b:a", bitrate,
+		"-f", "ogg",
+		dstPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg Ogg Vorbis 转码失败: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// TranscodeAudioToFlacOgg 转码成 Ogg 封装的 FLAC（无损，指定位深/采样率）。
+// FLAC 源的无损/Hi-Res 档位用它，保证输出是 Ogg 容器。
+func TranscodeAudioToFlacOgg(ctx context.Context, srcPath, dstPath string, bits int, sampleRate int) error {
+	bin := ffmpegPath()
+	if bin == "" {
+		return ErrFFmpegUnavailable
+	}
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+
+	args := []string{"-y", "-hide_banner", "-loglevel", "error", "-i", srcPath, "-vn", "-map", "0:a:0"}
+	if bits >= 24 {
+		args = append(args, "-c:a", "flac", "-sample_fmt", "s32", "-ar", strconv.Itoa(sampleRate))
+	} else {
+		args = append(args, "-c:a", "flac", "-sample_fmt", "s16", "-ar", strconv.Itoa(sampleRate))
+	}
+	args = append(args, "-f", "ogg", dstPath)
+	out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg Ogg FLAC 转码失败: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // TranscodeAudioToFlac 把音频转成 FLAC（无损）。
 // bits=16 时重采样到 44.1kHz（对应「无损」档，未压缩约 1411kbps）；
 // bits=24 时输出 24bit/48kHz（对应「Hi-Res」档，目标约 1500kbps）。

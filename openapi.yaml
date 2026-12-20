@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.22.0
+  version: 3.23.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -2183,7 +2183,7 @@ components:
                   description: 背景模糊强度（px）
                 default_audio_quality:
                   type: string
-                  enum: [hires, lossless, lossless_ogg, hq, standard, fluent]
+                  enum: [hires, lossless, lossless_ogg, hq, standard, fluent, original]
                   description: 默认音质，默认 hq（高品质）；不存在时前端取可用最高档
                 default_video_quality:
                   type: string
@@ -2212,7 +2212,7 @@ components:
         cover_background_songs: {type: boolean}
         cover_background_mv: {type: boolean}
         cover_background_blur: {type: integer, minimum: 0, maximum: 80}
-        default_audio_quality: {type: string, enum: [hires, lossless, lossless_ogg, hq, standard, fluent]}
+        default_audio_quality: {type: string, enum: [hires, lossless, lossless_ogg, hq, standard, fluent, original]}
         default_video_quality: {type: string, enum: [high, medium, fluent, original]}
         volume:
           type: integer

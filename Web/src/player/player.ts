@@ -90,8 +90,6 @@ export interface PlayerTrack {
   artist: string | null;
   /** 专辑名（Media Session 的 album 字段用） */
   album?: string | null;
-  /** 被标记为「原声」的档位：不参与默认音质判断 */
-  originalAudioQuality?: string;
   kind: EntryKind;
   durationMs: number | null;
   qualities: Quality[];
@@ -571,7 +569,6 @@ export function playerTrackFromEntry(entry: MediaEntry): PlayerTrack {
     title: entry.title,
     artist: entry.artist,
     album: entry.album,
-    originalAudioQuality: entry.original_audio_quality || undefined,
     kind: entry.kind,
     durationMs: entry.duration_ms,
     qualities: entry.qualities,

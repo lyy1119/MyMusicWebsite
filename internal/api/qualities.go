@@ -12,13 +12,16 @@ import (
 //
 // 客户端用的画质取值与 uid 一一对应，键按「播放类型」分组存放：
 //
-//	audio: hires / lossless / lossless_ogg / hq / standard / fluent
+//	audio: hires / lossless / lossless_ogg / hq / standard / fluent / original(原声)
 //	video: fluent(480p) / medium(720p) / high(1080p) / original(原画)
 //
 // 注意 audio 的 fluent 与 video 的 fluent 同名但含义不同，所以必须按 kind 分组。
 var (
 	// 从高到低；standard（标准 128-192kbps）是新增档位，lossless_ogg 为历史档位
-	audioQualities = []string{"hires", "lossless", "lossless_ogg", "hq", "standard", "fluent"}
+	audioTierQualities = []string{"hires", "lossless", "lossless_ogg", "hq", "standard", "fluent"}
+	// audioQualities 在档位之外还包含 original（原声 = 上传的源文件）：
+	// 原声可手动选、可被白名单限制，但不参与默认音质判断
+	audioQualities = []string{"hires", "lossless", "lossless_ogg", "hq", "standard", "fluent", "original"}
 	videoQualities = []string{"fluent", "medium", "high", "original"}
 )
 

@@ -986,9 +986,9 @@ func (s *Server) serveRelation(w http.ResponseWriter, r *http.Request, rel *stor
 
 // entryView 把数据库模型转成前端契约：摘要字段 + relations，并派生 qualities/has_mv/cover_url。
 func (s *Server) entryView(e store.Entry) map[string]any {
-	qualities := make([]string, 0, 5)
-	qualitySeen := make(map[string]bool, 5)
-	originalAudioQuality := ""
+	qualities := make([]string, 0, 7)
+	qualitySeen := make(map[string]bool, 7)
+	hasAudioSource := false
 	hasMV := false
 	var coverPath string
 	hasWebVideo := false
@@ -1028,14 +1028,13 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 			if rel.Source == "transcoded" {
 				hasWebAudio = true
 			}
+			if rel.Source != "transcoded" {
+				hasAudioSource = true
+			}
 			if rel.Quality != nil {
 				if !qualitySeen[*rel.Quality] {
 					qualitySeen[*rel.Quality] = true
 					qualities = append(qualities, *rel.Quality)
-				}
-				// 原声标记：码率没落区间、取了相邻更低档的那条上传文件
-				if rel.OriginalQuality {
-					originalAudioQuality = *rel.Quality
 				}
 			}
 		case "video":
@@ -1048,6 +1047,10 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 			}
 			sourcePlayable = videoFilePlayable(rel.File)
 		}
+	}
+	// 原声（original）：每个有源音频文件的条目都多出这一档，指向上传/抽出的源文件
+	if hasAudioSource && !qualitySeen["original"] {
+		qualities = append(qualities, "original")
 	}
 	var coverURL any
 	if coverPath != "" {
@@ -1085,13 +1088,11 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"original_video_label": videoQualityLabel(sourceHeight),
 		"has_web_video_low":    hasWebVideoLow,
 		"has_web_audio":        hasWebAudio,
-		// 原声档位（码率没落在任何区间时取了相邻更低档的那条）；空串表示没有原声标记
-		"original_audio_quality": originalAudioQuality,
-		"linked_mv_id":           primaryMV,
-		"linked_mv_ids":          linkedIDs,
-		"linked_mvs":             linkedMVs,
-		"linked_audio_id":        e.LinkedAudioEntryID,
-		"lyrics_file_id":         lyricsFileID, "has_cover": hasCover,
+		"linked_mv_id":         primaryMV,
+		"linked_mv_ids":        linkedIDs,
+		"linked_mvs":           linkedMVs,
+		"linked_audio_id":      e.LinkedAudioEntryID,
+		"lyrics_file_id":       lyricsFileID, "has_cover": hasCover,
 		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
 		// 下载：是否开放由上传者控制；开放时给出各码位文件供前端列成菜单
@@ -1927,11 +1928,11 @@ func (s *Server) autoTranscodeEnabled(r *http.Request) bool {
 
 // tierRankOf 返回音频关联的档位排名（hires=0；越小越高）。
 func tierRankOf(rel *store.Relation) int {
-	rank := len(audioQualities)
+	rank := len(audioTierQualities)
 	if rel == nil || rel.Quality == nil {
 		return rank
 	}
-	for i, q := range audioQualities {
+	for i, q := range audioTierQualities {
 		if q == *rel.Quality {
 			return i
 		}
@@ -1953,9 +1954,19 @@ func findSourceAudioRelation(e store.Entry) *store.Relation {
 // pickAudioRelation 选一条音频关联：先精确匹配请求档位（同档优先转码产物），
 // 否则回退到可用的最高档；「原声」不参与默认选路，只有在没有其它可用时才用它。
 func pickAudioRelation(e store.Entry, wantQuality string, restricted bool) *store.Relation {
-	var exact, exactOriginal *store.Relation
-	bestRank := len(audioQualities)
-	var best, bestOriginal *store.Relation
+	// 原声：永远是上传/抽出的源文件
+	if wantQuality == "original" {
+		for i := range e.Relations {
+			rel := &e.Relations[i]
+			if rel.Role == "audio" && rel.Source != "transcoded" {
+				return rel
+			}
+		}
+		return nil
+	}
+	var exact, exactSource *store.Relation
+	bestRank := len(audioTierQualities)
+	var best *store.Relation
 	for i := range e.Relations {
 		rel := &e.Relations[i]
 		if rel.Role != "audio" {
@@ -1965,23 +1976,18 @@ func pickAudioRelation(e store.Entry, wantQuality string, restricted bool) *stor
 			continue
 		}
 		if rel.Quality != nil && *rel.Quality == wantQuality {
-			if rel.OriginalQuality {
-				if exactOriginal == nil {
-					exactOriginal = rel
+			// 同档位既有转码产物又有源文件时优先给转码产物（源文件走 quality=original）
+			if rel.Source == "transcoded" {
+				if exact == nil {
+					exact = rel
 				}
-			} else if exact == nil {
-				exact = rel
+			} else if exactSource == nil {
+				exactSource = rel
 			}
 			continue
 		}
-		rank := tierRankOf(rel)
-		if rel.OriginalQuality {
-			if bestOriginal == nil || rank < tierRankOf(bestOriginal) {
-				bestOriginal = rel
-			}
-			continue
-		}
-		if rank < bestRank {
+		// 回退候选：只看档位，原声不参与默认选路
+		if rank := tierRankOf(rel); rank < bestRank {
 			bestRank = rank
 			best = rel
 		}
@@ -1989,11 +1995,8 @@ func pickAudioRelation(e store.Entry, wantQuality string, restricted bool) *stor
 	if exact != nil {
 		return exact
 	}
-	if exactOriginal != nil {
-		return exactOriginal
+	if exactSource != nil {
+		return exactSource
 	}
-	if best != nil {
-		return best
-	}
-	return bestOriginal
+	return best
 }

@@ -26,6 +26,7 @@ export const QUALITY_LABELS: Record<Quality, string> = {
   lossless: '无损',
   hires: 'Hi-Res',
   lossless_ogg: '无损 Ogg',
+  original: '原声',
 };
 
 const QUALITY_COLORS: Record<Quality, string> = {
@@ -35,6 +36,7 @@ const QUALITY_COLORS: Record<Quality, string> = {
   lossless: 'green',
   hires: 'gold',
   lossless_ogg: 'green',
+  original: 'purple',
 };
 
 export const VISIBILITY_LABELS: Record<MediaVisibility, string> = {

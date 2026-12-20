@@ -72,6 +72,7 @@ export const QUALITY_LABELS: Record<Quality, string> = {
   lossless: '无损',
   hires: 'Hi-Res',
   lossless_ogg: '无损 Ogg',
+  original: '原声',
 };
 
 export const QUALITY_ORDER: Quality[] = [
@@ -81,6 +82,7 @@ export const QUALITY_ORDER: Quality[] = [
   'hq',
   'standard',
   'fluent',
+  'original',
 ];
 
 export function qualityLabel(quality: string | null | undefined): string {
