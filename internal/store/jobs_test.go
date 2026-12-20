@@ -121,3 +121,59 @@ func TestClearFinishedJobsAndRequeue(t *testing.T) {
 		t.Fatalf("应全部清除，剩余 %d", total)
 	}
 }
+
+// TestDeleteAllJobs 验证清空队列：未勾选「同时清除运行中的任务」时保留 running。
+func TestDeleteAllJobs(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	_, fileA := mkUserAndFile(t, st, "gc11")
+	_, fileB := mkUserAndFile(t, st, "gc12")
+	_, fileC := mkUserAndFile(t, st, "gc13")
+	for i, f := range []string{fileA, fileB, fileC} {
+		if err := st.EnqueueJob(ctx, "gc_file", "", f, map[string]string{"path": string(rune('a' + i))}); err != nil {
+			t.Fatalf("enqueue: %v", err)
+		}
+	}
+	// 抢占一条变成 running，另一条标记 succeeded
+	running, err := st.ClaimJob(ctx, []string{"gc_file"})
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	jobs, _, err := st.ListJobs(ctx, JobFilter{Page: 1, PageSize: 50})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, j := range jobs {
+		if j.ID != running.ID {
+			if err := st.FinishJob(ctx, j.ID, "succeeded", ""); err != nil {
+				t.Fatalf("finish: %v", err)
+			}
+		}
+	}
+
+	// 不含 running：只删掉其余两条
+	deleted, err := st.DeleteAllJobs(ctx, false)
+	if err != nil {
+		t.Fatalf("delete all: %v", err)
+	}
+	if deleted != 2 {
+		t.Fatalf("应删除 2 条（非运行中），实际 %d", deleted)
+	}
+	left, total, err := st.ListJobs(ctx, JobFilter{Page: 1, PageSize: 50})
+	if err != nil || total != 1 || len(left) != 1 || left[0].ID != running.ID {
+		t.Fatalf("运行中的任务应保留: total=%d err=%v left=%+v", total, err, left)
+	}
+
+	// 含 running：全部清空
+	deleted, err = st.DeleteAllJobs(ctx, true)
+	if err != nil {
+		t.Fatalf("delete all include running: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("应删除运行中的 1 条，实际 %d", deleted)
+	}
+	if _, total, _ := st.ListJobs(ctx, JobFilter{Page: 1, PageSize: 50}); total != 0 {
+		t.Fatalf("应全部清空，剩余 %d", total)
+	}
+}

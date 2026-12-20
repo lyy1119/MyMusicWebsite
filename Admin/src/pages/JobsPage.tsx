@@ -17,7 +17,7 @@ import {
   type TableProps,
 } from 'antd';
 import { ClearOutlined, DeleteOutlined, ReloadOutlined } from '@ant-design/icons';
-import { clearFinishedJobs, deleteJobs, listJobs } from '../api/admin';
+import { clearAllJobs, clearFinishedJobs, deleteJobs, listJobs } from '../api/admin';
 import type { Job, JobStatus, JobType } from '../api/types';
 import { formatBytes, formatDateTime } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
@@ -94,6 +94,7 @@ export function JobsPage() {
   const [clearing, setClearing] = useState(false);
   const [includeRunning, setIncludeRunning] = useState(false);
   const [clearingFinished, setClearingFinished] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
 
   const fetchJobs = useCallback(async () => {
     setLoading(true);
@@ -130,6 +131,21 @@ export function JobsPage() {
       message.error(getErrorMessage(err, '清除已完成任务失败'));
     } finally {
       setClearingFinished(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  };
+
+  const handleClearAll = async () => {
+    setClearingAll(true);
+    try {
+      const data = await clearAllJobs(includeRunning);
+      message.success(`已清空 ${data.deleted} 个任务${includeRunning ? '' : '（运行中的任务保留）'}`);
+      setSelectedIds([]);
+      await fetchJobs();
+    } catch (err) {
+      message.error(getErrorMessage(err, '清空任务队列失败'));
+    } finally {
+      setClearingAll(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   };
@@ -358,6 +374,22 @@ export function JobsPage() {
               disabled={selectedIds.length === 0}
             >
               清除所选{selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}
+            </Button>
+          </Popconfirm>
+          <Popconfirm
+            title={`清空任务队列${includeRunning ? '（含运行中）' : ''}？`}
+            description={
+              includeRunning
+                ? '删除所有任务记录（包括运行中的；正在执行的 ffmpeg 不会中断）。'
+                : '删除所有非运行中的任务记录；运行中的任务会保留（勾选「同时清除运行中的任务」可一起删除）。'
+            }
+            okText="清空"
+            cancelText="取消"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => void handleClearAll()}
+          >
+            <Button danger type="primary" icon={<DeleteOutlined />} loading={clearingAll}>
+              清空任务队列
             </Button>
           </Popconfirm>
           <Checkbox

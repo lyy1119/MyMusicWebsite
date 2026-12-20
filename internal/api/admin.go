@@ -601,6 +601,29 @@ func (s *Server) handleDeleteJobs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleClearAllJobs 清空任务队列（管理员）。include_running=false 时保留运行中的任务。
+func (s *Server) handleClearAllJobs(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IncludeRunning bool `json:"include_running"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeProblem(w, http.StatusBadRequest, "请求格式错误", err.Error())
+			return
+		}
+	}
+	deleted, err := s.store.DeleteAllJobs(r.Context(), body.IncludeRunning)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "清空失败", err.Error())
+		return
+	}
+	actor := userFrom(r)
+	s.store.InsertAudit(r.Context(), actor.ID, "jobs.clear_all", "media_jobs", "",
+		map[string]any{"deleted": deleted, "include_running": body.IncludeRunning},
+		clientIP(r), r.UserAgent())
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
+}
+
 // handleClearFinishedJobs 一键清除已完成与失败的任务（管理员）。
 // include_running=true 时连运行中的任务一起清除。
 func (s *Server) handleClearFinishedJobs(w http.ResponseWriter, r *http.Request) {

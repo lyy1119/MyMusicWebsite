@@ -820,6 +820,20 @@ func (s *Store) DeleteJobs(ctx context.Context, ids []string, includeRunning boo
 	return deleted, skipped, nil
 }
 
+// DeleteAllJobs 清空任务队列；includeRunning=false 时保留运行中的任务。
+// 注意：正在执行的 ffmpeg 不会被中断，只是任务记录被删。
+func (s *Store) DeleteAllJobs(ctx context.Context, includeRunning bool) (int64, error) {
+	query := `DELETE FROM media_jobs WHERE status <> 'running'`
+	if includeRunning {
+		query = `DELETE FROM media_jobs`
+	}
+	res, err := s.db.ExecContext(ctx, query)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // DeleteFinishedJobs 一键清除已完成（succeeded）和失败（failed）的任务；
 // includeRunning 时连运行中的任务一起清除。
 func (s *Store) DeleteFinishedJobs(ctx context.Context, includeRunning bool) (int64, error) {

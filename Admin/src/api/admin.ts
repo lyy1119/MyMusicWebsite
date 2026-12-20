@@ -46,6 +46,14 @@ export async function deleteJobs(
   return data;
 }
 
+/** 清空任务队列：includeRunning=false 时保留运行中的任务。 */
+export async function clearAllJobs(includeRunning = false): Promise<{ deleted: number }> {
+  const { data } = await api.post<{ deleted: number }>('/admin/jobs/clear-all', {
+    include_running: includeRunning,
+  });
+  return data;
+}
+
 /** 一键清除已完成（成功）与失败的任务；includeRunning 时连运行中的一起清。 */
 export async function clearFinishedJobs(
   includeRunning = false,

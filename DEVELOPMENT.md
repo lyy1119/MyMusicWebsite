@@ -734,6 +734,12 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.13 清空任务队列
+
+- 新增「清空任务队列」按钮：`POST /api/admin/jobs/clear-all` `{include_running}` →
+  `Store.DeleteAllJobs`：默认删除所有**非运行中**的任务（运行中保留），勾选「同时清除运行中的任务」则全部清空
+- 审计日志 `jobs.clear_all`；测试 `TestDeleteAllJobs`
+
 ### 7.5.12 任务队列可读性
 
 - `store.Job` 增加 `payload`；`ListJobs` 一并取出 `payload_json`

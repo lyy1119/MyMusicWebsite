@@ -175,6 +175,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/jobs", s.adminOnly(s.handleListJobs))
 	mux.HandleFunc("POST /api/admin/jobs/delete", s.adminOnly(s.handleDeleteJobs))
 	mux.HandleFunc("POST /api/admin/jobs/clear-finished", s.adminOnly(s.handleClearFinishedJobs))
+	mux.HandleFunc("POST /api/admin/jobs/clear-all", s.adminOnly(s.handleClearAllJobs))
 	mux.HandleFunc("POST /api/admin/maintenance/gc", s.adminOnly(s.handleTriggerGC))
 	mux.HandleFunc("POST /api/admin/maintenance/covers", s.adminOnly(s.handleBackfillCovers))
 	mux.HandleFunc("POST /api/admin/maintenance/transcode", s.adminOnly(s.handleTranscodeMissing))
