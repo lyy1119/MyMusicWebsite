@@ -440,7 +440,7 @@ optionalAuth：只读媒体接口（详情/封面/歌词/流）有令牌则解�
 | GET | `/api/admin/jobs` | 任务队列 |
 | POST | `/api/admin/maintenance/gc` | 触发一轮回收 |
 | POST | `/api/admin/maintenance/covers` | 批量补首帧封面（`?force=1` 覆盖已有） |
-| POST | `/api/admin/maintenance/transcode` | 批量补转码（`?force=1` 强制重转） |
+| POST | `/api/admin/maintenance/transcode` | 批量补转码；`?force=1` 强制重转（需 body `{ids:[...]}`，只作用于所选条目） |
 
 ---
 
@@ -733,6 +733,13 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   示例皮肤（`Token`/`Port`/`AllowedOrigin` 变量）；`Rainmeter/README.md` 构建安装说明；
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
+
+### 7.5.14 强制重转只作用于所选条目
+
+- `POST /api/admin/maintenance/transcode` 可带 body `{ids:[...]}`：只处理这些条目；
+  `force=1` 时必须带（否则 422），响应多返回 `entries`（实际涉及条目数）
+- 管理台「强制重转（N）」：未勾选时禁用，只对勾选的条目排队；「补齐转码」在有勾选时同样只处理所选条目
+- 测试：`TestForceTranscodeScopedToSelectedEntries`
 
 ### 7.5.13 清空任务队列
 

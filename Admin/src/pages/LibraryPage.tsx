@@ -267,12 +267,18 @@ export function LibraryPage() {
     }
   };
 
-  // 强制重转：用新的码率上限重新编码网页版（原始文件不动）
+  // 强制重转：只作用于所选条目（不会全库重转）
   const handleForceTranscode = async () => {
+    if (selectedIds.length === 0) {
+      message.warning('请先勾选要强制重转的条目');
+      return;
+    }
     setForcing(true);
     try {
-      const res = await triggerTranscode(true);
-      message.success(`已排队 ${res.queued} 个重转任务（MV 网页版 + 歌曲音质阶梯），后台会替换旧产物`);
+      const res = await triggerTranscode(true, selectedIds);
+      message.success(
+        `已为所选 ${res.entries ?? selectedIds.length} 个条目排队 ${res.queued} 个重转任务（MV 网页版 + 歌曲音质阶梯）`,
+      );
     } catch (err) {
       message.error(getErrorMessage(err, '触发失败'));
     } finally {
@@ -620,17 +626,22 @@ export function LibraryPage() {
                 loading={transcoding}
                 onClick={() => void handleTranscodeMissing()}
               >
-                补齐转码（MV + 歌曲）
+                补齐转码（MV + 歌曲）{selectedIds.length > 0 ? `（所选 ${selectedIds.length}）` : ''}
               </Button>
               <Popconfirm
-                title="强制重转全部音视频？"
-                description="自动按条目类型处理：MV 重新编码网页版清晰度（1080p/720p/480p）；歌曲先删掉旧的转码音频，再按新音质阶梯（流畅/标准/高品质/无损/Hi-Res，FLAC 源转 Ogg）重新生成。原始文件不受影响。"
+                title={`强制重转所选 ${selectedIds.length} 个条目？`}
+                description="只作用于表格中勾选的条目：MV 重新编码网页版清晰度（1080p/720p/480p）；歌曲先删掉旧的转码音频，再按新音质阶梯（流畅/标准/高品质/无损/Hi-Res，FLAC 源转 Ogg）重新生成。原始文件不受影响。"
                 okText="开始"
                 cancelText="取消"
+                disabled={selectedIds.length === 0}
                 onConfirm={() => void handleForceTranscode()}
               >
-                <Button icon={<ThunderboltOutlined />} loading={forcing}>
-                  强制重转
+                <Button
+                  icon={<ThunderboltOutlined />}
+                  loading={forcing}
+                  disabled={selectedIds.length === 0}
+                >
+                  强制重转{selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}
                 </Button>
               </Popconfirm>
               <Button
