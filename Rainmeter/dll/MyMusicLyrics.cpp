@@ -322,6 +322,34 @@ struct BridgeService {
     lastMessage = text;
   }
 
+
+  // 服务端
+  std::atomic<bool> running{false};
+  SOCKET listenSocket = INVALID_SOCKET;
+  std::thread acceptThread;
+  std::atomic<uint64_t> nextConnId{1};
+  std::atomic<uint64_t> activeConnId{0};
+  // 已连接的客户端 socket 与线程：StopServer 时统一 shutdown 并 join
+  std::vector<SOCKET> clientSockets;
+  std::vector<std::thread> clientThreads;
+  // 最近一次收到任意消息（活性）与最近一次收到播放状态（位置外推用）
+  long long lastPlaybackMs = 0;
+
+  // 会话状态
+  bool connected = false;
+  std::string sessionId;
+  long long lastRecvMs = 0;  // 最近一次收到任意消息（活性）
+  long long seq = 0;
+  long long trackEpoch = -1;
+  std::wstring title, artist, album;
+  std::string trackId;
+  std::vector<LyricLine> lines;
+  std::string playState = "idle";
+  double positionMs = 0;
+  double durationMs = 0;
+  double rate = 1;
+  long long anchorClockMs = 0;
+
   bool IsRunning() { return running.load(); }
 
   void StartServer() {
