@@ -734,6 +734,13 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.8 转码串行化
+
+- `Server.transcodeMu`：`DrainTranscode` 先拿锁再循环领取任务，周期 worker 与
+  「入队后立即唤醒」的 goroutine 共享这把锁 ⇒ 同一时间只有一个 ffmpeg（含后台批量强制重转）
+- `transcodeKickPending`（atomic）：入队后的唤醒只保留一个待处理协程，批量重转不再起上千个 goroutine
+- 下载弹窗：去掉列表项右侧箭头；「同时下载歌词 / 同时下载封面」改为与音质条目一致的横条行（带复选框）
+
 ### 7.5.7 音质档位重构（按码率区间）
 
 - `media.InferAudioTier(codec, bitrate, bits, rate) (tier, original)`：

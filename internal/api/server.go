@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tus/tusd/v2/pkg/handler"
@@ -41,6 +43,11 @@ type Server struct {
 	transcodeKick func(ctx context.Context)
 	// registerLimiter 注册接口的内存限流（同一 IP 每小时 5 次）
 	registerLimiter *ipRateLimiter
+	// transcodeMu 保证同一时间只有一个 ffmpeg 转码任务在跑：
+	// 周期 worker 与「入队后立即处理」的多个 goroutine 都要先拿这把锁
+	transcodeMu sync.Mutex
+	// transcodeKickPending 入队后的立即唤醒只保留一个待处理协程（批量重转时避免上千个 goroutine）
+	transcodeKickPending atomic.Bool
 }
 
 // SetGCTrigger 注入回收协程的立即执行钩子。

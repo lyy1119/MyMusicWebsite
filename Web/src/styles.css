@@ -4681,10 +4681,11 @@ body.player-fullscreen .mini-player {
   font-variant-numeric: tabular-nums;
 }
 
-.download-list__arrow {
-  transform: rotate(180deg);
-  color: var(--muted);
-  flex: none;
+.download-list__item--check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 /* 「允许下载」开关激活态 */
@@ -5322,14 +5323,6 @@ body::-webkit-scrollbar {
 .toast,
 .snackbar {
   bottom: calc(var(--dock-h, 0px) + 16px);
-}
-
-/* 下载弹层：附加内容（歌词 / 封面） */
-.download-extras {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 4px;
 }
 
 /* 上传队列：视频的「分离音频」选项 */

@@ -111,7 +111,6 @@ export function DownloadDialog({
                   <span className="download-list__meta">
                     {option.ext ? `.${option.ext}` : ''} · {formatBytes(option.size_bytes)}
                   </span>
-                  <Icon name="chevron-left" size={14} className="download-list__arrow" />
                 </button>
               </li>
             ))}
@@ -136,7 +135,6 @@ export function DownloadDialog({
                   <span className="download-list__meta">
                     {option.ext ? `.${option.ext}` : ''} · {formatBytes(option.size_bytes)}
                   </span>
-                  <Icon name="chevron-left" size={14} className="download-list__arrow" />
                 </button>
               </li>
             ))}
@@ -147,28 +145,34 @@ export function DownloadDialog({
       {(hasCover || lyricsId) && options.length > 0 && (
         <>
           <h3 className="panel__title">附加内容</h3>
-          <div className="download-extras">
+          <ul className="download-list">
             {lyricsId && (
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={withLyrics}
-                  onChange={(event) => setWithLyrics(event.target.checked)}
-                />
-                <span>同时下载歌词</span>
-              </label>
+              <li>
+                <label className="download-list__item download-list__item--check">
+                  <input
+                    type="checkbox"
+                    checked={withLyrics}
+                    onChange={(event) => setWithLyrics(event.target.checked)}
+                  />
+                  <span className="download-list__label">同时下载歌词</span>
+                  <span className="download-list__meta">.lrc</span>
+                </label>
+              </li>
             )}
             {hasCover && (
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={withCover}
-                  onChange={(event) => setWithCover(event.target.checked)}
-                />
-                <span>同时下载封面（512×512）</span>
-              </label>
+              <li>
+                <label className="download-list__item download-list__item--check">
+                  <input
+                    type="checkbox"
+                    checked={withCover}
+                    onChange={(event) => setWithCover(event.target.checked)}
+                  />
+                  <span className="download-list__label">同时下载封面</span>
+                  <span className="download-list__meta">512×512</span>
+                </label>
+              </li>
             )}
-          </div>
+          </ul>
         </>
       )}
 

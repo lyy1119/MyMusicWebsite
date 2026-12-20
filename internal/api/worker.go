@@ -71,7 +71,12 @@ func (s *Server) StartTranscodeWorker(ctx context.Context) {
 }
 
 // DrainTranscode 立即处理一轮转码任务（入队后调用，避免等轮询）。
+//
+// 串行：同一时间只允许一个 goroutine 在跑（包括后台周期 worker 与入队后的立即唤醒）。
+// 拿到锁后循环领取任务，每个任务内部是一个 ffmpeg 进程，前一个结束后才领取下一个。
 func (s *Server) DrainTranscode(ctx context.Context) {
+	s.transcodeMu.Lock()
+	defer s.transcodeMu.Unlock()
 	for {
 		job, err := s.store.ClaimJob(ctx, []string{"transcode"})
 		if errors.Is(err, store.ErrNotFound) {
@@ -238,7 +243,13 @@ func (s *Server) enqueueTranscodeForce(ctx context.Context, entryID, fileID stri
 		}
 	}
 	if len(variants) > 0 && s.transcodeKick != nil {
-		go s.transcodeKick(context.Background())
+		// 只保留一个「待唤醒」的协程：批量重转时不会一下子起上千个 goroutine
+		if s.transcodeKickPending.CompareAndSwap(false, true) {
+			go func() {
+				defer s.transcodeKickPending.Store(false)
+				s.transcodeKick(context.Background())
+			}()
+		}
 	}
 }
 
