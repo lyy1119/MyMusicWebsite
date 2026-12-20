@@ -727,11 +727,14 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   **只有保存时正在播放**才自动 `play()`，否则 `pendingAutoPlay=false` 保持暂停
   （`loadedmetadata` 里据此决定是否起播）
 - 自动播放判定（PlayPage 加载条目时）：
-  `wantsPlay = consumePlayIntent(id) || ?t= | (!alreadyCurrent && player.playing)`
+  `wantsPlay = consumePlayIntent(id) || ?t= || (!alreadyCurrent && player.playing && 非 POP)`
   - 明确播放意图用 `requestPlayIntent(id)`（模块变量，不进路由 state，
     这样浏览器前进/后退不会重放）—— 入口：详情页「播放」「看 MV」、播放页「看 MV」、
     历史页「继续播放/重新播放」、歌单「播放全部」、媒体库点 MV
   - 没有任何意图且播放器未在播放时：只展示，不动播放器、也不改写队列
+- 前进/后退（`useNavigationType() === 'POP'`）回到播放页：按「导航前的播放状态」处理——
+  在播放就继续、已暂停就保持暂停；若正在播放的是另一首，页面 `replace` 跟到当前曲目，
+  不抢播也不换曲
 - 其余：MiniPlayer 跳播放页不登记意图（已在播放）；队列切歌沿用 autoAdvanceRef
 
 ### 7.6.0 单歌曲多 MV 挂载

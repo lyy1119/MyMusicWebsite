@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import axios from 'axios';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/useAuth';
 import { getEntry } from '../api/entries';
@@ -75,6 +75,8 @@ function repeatIconName(mode: keyof typeof REPEAT_ICONS) {
 
 export function PlayPage() {
   const { id = '' } = useParams();
+  // 'POP' = 浏览器前进/后退（含直接打开页面）；用来判断这次进入是不是历史导航
+  const navigationType = useNavigationType();
   const { status: authStatus, uiPrefs } = useAuth();
   const goBack = useGoBack('/songs');
   const isGuest = authStatus === 'anonymous';
@@ -224,12 +226,32 @@ export function PlayPage() {
         const alreadyCurrent = snap.current?.id === data.id;
         const wantMode: PlayMode = data.kind === 'mv' && hasVideoRelation(data.relations) ? 'video' : 'audio';
 
+        const isHistoryNav = navigationType === 'POP';
+        const playingElsewhere = !alreadyCurrent && snap.playing;
+
         // 是否要起播：
         // - 带明确播放意图进来（点「播放」/「看 MV」/「继续播放」/「播放全部」/带 ?t=）
-        // - 或者播放器当前本来就在播放（例如从共享链接进来时自己正在听歌）
+        // - 或者是站内跳转进来时播放器本来就在播放（例如从共享链接进来时自己正在听歌）
+        // - 浏览器前进/后退回到播放页时不算：这时只看导航前是否在播放，不抢播
         // 否则只展示详情，不自动播放（这样「分享链接」不会突然出声）。
         const wantsPlay =
-          consumePlayIntent(data.id) || explicitSeek != null || (!alreadyCurrent && snap.playing);
+          consumePlayIntent(data.id) || explicitSeek != null || (playingElsewhere && !isHistoryNav);
+
+        // 浏览器前进/后退回来、且正在播放的是另一首：
+        // 保持原来的播放不动，页面直接跟到正在播放的那首（替换当前历史记录）。
+        if (isHistoryNav && playingElsewhere && snap.current && !wantsPlay) {
+          autoAdvanceRef.current = false;
+          navigate(`/play/${snap.current.id}`, {
+            replace: true,
+            state: {
+              queue: snap.queue,
+              index: snap.index,
+              source: contextRef.current.source,
+              playlist_id: contextRef.current.playlistId,
+            } satisfies PlayLocationState,
+          });
+          return;
+        }
 
         // 只有真要播放（或本条目已是当前曲目）时才改全局队列，单纯浏览不要打乱用户的队列
         if (wantsPlay || alreadyCurrent) {
@@ -286,7 +308,7 @@ export function PlayPage() {
     return () => {
       cancelled = true;
     };
-  }, [id, location.state]);
+  }, [id, location.state, navigationType]);
 
   /* ---------------------- 路由跟随全局播放器的换曲 ---------------------- */
 
