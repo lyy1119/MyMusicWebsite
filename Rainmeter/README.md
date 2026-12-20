@@ -68,14 +68,17 @@ cmake -S Rainmeter\dll -B build-dll -A x64
 cmake --build build-dll --config Release
 ```
 
-产物：`build-dll\Release\MyMusicLyrics.dll`（x64；请与 Rainmeter 进程架构一致）。
+产物：`build-dll\Release\MyMusicLyrics.dll`（x64；请与 Rainmeter 进程架构一致；
+需要 32 位 Rainmeter 时用 `cmake -A Win32` 再配一次并编译）。
 
 CI：主工作流 `.github/workflows/build.yml` 的 `rainmeter` 任务在 `windows-latest` 上编译打包：
 - 每次推送都会上传工作流产物 `MyMusicWebsite-rainmeter-<版本>.zip`
   （含 `MyMusicLyrics.dll`、`Skins/MyMusicLyrics`、`README.md`）
 - 同时用开源工具 [rmskin-action](https://github.com/2bndy5/rmskin-action) 把 DLL 与皮肤打成
   合法的 `.rmskin` 安装包 `MyMusicWebsite-rainmeter-<版本>.rmskin`（双击即可由 Rainmeter 的
-  Skin Installer 安装；包配置见 `RMSKIN.ini`）
+  Skin Installer 安装；包配置见 `RMSKIN.ini`）。rmskin 里同时包含 32/64 位插件
+  （`Plugins/32bit/MyMusicLyrics.dll`、`Plugins/64bit/MyMusicLyrics.dll`），与皮肤的安装位置一致；
+  CI 按 rmskin-action 要求以 `Plugins/<插件名>/<32bit|64bit>/<dll>` 组织输入目录
 - 打 tag（`v*`）时，zip 与 .rmskin 都会随二进制 / 前端包 / 离线镜像一起挂到对应的 GitHub Release
 
 ## 四、安装
