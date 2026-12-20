@@ -4681,13 +4681,6 @@ body.player-fullscreen .mini-player {
   font-variant-numeric: tabular-nums;
 }
 
-.download-list__item--check input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
 /* 「允许下载」开关激活态 */
 .mine-row__actions .icon-btn.is-active {
   color: var(--accent);

@@ -36,47 +36,44 @@ export function DownloadDialog({
   const video = options.filter((option) => option.kind === 'video');
 
   const [busy, setBusy] = useState<string | null>(null);
-  // 附加内容：下载音频时可一并带走歌词与封面（可选）
-  const [withLyrics, setWithLyrics] = useState(true);
-  const [withCover, setWithCover] = useState(true);
 
-  /**
-   * 下载是浏览器直接导航到 /download?access_token=...，无法带 Authorization 头，
-   * 所以令牌必须仍在有效期内；这里先做一次「快过期就刷新」，避免下载变成 401 错误页。
-   */
-  async function startDownload(option: DownloadOption) {
+  /** 下载是浏览器直接导航到 /download?access_token=...，无法带 Authorization 头， */
+  /** 所以令牌必须仍在有效期内；这里先做一次「快过期就刷新」，避免下载变成 401 错误页。 */
+  async function ensureFreshToken() {
+    const token = tokenStore.getAccessToken();
+    const exp = tokenExpiresAt(token);
+    if (exp > 0 && exp * 1000 - Date.now() < 60_000) {
+      try {
+        await refreshSession();
+      } catch {
+        // 刷新失败就用旧令牌，服务端会给 401，用户可重新登录
+      }
+    }
+  }
+
+  function triggerDownload(href: string) {
+    const link = document.createElement('a');
+    link.href = href;
+    link.rel = 'noopener';
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  async function runDownload(key: string, href: () => string) {
     if (busy) return;
-    setBusy(option.quality);
+    setBusy(key);
     try {
-      const token = tokenStore.getAccessToken();
-      const exp = tokenExpiresAt(token);
-      if (exp > 0 && exp * 1000 - Date.now() < 60_000) {
-        try {
-          await refreshSession();
-        } catch {
-          // 刷新失败就用旧令牌，服务端会给 401，用户可重新登录
-        }
-      }
-      const trigger = (href: string) => {
-        const link = document.createElement('a');
-        link.href = href;
-        link.rel = 'noopener';
-        link.download = '';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      };
-      trigger(downloadUrl(entryId, option.quality));
-      // 附加的歌词 / 封面：稍等一下再触发，避免浏览器把多个下载合并/忽略
-      if (withLyrics && lyricsId) {
-        window.setTimeout(() => trigger(lyricDownloadUrl(lyricsId)), 300);
-      }
-      if (withCover && hasCover) {
-        window.setTimeout(() => trigger(coverDownloadUrl(entryId)), 600);
-      }
+      await ensureFreshToken();
+      triggerDownload(href());
     } finally {
       setBusy(null);
     }
+  }
+
+  function startDownload(option: DownloadOption) {
+    void runDownload(option.quality, () => downloadUrl(entryId, option.quality));
   }
 
   return (
@@ -104,7 +101,7 @@ export function DownloadDialog({
                   type="button"
                   className="download-list__item"
                   disabled={busy === option.quality}
-                  onClick={() => void startDownload(option)}
+                  onClick={() => startDownload(option)}
                 >
                   <Icon name="download" size={16} />
                   <span className="download-list__label">{option.label || qualityLabel(option.quality)}</span>
@@ -128,7 +125,7 @@ export function DownloadDialog({
                   type="button"
                   className="download-list__item"
                   disabled={busy === option.quality}
-                  onClick={() => void startDownload(option)}
+                  onClick={() => startDownload(option)}
                 >
                   <Icon name="download" size={16} />
                   <span className="download-list__label">{option.label}</span>
@@ -142,34 +139,36 @@ export function DownloadDialog({
         </>
       )}
 
-      {(hasCover || lyricsId) && options.length > 0 && (
+      {(hasCover || lyricsId) && (
         <>
           <h3 className="panel__title">附加内容</h3>
           <ul className="download-list">
             {lyricsId && (
               <li>
-                <label className="download-list__item download-list__item--check">
-                  <input
-                    type="checkbox"
-                    checked={withLyrics}
-                    onChange={(event) => setWithLyrics(event.target.checked)}
-                  />
-                  <span className="download-list__label">同时下载歌词</span>
+                <button
+                  type="button"
+                  className="download-list__item"
+                  disabled={busy === 'lyrics'}
+                  onClick={() => void runDownload('lyrics', () => lyricDownloadUrl(lyricsId))}
+                >
+                  <Icon name="download" size={16} />
+                  <span className="download-list__label">下载歌词</span>
                   <span className="download-list__meta">.lrc</span>
-                </label>
+                </button>
               </li>
             )}
             {hasCover && (
               <li>
-                <label className="download-list__item download-list__item--check">
-                  <input
-                    type="checkbox"
-                    checked={withCover}
-                    onChange={(event) => setWithCover(event.target.checked)}
-                  />
-                  <span className="download-list__label">同时下载封面</span>
+                <button
+                  type="button"
+                  className="download-list__item"
+                  disabled={busy === 'cover'}
+                  onClick={() => void runDownload('cover', () => coverDownloadUrl(entryId))}
+                >
+                  <Icon name="download" size={16} />
+                  <span className="download-list__label">下载封面</span>
                   <span className="download-list__meta">512×512</span>
-                </label>
+                </button>
               </li>
             )}
           </ul>
