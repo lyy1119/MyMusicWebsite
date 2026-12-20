@@ -718,6 +718,15 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 音量不再写服务端偏好：只存 `localStorage['pmusic_volume']`；
   PATCH /api/me 仍接受 `volume` 字段但忽略（兼容旧前端）
 
+### 7.5.5 底部 dock 避让
+
+- AppShell 用 ResizeObserver 观察 `.bottom-stack`（导航 dock + 迷你播放器），
+  把实际高度写入 `document.documentElement` 的 `--dock-h`
+- `.app .app-main { padding-bottom: calc(var(--dock-h,0px) + var(--safe-b) + 24px) }`
+  （放在样式表末尾，覆盖各模式下的固定 padding）；`.bulk-bar` 等吸底控件
+  `bottom: calc(var(--dock-h,0px) + 10px)`
+- `usePlayFit` 的可用高度改为只用 app-main 的 padding（dock 已包含其中），不再重复扣除
+
 ### 7.5.4 注册开关 / 后台拒绝申请修复
 
 - `registration_open` 设置之前只是一个不起作用的开关（注册接口从不检查它）：

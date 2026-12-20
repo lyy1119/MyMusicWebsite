@@ -32,17 +32,19 @@ const MIN_LYRICS = 120;
 /** 舞台最小高度 */
 const MIN_STAGE = 120;
 
-/** 当前可用于播放页内容的高度（视口 - 顶栏 - 底部导航 - 页面上下内边距 - 余量） */
+/**
+ * 当前可用于播放页内容的高度。
+ * 视口 - 顶栏 - 页面上下内边距 - 余量；底部 dock 的高度已经包含在
+ * .app-main 的 padding-bottom 里（由 AppShell 写入 --dock-h），不再重复扣除。
+ */
 function availableHeight(root: HTMLElement): number {
   const topbar = document.querySelector('.topbar');
   const topbarH = topbar ? topbar.getBoundingClientRect().height : 0;
-  const dock = root.closest('.app')?.querySelector('.docknav');
-  const dockH = dock ? dock.getBoundingClientRect().height : 0;
   const main = root.closest('.app-main');
   const cs = main ? getComputedStyle(main) : null;
   const padTop = cs ? parseFloat(cs.paddingTop) || 0 : 16;
   const padBottom = cs ? parseFloat(cs.paddingBottom) || 0 : 26;
-  const avail = window.innerHeight - topbarH - dockH - padTop - padBottom - 12;
+  const avail = window.innerHeight - topbarH - padTop - padBottom - 12;
   return Math.max(240, Math.floor(avail));
 }
 

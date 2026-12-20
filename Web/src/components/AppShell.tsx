@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { useMiniPlayerVisible, usePlayer } from '../player';
@@ -55,6 +56,28 @@ export function AppShell() {
 
   const { navStyle, playerStyle } = uiPrefs;
   const navDock = navStyle === 'dock';
+
+  // 底部 dock（导航 dock + 迷你播放器）的实际高度写成 CSS 变量，
+  // 让页面里相对固定的控件（如吸底操作条）能自动浮到它上方，
+  // 可滚动内容也能据此留出底部安全间距
+  const bottomStackRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = bottomStackRef.current;
+    if (!el) return;
+    const apply = () => {
+      const height = Math.round(el.getBoundingClientRect().height);
+      document.documentElement.style.setProperty('--dock-h', `${height}px`);
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(el);
+    window.addEventListener('resize', apply);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', apply);
+      document.documentElement.style.removeProperty('--dock-h');
+    };
+  }, [navDock, miniPlayer, miniVideo]);
 
   const rootClass = [
     'app',
@@ -125,7 +148,7 @@ export function AppShell() {
       </main>
 
       {/* 底部区域：导航 dock 与迷你播放器按用户偏好组合 */}
-      <div className={`bottom-stack${navDock ? ' bottom-stack--nav' : ''}`}>
+      <div className={`bottom-stack${navDock ? ' bottom-stack--nav' : ''}`} ref={bottomStackRef}>
         {navDock && (
           <nav className="docknav" aria-label="主导航">
             {navLinks}

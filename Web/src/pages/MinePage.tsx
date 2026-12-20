@@ -56,16 +56,15 @@ export function MinePage() {
 
   const [deleting, setDeleting] = useState<MediaEntrySummary | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
-  // 多选
-  const [selectMode, setSelectMode] = useState(false);
+  // 多选：复选框常显（类似资源管理器），全选覆盖当前筛选下的全部条目（不止已加载的一页）
   const [selected, setSelected] = useState<string[]>([]);
+  const [selectAllBusy, setSelectAllBusy] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   // 正在切换「允许下载」的条目 id
   const [togglingDownload, setTogglingDownload] = useState<string | null>(null);
-  // 批量设置：共享状态 / 允许下载
-  const [bulkVisibility, setBulkVisibility] = useState<Visibility>('global');
+  // 批量设置：共享状态 / 允许下载（控件在工具栏，选中条目后直接生效）
   const [bulkBusy, setBulkBusy] = useState(false);
   const reloadPage = () => setReloadToken((value) => value + 1);
 
@@ -77,6 +76,11 @@ export function MinePage() {
     const timer = window.setTimeout(() => setDebouncedQ(q.trim()), 350);
     return () => window.clearTimeout(timer);
   }, [q]);
+
+  // 搜索条件变了，之前选中的条目可能不在当前列表里：清空选择
+  useEffect(() => {
+    setSelected([]);
+  }, [debouncedQ]);
 
   useEffect(() => {
     if (!ownerId) return;
@@ -130,11 +134,6 @@ export function MinePage() {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
-  function exitSelectMode() {
-    setSelectMode(false);
-    setSelected([]);
-  }
-
   /** 切换「允许下载」：仅上传者/管理员可用，后端会再校验一次 */
   async function toggleDownloadable(item: MediaEntrySummary) {
     if (togglingDownload) return;
@@ -153,17 +152,59 @@ export function MinePage() {
     }
   }
 
-  /** 批量设置共享状态 / 允许下载（单次请求，后端逐条校验归属） */
+  /** 收集当前筛选下的全部条目 id（不止已加载的一页），用于全选 */
+  async function collectAllIds(): Promise<string[]> {
+    const ids: string[] = [];
+    let nextPage = 1;
+    for (;;) {
+      const data = await listEntries({
+        page: nextPage,
+        page_size: 200,
+        owner_id: ownerId,
+        q: debouncedQ,
+        sort,
+      });
+      for (const item of data.items) ids.push(item.id);
+      if (data.items.length === 0 || ids.length >= data.total) break;
+      nextPage += 1;
+    }
+    return ids;
+  }
+
+  const allSelected = total > 0 && selected.length === total;
+
+  async function handleToggleSelectAll() {
+    if (selectAllBusy) return;
+    if (allSelected) {
+      setSelected([]);
+      return;
+    }
+    setSelectAllBusy(true);
+    setError(null);
+    try {
+      setSelected(await collectAllIds());
+    } catch (err) {
+      setError(getErrorMessage(err, '全选失败'));
+    } finally {
+      setSelectAllBusy(false);
+    }
+  }
+
+  /** 批量设置共享状态 / 允许下载：单次最多 200 条，超出时分块请求 */
   async function handleBatchUpdate(patch: { visibility?: Visibility; downloadable?: boolean }) {
     if (selected.length === 0 || bulkBusy) return;
     setBulkBusy(true);
     setError(null);
     try {
-      const result = await batchUpdateEntries(selected, patch);
-      if (result.skipped.length > 0) {
-        setError(
-          `已更新 ${result.updated} 条，${result.skipped.length} 条未更新（无权限或已不存在）`,
-        );
+      let updated = 0;
+      let skipped = 0;
+      for (let i = 0; i < selected.length; i += 200) {
+        const result = await batchUpdateEntries(selected.slice(i, i + 200), patch);
+        updated += result.updated;
+        skipped += result.skipped.length;
+      }
+      if (skipped > 0) {
+        setError(`已更新 ${updated} 条，${skipped} 条未更新（无权限或已不存在）`);
       }
       await reloadPage();
     } catch (err) {
@@ -177,18 +218,24 @@ export function MinePage() {
     if (selected.length === 0) return;
     setBatchBusy(true);
     try {
-      const result = await batchDeleteEntries(selected);
+      let deleted = 0;
+      let skippedCount = 0;
+      const failedIds = new Set<string>();
+      for (let i = 0; i < selected.length; i += 200) {
+        const result = await batchDeleteEntries(selected.slice(i, i + 200));
+        deleted += result.deleted;
+        skippedCount += result.skipped.length;
+        for (const item of result.skipped) failedIds.add(item.id);
+      }
       // 不在 skipped 里的就是删掉的；本地先移除，再让列表重新拉一次兜底
-      const skippedIds = new Set(result.skipped.map((item) => item.id));
       setItems((current) =>
-        current.filter((item) => !selected.includes(item.id) || skippedIds.has(item.id)),
+        current.filter((item) => !selected.includes(item.id) || failedIds.has(item.id)),
       );
-      setTotal((value) => Math.max(0, value - result.deleted));
-      if (result.skipped.length > 0) {
-        setError(`已删除 ${result.deleted} 条，${result.skipped.length} 条未删除（无权限或已不存在）`);
+      setTotal((value) => Math.max(0, value - deleted));
+      if (skippedCount > 0) {
+        setError(`已删除 ${deleted} 条，${skippedCount} 条未删除（无权限或已不存在）`);
       }
       setBatchOpen(false);
-      exitSelectMode();
       void reloadPage();
     } catch (err) {
       setError(getErrorMessage(err, '批量删除失败'));
@@ -224,15 +271,6 @@ export function MinePage() {
           </p>
         </div>
         <div className="page__head-actions">
-          {items.length > 0 && (
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-            >
-              {selectMode ? '完成' : '多选'}
-            </button>
-          )}
           <Link to="/upload" className="btn btn--ghost btn--sm">
             <Icon name="upload" size={16} /> 上传
           </Link>
@@ -253,7 +291,77 @@ export function MinePage() {
           />
         </div>
         <div className="library-tools__row">
+          {/* 全选框：选中当前筛选下的全部条目（不止已加载的一页） */}
+          <label className="mine-selectall" title="全选当前筛选下的全部条目">
+            <input
+              type="checkbox"
+              ref={(node) => {
+                if (node) node.indeterminate = selected.length > 0 && !allSelected;
+              }}
+              checked={allSelected}
+              disabled={total === 0 || selectAllBusy || bulkBusy}
+              onChange={() => void handleToggleSelectAll()}
+              aria-label="全选"
+            />
+            <span>全选</span>
+          </label>
+
+          {selected.length > 0 && (
+            <span className="mine-selected-count">已选 {selected.length} 项</span>
+          )}
+
           <label className="select-field">
+            <span className="sr-only">共享状态</span>
+            <select
+              className="select"
+              value=""
+              disabled={selected.length === 0 || bulkBusy}
+              aria-label="批量设置共享状态"
+              onChange={(event) => {
+                const value = event.target.value as Visibility | '';
+                if (value) void handleBatchUpdate({ visibility: value });
+                event.target.value = '';
+              }}
+            >
+              <option value="">设置共享状态…</option>
+              <option value="global">公开共享</option>
+              <option value="shared">仅用户</option>
+              <option value="private">私人</option>
+            </select>
+          </label>
+
+          <label className="select-field">
+            <span className="sr-only">允许下载</span>
+            <select
+              className="select"
+              value=""
+              disabled={selected.length === 0 || bulkBusy}
+              aria-label="批量设置允许下载"
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === 'allow') void handleBatchUpdate({ downloadable: true });
+                if (value === 'deny') void handleBatchUpdate({ downloadable: false });
+                event.target.value = '';
+              }}
+            >
+              <option value="">设置下载…</option>
+              <option value="allow">允许下载</option>
+              <option value="deny">禁止下载</option>
+            </select>
+          </label>
+
+          {selected.length > 0 && (
+            <button
+              type="button"
+              className="btn btn--danger btn--sm"
+              disabled={bulkBusy}
+              onClick={() => setBatchOpen(true)}
+            >
+              删除所选
+            </button>
+          )}
+
+          <label className="select-field mine-sort">
             <span className="sr-only">排序方式</span>
             <select
               className="select"
@@ -304,26 +412,22 @@ export function MinePage() {
                 className={`mine-row${selected.includes(item.id) ? ' is-selected' : ''}`}
                 key={item.id}
               >
-                {selectMode && (
-                  <label className="mine-row__check">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(item.id)}
-                      onChange={() => toggleSelect(item.id)}
-                      aria-label={`选择 ${item.title}`}
-                    />
-                  </label>
-                )}
+                <label className="mine-row__check">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(item.id)}
+                    onChange={() => toggleSelect(item.id)}
+                    aria-label={`选择 ${item.title}`}
+                  />
+                </label>
 
                 <Link
                   to={`/entry/${item.id}`}
                   className="mine-row__main"
                   aria-label={`查看 ${item.title} 详情`}
                   onClick={(event) => {
-                    if (selectMode) {
-                      event.preventDefault();
-                      toggleSelect(item.id);
-                    }
+                    // 点复选框时不要触发跳转（label 里已 preventDefault）
+                    if ((event.target as HTMLElement).tagName === 'INPUT') event.preventDefault();
                   }}
                 >
                   <Cover
@@ -360,8 +464,7 @@ export function MinePage() {
                   </span>
                 </Link>
 
-                {!selectMode && (
-                  <div className="mine-row__actions">
+                <div className="mine-row__actions">
                     <button
                       type="button"
                       className={`icon-btn${item.downloadable ? ' is-active' : ''}`}
@@ -390,73 +493,9 @@ export function MinePage() {
                       <Icon name="trash" size={16} />
                     </button>
                   </div>
-                )}
               </li>
             ))}
           </ul>
-
-          {selectMode && (
-            <div className="bulk-bar">
-              <span className="bulk-bar__count">已选 {selected.length} 项</span>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() =>
-                  setSelected(
-                    selected.length === items.length ? [] : items.map((item) => item.id),
-                  )
-                }
-              >
-                {selected.length === items.length ? '取消全选' : '全选本页'}
-              </button>
-
-              <label className="bulk-bar__field">
-                <span className="sr-only">共享状态</span>
-                <select
-                  className="select"
-                  value={bulkVisibility}
-                  onChange={(event) => setBulkVisibility(event.target.value as Visibility)}
-                  disabled={bulkBusy}
-                >
-                  <option value="global">公开共享</option>
-                  <option value="shared">仅用户</option>
-                  <option value="private">私人</option>
-                </select>
-              </label>
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                disabled={selected.length === 0 || bulkBusy}
-                onClick={() => void handleBatchUpdate({ visibility: bulkVisibility })}
-              >
-                应用共享状态
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                disabled={selected.length === 0 || bulkBusy}
-                onClick={() => void handleBatchUpdate({ downloadable: true })}
-              >
-                允许下载
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                disabled={selected.length === 0 || bulkBusy}
-                onClick={() => void handleBatchUpdate({ downloadable: false })}
-              >
-                禁止下载
-              </button>
-              <button
-                type="button"
-                className="btn btn--danger btn--sm"
-                disabled={selected.length === 0}
-                onClick={() => setBatchOpen(true)}
-              >
-                删除所选
-              </button>
-            </div>
-          )}
 
           {items.length < total && (
             <div className="load-more">

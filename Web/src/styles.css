@@ -5271,3 +5271,55 @@ body::-webkit-scrollbar {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* ------------------------------ 我的条目：常显复选框 + 工具栏批量控件 ------------------------------ */
+
+.mine-selectall {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-soft);
+  cursor: pointer;
+  user-select: none;
+}
+
+.mine-selectall input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.mine-selected-count {
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+/* 排序下拉推到行尾 */
+.library-tools__row .mine-sort {
+  margin-left: auto;
+}
+
+/* 常显复选框模式下行与选中态 */
+.mine-row {
+  cursor: default;
+}
+
+/* ------------------------------ 底部 dock 避让（导航 dock / 迷你播放器） ------------------------------ */
+
+/* --dock-h 由 AppShell 按 .bottom-stack 的实际高度实时写入。
+   可滚动内容的最下方留出 dock 高度 + 间隔，避免底部控件被 dock 挡住 */
+.app .app-main {
+  padding-bottom: calc(var(--dock-h, 0px) + var(--safe-b) + 24px);
+}
+
+/* 相对视口底部固定的控件（吸底操作条等）浮到 dock 上方 */
+.bulk-bar {
+  bottom: calc(var(--dock-h, 0px) + 10px);
+}
+
+.toast,
+.snackbar {
+  bottom: calc(var(--dock-h, 0px) + 16px);
+}
