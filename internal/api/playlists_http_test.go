@@ -1,9 +1,30 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"testing"
+
+	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
+
+// mkEntryWithCover 建一个带 cover_large 关系的条目（用于自动封面测试）。
+func (e *testEnv) mkEntryWithCover(id, ownerID, title, visibility string) store.Entry {
+	e.t.Helper()
+	audio := e.mkFile("file-"+id, "sha-"+id, "audio", "audio/mpeg")
+	cover := e.mkFile("cover-"+id, "sha-cover-"+id, "image", "image/jpeg")
+	entry, err := e.st.CreateEntry(context.Background(), store.Entry{
+		ID: id, Kind: "song", Title: title, OwnerID: ownerID,
+		Visibility: visibility, Status: "ready",
+	}, []store.NewRelation{
+		{FileID: audio.ID, Role: "audio", Quality: "hq", IsPrimary: true, Source: "upload"},
+		{FileID: cover.ID, Role: "cover_large", IsPrimary: false, Source: "extracted"},
+	})
+	if err != nil {
+		e.t.Fatalf("create entry with cover: %v", err)
+	}
+	return entry
+}
 
 // TestPlaylistLifecycleHTTP 覆盖建单、加曲、排序、移除、删除。
 func TestPlaylistLifecycleHTTP(t *testing.T) {
@@ -101,5 +122,63 @@ func TestPlaylistForbiddenForOthers(t *testing.T) {
 	}
 	if rec := env.do(http.MethodDelete, "/api/playlists/"+playlistID, nil, otherTok); rec.Code != http.StatusForbidden {
 		t.Fatalf("他人删除应 403，实际 %d", rec.Code)
+	}
+}
+
+// TestPlaylistAutoCoverHTTP 验证歌单自动封面：取最上面（position 最小）条目的封面，
+// 若它没有封面就往后找第一个有封面的。
+func TestPlaylistAutoCoverHTTP(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.mkUser("u-pc", "pcowner", "pc@example.com", "user", "pass12345")
+	tok := env.login("pcowner", "pass12345")
+
+	withCover := env.mkEntryWithCover("e-pc-cover", owner.ID, "有封面", "private")
+	noCover := env.mkEntry("e-pc-nocover", owner.ID, "无封面", "private")
+
+	rec := env.do(http.MethodPost, "/api/playlists", map[string]any{"name": "封面歌单"}, tok)
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("建歌单失败: %d %s", rec.Code, rec.Body.String())
+	}
+	playlistID := decodeJSONBody(t, rec.Body.Bytes())["id"].(string)
+
+	// 先加「有封面」的，再加「无封面」的并把它排到最上面
+	for _, id := range []string{withCover.ID, noCover.ID} {
+		rec = env.do(http.MethodPost, "/api/playlists/"+playlistID+"/items",
+			map[string]any{"entry_id": id}, tok)
+		if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+			t.Fatalf("加曲失败: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	// 把 noCover 调到 position=0（最上面）
+	detail := decodeJSONBody(t, env.do(http.MethodGet, "/api/playlists/"+playlistID, nil, tok).Body.Bytes())
+	var noCoverItemID string
+	for _, raw := range detail["items"].([]any) {
+		item := raw.(map[string]any)
+		if item["entry"].(map[string]any)["id"] == noCover.ID {
+			noCoverItemID = item["id"].(string)
+		}
+	}
+	if noCoverItemID == "" {
+		t.Fatal("找不到 noCover 条目")
+	}
+	if rec := env.do(http.MethodPatch, "/api/playlists/"+playlistID+"/items/"+noCoverItemID,
+		map[string]any{"position": 0}, tok); rec.Code != http.StatusNoContent && rec.Code != http.StatusOK {
+		t.Fatalf("调位置失败: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 详情：最上面的条目没有封面 → 自动封面取后面有封面的条目
+	detail = decodeJSONBody(t, env.do(http.MethodGet, "/api/playlists/"+playlistID, nil, tok).Body.Bytes())
+	if got := detail["cover_entry_id"]; got != withCover.ID {
+		t.Fatalf("自动封面应为有封面的条目 %s，实际 %v", withCover.ID, got)
+	}
+
+	// 列表里也带自动封面
+	list := decodeJSONBody(t, env.do(http.MethodGet, "/api/playlists", nil, tok).Body.Bytes())
+	items := list["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("应有 1 个歌单，实际 %d", len(items))
+	}
+	if got := items[0].(map[string]any)["cover_entry_id"]; got != withCover.ID {
+		t.Fatalf("列表里的自动封面应为 %s，实际 %v", withCover.ID, got)
 	}
 }

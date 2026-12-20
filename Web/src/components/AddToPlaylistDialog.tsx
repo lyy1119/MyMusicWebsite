@@ -47,8 +47,8 @@ export function AddToPlaylistDialog({ entry, onClose, onAdded }: AddToPlaylistDi
       .then((data) => {
         if (cancelled) return;
         setPlaylists(data.items);
-        // 没有自建歌单时默认勾选「当前播放列表」，否则默认勾选第一个歌单
-        setSelected([data.items[0]?.id ?? QUEUE_TARGET]);
+        // 默认不选中任何目标（包括「当前播放列表」），由用户自己点选
+        setSelected([]);
         // 一个歌单都没有时直接把“新建”区域摊开
         if (data.items.length === 0) setShowCreate(true);
       })

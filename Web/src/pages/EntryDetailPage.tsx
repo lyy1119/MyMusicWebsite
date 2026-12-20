@@ -8,6 +8,7 @@ import { DownloadDialog } from '../components/DownloadDialog';
 import { LinkedMvPicker } from '../components/LinkedMvPicker';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
+import { requestPlayIntent } from '../player';
 import { Icon } from '../components/Icon';
 import { ShareButton } from '../components/ShareButton';
 import { formatDuration, kindLabel, qualityLabel } from '../utils/format';
@@ -136,10 +137,14 @@ export function EntryDetailPage() {
   function openLinkedMv() {
     const mvs = entry?.linked_mvs ?? [];
     if (mvs.length === 0) {
-      if (entry?.linked_mv_id) navigate(`/play/${entry.linked_mv_id}`, { state: playState });
+      if (entry?.linked_mv_id) {
+        requestPlayIntent(entry.linked_mv_id);
+        navigate(`/play/${entry.linked_mv_id}`, { state: playState });
+      }
       return;
     }
     if (mvs.length === 1) {
+      requestPlayIntent(mvs[0].id);
       navigate(`/play/${mvs[0].id}`, { state: playState });
       return;
     }
@@ -179,7 +184,12 @@ export function EntryDetailPage() {
       </article>
 
       <div className="entry-detail__actions">
-        <Link to={`/play/${entry.id}`} state={playState} className="btn btn--primary">
+        <Link
+          to={`/play/${entry.id}`}
+          state={playState}
+          className="btn btn--primary"
+          onClick={() => requestPlayIntent(entry.id)}
+        >
           <Icon name="play" size={16} filled /> 播放
         </Link>
         {entry.kind === 'song' && ((entry.linked_mvs?.length ?? 0) > 0 || entry.linked_mv_id) && (
@@ -319,6 +329,7 @@ export function EntryDetailPage() {
           onClose={() => setMvPickerOpen(false)}
           onPick={(mvId) => {
             setMvPickerOpen(false);
+            requestPlayIntent(mvId);
             navigate(`/play/${mvId}`, { state: playState });
           }}
         />

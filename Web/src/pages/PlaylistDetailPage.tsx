@@ -10,6 +10,7 @@ import type { PlaylistDetail } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
+import { requestPlayIntent } from '../player';
 import { Icon } from '../components/Icon';
 import { ConfirmDialog } from '../components/Modal';
 import { PlaylistFormDialog } from '../components/PlaylistFormDialog';
@@ -180,15 +181,30 @@ export function PlaylistDetailPage() {
       </div>
 
       <header className="page__head">
-        <div>
+        <div className="playlist-head">
+          {detail.cover_entry_id && (
+            <Cover
+              entryId={detail.cover_entry_id}
+              title={detail.name}
+              size="medium"
+              className="playlist-head__cover"
+            />
+          )}
+          <div>
           <h1 className="page__title">{detail.name}</h1>
           <p className="page__sub">
             {detail.item_count} 个条目 · 更新于 {formatRelative(detail.updated_at)}
           </p>
           {detail.description && <p className="page__sub">{detail.description}</p>}
+          </div>
         </div>
         {detail.items.length > 0 && (
-          <Link to={`/play/${detail.items[0].entry.id}`} state={playState} className="btn btn--primary btn--sm">
+          <Link
+            to={`/play/${detail.items[0].entry.id}`}
+            state={playState}
+            className="btn btn--primary btn--sm"
+            onClick={() => requestPlayIntent(detail.items[0].entry.id)}
+          >
             <Icon name="play" size={15} filled /> 播放全部
           </Link>
         )}

@@ -3,6 +3,7 @@ import type { HistorySource, MediaEntrySummary, PlayQueueItem } from '../api/typ
 import {
   playTrack,
   playerTrackFromQueueItem,
+  requestPlayIntent,
   setContext,
   setQueue,
 } from '../player';
@@ -16,6 +17,7 @@ export function usePlayEntry(source: HistorySource = 'global') {
   const navigate = useNavigate();
   return (entry: MediaEntrySummary, queue: PlayQueueItem[], index: number) => {
     if (entry.kind === 'mv') {
+      requestPlayIntent(entry.id);
       navigate(`/play/${entry.id}`, { state: { queue, index, source } });
       return;
     }

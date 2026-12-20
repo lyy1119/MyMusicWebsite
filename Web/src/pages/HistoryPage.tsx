@@ -4,6 +4,7 @@ import { clearHistory, deleteHistoryItem, fetchHistory } from '../api/history';
 import type { HistoryFilter, HistoryItem } from '../api/types';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
+import { requestPlayIntent } from '../player';
 import { Icon } from '../components/Icon';
 import { formatDuration, formatRelative, formatSeconds, sourceLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
@@ -201,6 +202,7 @@ export function HistoryPage() {
                     <Link
                       to={continueTo}
                       state={{ queue, index, source: item.source }}
+                      onClick={() => requestPlayIntent(item.entry_id)}
                       className="btn btn--primary btn--sm"
                     >
                       {item.completed ? '重新播放' : '继续播放'}

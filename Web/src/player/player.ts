@@ -207,6 +207,120 @@ export function setVolume(next: number): void {
   update({ volume });
 }
 
+/**
+ * 临时「播放意图」：点击「播放 / 看 MV / 继续播放」这类明确要播放的入口时，
+ * 先记下目标条目，由播放页在加载该条目时消费掉。
+ * 用模块变量而不是路由 state，是为了让浏览器前进/后退回到播放页时不再自动播放。
+ */
+let playIntent: { entryId: string; at: number } | null = null;
+
+export function requestPlayIntent(entryId: string): void {
+  playIntent = { entryId, at: Date.now() };
+}
+
+export function consumePlayIntent(entryId: string): boolean {
+  const intent = playIntent;
+  playIntent = null;
+  if (!intent || intent.entryId !== entryId) return false;
+  // 超过 10 秒的意图视为过期（比如跳转被中途取消）
+  return Date.now() - intent.at < 10000;
+}
+
+/* ------------------------------ 播放会话（刷新续播） ------------------------------ */
+
+/**
+ * 播放会话存在 sessionStorage（仅本标签页，刷新保留、关标签页清除）：
+ * 记录「是否正在播放 + 当前曲目 + 进度 + 队列 + 模式/码率」。
+ * 刷新后据此恢复：只有保存时正在播放，恢复后才自动继续播；暂停中的会话恢复为暂停。
+ */
+const SESSION_STORAGE_KEY = 'pmusic_playback_session_v1';
+
+interface SavedPlaybackSession {
+  current: PlayerTrack | null;
+  mode: PlayMode;
+  quality: string | null;
+  playing: boolean;
+  position: number;
+  queue: PlayQueueItem[];
+  index: number;
+}
+
+function readSavedSession(): SavedPlaybackSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedPlaybackSession>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (!parsed.current || typeof parsed.current.id !== 'string') return null;
+    return {
+      current: parsed.current as PlayerTrack,
+      mode: parsed.mode === 'video' ? 'video' : 'audio',
+      quality: typeof parsed.quality === 'string' ? parsed.quality : null,
+      playing: parsed.playing === true,
+      position: typeof parsed.position === 'number' && Number.isFinite(parsed.position) ? parsed.position : 0,
+      queue: Array.isArray(parsed.queue) ? (parsed.queue as PlayQueueItem[]) : [],
+      index: typeof parsed.index === 'number' ? parsed.index : -1,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 把当前播放状态写进 sessionStorage（供刷新后恢复）。 */
+function persistPlaybackSession(): void {
+  try {
+    const media = activeEl();
+    const position = snapshot.current && Number.isFinite(media.currentTime) ? media.currentTime : 0;
+    const payload: SavedPlaybackSession = {
+      current: snapshot.current,
+      mode: snapshot.mode,
+      quality: snapshot.quality,
+      playing: snapshot.playing,
+      position,
+      queue: snapshot.queue,
+      index: snapshot.index,
+    };
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // 隐私模式 / 配额不足：忽略，刷新后就不会自动续播
+  }
+}
+
+/** 模块启动时恢复会话（只做一次）。没有保存的会话就什么都不做。 */
+function restorePlaybackSession(): void {
+  const saved = readSavedSession();
+  if (!saved || !saved.current) return;
+  const track = saved.current;
+  const mode = saved.mode;
+  const quality = saved.quality ?? defaultQualityFor(track, mode);
+  update({
+    current: track,
+    mode,
+    quality,
+    playing: false,
+    currentSec: saved.position,
+    duration: Math.max(0, (track.durationMs ?? 0) / 1000),
+    queue: saved.queue,
+    index: saved.index,
+    error: null,
+  });
+  // 先写元数据，再装载媒体；只有保存时正在播放才自动起播
+  updateMediaSession(track);
+  pendingSeekSec = saved.position > 0.5 ? saved.position : null;
+  pendingAutoPlay = saved.playing;
+  if (!saved.playing) setMediaPlaybackState('paused');
+  const media = activeEl();
+  media.src = buildSrc(track, mode, quality);
+  media.load();
+  if (saved.playing) {
+    void media.play().catch((err: unknown) => {
+      // 自动播放策略可能拦截刷新后的续播：记录原因，保持暂停等用户点播放
+      console.warn('[player] 刷新后续播被拦截', { track: track.id, error: err });
+      update({ playing: false });
+    });
+  }
+}
+
 /** 停掉并卸载某个元素（清 src 才能真正止住声音与下载）。 */
 function teardown(el: HTMLMediaElement): void {
   el.pause();
@@ -400,9 +514,17 @@ applyVolume(snapshot.volume);
 
 /** 下一首元素拿到元数据后要跳到的位置（原始值，加载时再 clamp）。 */
 let pendingSeekSec: number | null = null;
+/**
+ * 下一首元素拿到元数据后是否要自动起播。
+ * 正常播放路径都是 true；只有「刷新页面恢复一个暂停中的会话」会设成 false，
+ * 否则 loadedmetadata 里的自动 play() 会把暂停状态又变成播放。
+ */
+let pendingAutoPlay = true;
 /** 进度上报上下文（source / playlist_id 由播放入口决定）。 */
 let reportContext: { source: HistorySource; playlistId?: string } = { source: 'direct' };
 let lastReport = { posMs: -1, at: 0 };
+/** 上次把播放会话写进 sessionStorage 的时间（节流用） */
+let lastSessionPersistAt = 0;
 
 const listeners = new Set<() => void>();
 const trackListeners = new Set<(track: PlayerTrack) => void>();
@@ -669,6 +791,7 @@ export function playTrack(
   updateMediaSession(track);
 
   const media = activeEl();
+  pendingAutoPlay = true;
   media.src = buildSrc(track, mode, effectiveQuality);
   media.load();
   void media.play().catch((err: unknown) => {
@@ -728,6 +851,7 @@ export function setQuality(quality: string | null): void {
   const wasPlaying = !media.paused;
 
   update({ quality, error: null });
+  pendingAutoPlay = true;
   media.src = buildSrc(track, snapshot.mode, quality);
   media.load();
   pendingSeekSec = position > 0.5 ? position : null;
@@ -984,13 +1108,16 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
     // load() 之后浏览器可能把会话信息清掉，这里重新确认元数据与状态
     if (snapshot.current) updateMediaSession(snapshot.current);
     syncPositionState();
-    if (media.paused) void media.play().catch(() => undefined);
+    const autoPlay = pendingAutoPlay;
+    pendingAutoPlay = true;
+    if (media.paused && autoPlay) void media.play().catch(() => undefined);
   });
 
   // seek 完成（包括暂停时拖动进度条）后刷新系统媒体面板的进度
   media.addEventListener('seeked', () => {
     if (!isActive()) return;
     syncPositionState();
+    persistPlaybackSession();
   });
 
   media.addEventListener('durationchange', () => {
@@ -1003,12 +1130,18 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
     if (!isActive()) return;
     update({ currentSec: media.currentTime });
     syncPositionState();
+    // 顺带刷新会话里的进度（最多 3 秒一次，避免频繁写 sessionStorage）
+    if (Date.now() - lastSessionPersistAt > 3000) {
+      lastSessionPersistAt = Date.now();
+      persistPlaybackSession();
+    }
   });
 
   media.addEventListener('play', () => {
     if (!isActive()) return;
     update({ playing: true });
     setMediaPlaybackState('playing');
+    persistPlaybackSession();
   });
 
   // playing：真正开始出声（含切歌/切档/模式切换后重新 load 完成）。
@@ -1029,6 +1162,7 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
     setMediaPlaybackState('paused');
     // 暂停时也刷新一次位置（暂停状态下不会再触发 timeupdate）
     syncPositionState();
+    persistPlaybackSession();
     report();
   });
 
@@ -1110,9 +1244,20 @@ bindMediaEvents(videoEl, 'video');
 /* ------------------------------ 全局副作用 ------------------------------ */
 
 window.setInterval(() => report(), REPORT_INTERVAL_MS);
-window.addEventListener('pagehide', () => flushProgress());
-window.addEventListener('beforeunload', () => flushProgress());
+window.addEventListener('pagehide', () => {
+  persistPlaybackSession();
+  flushProgress();
+});
+window.addEventListener('beforeunload', () => {
+  persistPlaybackSession();
+  flushProgress();
+});
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') flushProgress();
+  if (document.visibilityState === 'hidden') {
+    persistPlaybackSession();
+    flushProgress();
+  }
 });
 initMediaSession();
+// 刷新后恢复播放会话：只有保存时正在播放才会继续播
+restorePlaybackSession();

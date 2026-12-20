@@ -5217,3 +5217,28 @@ body::-webkit-scrollbar {
   color: var(--muted);
   flex: none;
 }
+
+/* ------------------------------ 歌单自动封面 ------------------------------ */
+
+.playlist-card__cover {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+.playlist-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.playlist-head__cover {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  border-radius: 14px;
+  object-fit: cover;
+}

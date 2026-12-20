@@ -2492,7 +2492,9 @@ components:
         name: {type: string}
         description: {type: [string, 'null']}
         owner_id: {type: string, format: uuid}
-        cover_entry_id: {type: [string, 'null']}
+        cover_entry_id:
+          type: [string, 'null']
+          description: 歌单封面条目；未自定义时由后端自动取最上面（position 最小）条目的封面
         kind: {type: string, enum: [normal, received]}
         item_count: {type: integer}
         created_at: {type: integer}

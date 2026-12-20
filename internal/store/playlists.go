@@ -295,3 +295,54 @@ func (s *Store) PlaylistOwner(ctx context.Context, id string) (string, error) {
 	}
 	return owner, err
 }
+
+// PlaylistCoverEntryIDs 计算每个歌单的自动封面条目：
+// 取歌单里排在最上面（position 最小）的条目，如果它没有封面就往后找第一个有封面的；
+// 都没有封面则不出现在结果里。一次查询批量算，避免 N+1。
+func (s *Store) PlaylistCoverEntryIDs(ctx context.Context, playlistIDs []string) (map[string]string, error) {
+	out := make(map[string]string, len(playlistIDs))
+	if len(playlistIDs) == 0 {
+		return out, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(playlistIDs)), ",")
+	args := make([]any, 0, len(playlistIDs))
+	for _, id := range playlistIDs {
+		args = append(args, id)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT pi.playlist_id, pi.entry_id,
+		EXISTS(SELECT 1 FROM media_relations r WHERE r.entry_id = pi.entry_id AND r.role = 'cover_large')
+		FROM playlist_items pi
+		JOIN media_entries e ON e.id = pi.entry_id AND e.deleted_at IS NULL
+		WHERE pi.playlist_id IN (`+placeholders+`)
+		ORDER BY pi.playlist_id, pi.position ASC, pi.added_at ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	firstAny := map[string]string{}
+	for rows.Next() {
+		var playlistID, entryID string
+		var hasCover bool
+		if err := rows.Scan(&playlistID, &entryID, &hasCover); err != nil {
+			return nil, err
+		}
+		if _, ok := firstAny[playlistID]; !ok {
+			firstAny[playlistID] = entryID
+		}
+		if _, ok := out[playlistID]; ok || !hasCover {
+			continue
+		}
+		out[playlistID] = entryID
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 没有任何条目有封面时，退而返回最上面那个条目（前端会显示占位封面）
+	for id, entryID := range firstAny {
+		if _, ok := out[id]; !ok {
+			out[id] = entryID
+		}
+	}
+	return out, nil
+}

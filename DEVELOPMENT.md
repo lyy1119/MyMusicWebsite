@@ -718,6 +718,22 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 音量不再写服务端偏好：只存 `localStorage['pmusic_volume']`；
   PATCH /api/me 仍接受 `volume` 字段但忽略（兼容旧前端）
 
+### 7.5.2 播放会话持久化与自动播放判定
+
+- 会话存 `sessionStorage['pmusic_playback_session_v1']`（每标签页）：当前曲目、模式、码率、
+  是否正在播放、进度、队列与下标；在 play/pause、seeked、切换码率、切歌、timeupdate（3s 节流）
+  以及 pagehide/beforeunload/visibilitychange 时写入
+- 播放器模块加载时 `restorePlaybackSession()`：有会话就把曲目装回去并 seek 到原进度；
+  **只有保存时正在播放**才自动 `play()`，否则 `pendingAutoPlay=false` 保持暂停
+  （`loadedmetadata` 里据此决定是否起播）
+- 自动播放判定（PlayPage 加载条目时）：
+  `wantsPlay = consumePlayIntent(id) || ?t= | (!alreadyCurrent && player.playing)`
+  - 明确播放意图用 `requestPlayIntent(id)`（模块变量，不进路由 state，
+    这样浏览器前进/后退不会重放）—— 入口：详情页「播放」「看 MV」、播放页「看 MV」、
+    历史页「继续播放/重新播放」、歌单「播放全部」、媒体库点 MV
+  - 没有任何意图且播放器未在播放时：只展示，不动播放器、也不改写队列
+- 其余：MiniPlayer 跳播放页不登记意图（已在播放）；队列切歌沿用 autoAdvanceRef
+
 ### 7.6.0 单歌曲多 MV 挂载
 
 - 数据：`entry_mv_links(song_entry_id, mv_entry_id, created_at)`，`UNIQUE(song_entry_id, mv_entry_id)`；

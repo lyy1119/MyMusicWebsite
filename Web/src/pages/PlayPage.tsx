@@ -18,6 +18,8 @@ import { ShareButton } from '../components/ShareButton';
 import { PlayQueueDialog } from '../components/PlayQueueDialog';
 import {
   addToQueue,
+  consumePlayIntent,
+  requestPlayIntent,
   clampSeekTarget,
   defaultMode,
   getSnapshot as getPlayerSnapshot,
@@ -209,24 +211,6 @@ export function PlayPage() {
           setPlayerContext(contextRef.current);
         }
 
-        // 队列：优先用导航带来的，其次是全局播放器里已有的
-        const queueFromState = locState?.queue ?? [];
-        if (queueFromState.length > 0) {
-          const found = queueFromState.findIndex((item) => item.id === data.id);
-          if (found >= 0) {
-            setPlayerQueue(queueFromState, locState?.index ?? found);
-          } else {
-            // 带来的队列里没有这一条（例如从歌曲点「看 MV」）：追加到队尾并作为当前项
-            const appended = [...queueFromState, ...toPlayQueue([data])];
-            setPlayerQueue(appended, appended.length - 1);
-          }
-        } else {
-          const knownQueue = getPlayerSnapshot().queue;
-          const found = knownQueue.findIndex((item) => item.id === data.id);
-          if (found >= 0) setPlayerQueue(knownQueue, found);
-          else setPlayerQueue(toPlayQueue([data]), 0);
-        }
-
         // ?t=（仅对进入时的曲目生效）优先，其次历史续播位置；真正 seek 前播放器会 clamp
         const queryTarget = data.id === mountIdRef.current ? Number(tParamRef.current) : Number.NaN;
         const explicitSeek = Number.isFinite(queryTarget) && queryTarget > 0 ? queryTarget : null;
@@ -235,20 +219,54 @@ export function PlayPage() {
         const justSwitched = playerStartsTrackFresh(data.id);
         const resumeMs = justSwitched ? 0 : (resumeMap.get(data.id) ?? 0);
 
+        const snap = getPlayerSnapshot();
         // 播放器已经在放这一首（续播/自动切歌）时不重放，避免打断正在播的媒体
-        const alreadyCurrent = getPlayerSnapshot().current?.id === data.id;
+        const alreadyCurrent = snap.current?.id === data.id;
         const wantMode: PlayMode = data.kind === 'mv' && hasVideoRelation(data.relations) ? 'video' : 'audio';
 
-        if (!alreadyCurrent) {
-          playTrack(playerTrackFromEntry(data), {
-            seekTo: explicitSeek ?? (resumeMs > 0 ? resumeMs / 1000 : null),
-            mode: wantMode,
-          });
-        } else if (explicitSeek != null) {
-          // 同一首已在播放器里：显式 ?t=（例如历史页「继续播放」）仍然生效
-          seek(clampSeekTarget(explicitSeek, getPlayerSnapshot().duration));
-          resumePlayback();
-        } else if (autoAdvanceRef.current) {
+        // 是否要起播：
+        // - 带明确播放意图进来（点「播放」/「看 MV」/「继续播放」/「播放全部」/带 ?t=）
+        // - 或者播放器当前本来就在播放（例如从共享链接进来时自己正在听歌）
+        // 否则只展示详情，不自动播放（这样「分享链接」不会突然出声）。
+        const wantsPlay =
+          consumePlayIntent(data.id) || explicitSeek != null || (!alreadyCurrent && snap.playing);
+
+        // 只有真要播放（或本条目已是当前曲目）时才改全局队列，单纯浏览不要打乱用户的队列
+        if (wantsPlay || alreadyCurrent) {
+          // 队列：优先用导航带来的，其次是全局播放器里已有的
+          const queueFromState = locState?.queue ?? [];
+          if (queueFromState.length > 0) {
+            const found = queueFromState.findIndex((item) => item.id === data.id);
+            if (found >= 0) {
+              setPlayerQueue(queueFromState, locState?.index ?? found);
+            } else {
+              // 带来的队列里没有这一条（例如从歌曲点「看 MV」）：追加到队尾并作为当前项
+              const appended = [...queueFromState, ...toPlayQueue([data])];
+              setPlayerQueue(appended, appended.length - 1);
+            }
+          } else {
+            const knownQueue = snap.queue;
+            const found = knownQueue.findIndex((item) => item.id === data.id);
+            if (found >= 0) setPlayerQueue(knownQueue, found);
+            else setPlayerQueue(toPlayQueue([data]), 0);
+          }
+        }
+
+        if (wantsPlay) {
+          if (!alreadyCurrent) {
+            playTrack(playerTrackFromEntry(data), {
+              seekTo: explicitSeek ?? (resumeMs > 0 ? resumeMs / 1000 : null),
+              mode: wantMode,
+            });
+          } else if (explicitSeek != null) {
+            // 同一首已在播放器里：显式 ?t=（例如历史页「继续播放」）仍然生效
+            seek(clampSeekTarget(explicitSeek, getPlayerSnapshot().duration));
+            resumePlayback();
+          } else {
+            // 明确要求播放但已经在播放器里（例如暂停中点了「播放」）：继续播
+            resumePlayback();
+          }
+        } else if (alreadyCurrent && autoAdvanceRef.current) {
           // 队列切歌后落到新条目：接着放（切歌时全局播放器已经装载好了）
           resumePlayback();
         }
@@ -378,6 +396,7 @@ export function PlayPage() {
   /** 跳到关联的 MV：把当前队列一起带过去，返回时队列不丢。 */
   function openMv(mvId: string) {
     const snap = getPlayerSnapshot();
+    requestPlayIntent(mvId);
     navigate(`/play/${mvId}`, {
       state: {
         queue: snap.queue,

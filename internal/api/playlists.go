@@ -18,8 +18,13 @@ func (s *Server) handleListPlaylists(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
 		return
 	}
+	views, err := s.playlistViews(r, items)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items": items, "total": total, "page": page, "page_size": size,
+		"items": views, "total": total, "page": page, "page_size": size,
 	})
 }
 
@@ -80,9 +85,18 @@ func (s *Server) playlistDetail(r *http.Request, playlist store.Playlist) (map[s
 			"entry":    s.entryView(entry),
 		})
 	}
+	coverEntryID := playlist.CoverEntryID
+	if coverEntryID == nil {
+		// 自动封面：取歌单最上面（position 最小）的条目
+		if covers, err := s.store.PlaylistCoverEntryIDs(r.Context(), []string{playlist.ID}); err == nil {
+			if id, ok := covers[playlist.ID]; ok {
+				coverEntryID = &id
+			}
+		}
+	}
 	return map[string]any{
 		"id": playlist.ID, "owner_id": playlist.OwnerID, "name": playlist.Name,
-		"description": playlist.Description, "cover_entry_id": playlist.CoverEntryID,
+		"description": playlist.Description, "cover_entry_id": coverEntryID,
 		"kind": playlist.Kind, "item_count": len(outItems),
 		"created_at": playlist.CreatedAt, "updated_at": playlist.UpdatedAt,
 		"items": outItems,
@@ -249,4 +263,37 @@ func (s *Server) canSeeEntry(user *store.User, entry store.Entry) error {
 		return nil
 	}
 	return errors.New("该条目不可见")
+}
+
+// playlistViews 把歌单转成前端视图：cover_entry_id 为空时用「最上面的条目」当自动封面。
+func (s *Server) playlistViews(r *http.Request, playlists []store.Playlist) ([]map[string]any, error) {
+	ids := make([]string, 0, len(playlists))
+	for _, p := range playlists {
+		if p.CoverEntryID == nil {
+			ids = append(ids, p.ID)
+		}
+	}
+	auto := map[string]string{}
+	if len(ids) > 0 {
+		var err error
+		auto, err = s.store.PlaylistCoverEntryIDs(r.Context(), ids)
+		if err != nil {
+			return nil, err
+		}
+	}
+	out := make([]map[string]any, 0, len(playlists))
+	for _, p := range playlists {
+		coverEntryID := p.CoverEntryID
+		if coverEntryID == nil {
+			if id, ok := auto[p.ID]; ok {
+				coverEntryID = &id
+			}
+		}
+		out = append(out, map[string]any{
+			"id": p.ID, "owner_id": p.OwnerID, "name": p.Name, "description": p.Description,
+			"cover_entry_id": coverEntryID, "kind": p.Kind, "item_count": p.ItemCount,
+			"created_at": p.CreatedAt, "updated_at": p.UpdatedAt,
+		})
+	}
+	return out, nil
 }

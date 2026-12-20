@@ -4,6 +4,7 @@ import { deletePlaylist, listPlaylists } from '../api/playlists';
 import type { Playlist } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
+import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
 import { ConfirmDialog } from '../components/Modal';
 import { PlaylistFormDialog } from '../components/PlaylistFormDialog';
@@ -143,9 +144,19 @@ export function PlaylistsPage() {
             {items.map((playlist) => (
               <article className="playlist-card" key={playlist.id}>
                 <Link to={`/playlists/${playlist.id}`} className="playlist-card__main">
-                  <span className="playlist-card__mark" aria-hidden="true">
-                    <Icon name="playlist" size={22} />
-                  </span>
+                  {/* 自动封面：用歌单最上面那首歌的封面（后端给出 cover_entry_id） */}
+                  {playlist.cover_entry_id ? (
+                    <Cover
+                      entryId={playlist.cover_entry_id}
+                      title={playlist.name}
+                      size="medium"
+                      className="playlist-card__cover"
+                    />
+                  ) : (
+                    <span className="playlist-card__mark" aria-hidden="true">
+                      <Icon name="playlist" size={22} />
+                    </span>
+                  )}
                   <span className="playlist-card__body">
                     <span className="playlist-card__title">{playlist.name}</span>
                     <span className="playlist-card__sub">
