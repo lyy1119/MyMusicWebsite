@@ -210,6 +210,48 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # ---------------------------------------------------------------- Rainmeter 桌面歌词插件
+  # Windows 平台的插件 DLL + 皮肤：与二进制/前端一样作为产物上传，并进入 Release
+  rainmeter:
+    name: 构建 Rainmeter 插件与皮肤
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 计算版本号
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME}-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 配置 CMake
+        run: cmake -S Rainmeter/dll -B build-dll -A x64
+
+      - name: 编译 Release
+        run: cmake --build build-dll --config Release
+
+      - name: 打包（DLL + 皮肤）
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path "dist/MyMusicWebsite-rainmeter-$ver" | Out-Null
+          Copy-Item "build-dll/Release/MyMusicLyrics.dll" "dist/MyMusicWebsite-rainmeter-$ver/MyMusicLyrics.dll"
+          Copy-Item "Rainmeter/skin/MyMusicLyrics" "dist/MyMusicWebsite-rainmeter-$ver/Skins/MyMusicLyrics" -Recurse
+          Copy-Item "Rainmeter/README.md" "dist/MyMusicWebsite-rainmeter-$ver/README.md"
+          Compress-Archive -Path "dist/MyMusicWebsite-rainmeter-$ver/*" -DestinationPath "MyMusicWebsite-rainmeter-$ver.zip" -Force
+
+      - name: 上传 Rainmeter 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}
+          path: MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
   # ---------------------------------------------------------------- Docker 镜像
   docker:
     name: 构建 Docker 镜像
@@ -354,7 +396,7 @@ jobs:
     name: 发布 Release
     # 只有打 tag（v*）时才发布；普通 main 提交只保留工作流产物
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [binaries, docker, web]
+    needs: [binaries, docker, web, rainmeter]
     runs-on: ubuntu-latest
     steps:
       - name: 下载全部二进制
@@ -446,6 +488,16 @@ jobs:
             ```
 
             校验和见 `SHA256SUMS.txt`。
+
+            ### Rainmeter 桌面歌词（Windows）
+
+            `MyMusicWebsite-rainmeter-${{ github.ref_name }}.zip` 包含插件 `MyMusicLyrics.dll` 与皮肤
+            `Skins/MyMusicLyrics`（另有 README）：
+
+            1. `MyMusicLyrics.dll` 放到 Rainmeter 的 Plugins 目录（默认 `%APPDATA%\Rainmeter\Plugins`）
+            2. `Skins/MyMusicLyrics` 放到 Rainmeter 的 Skins 目录（默认 `%APPDATA%\Rainmeter\Skins`）
+            3. 编辑皮肤 `Lyrics.ini` 的 `Token`（连接密钥）与 `Port`（默认 18765）
+            4. 网页「设置 → 桌面歌词」启用并填入同一串连接密钥（设置只保存在本地）
 
             ### 离线导入镜像
 

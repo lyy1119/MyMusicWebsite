@@ -70,9 +70,10 @@ cmake --build build-dll --config Release
 
 产物：`build-dll\Release\MyMusicLyrics.dll`（x64；请与 Rainmeter 进程架构一致）。
 
-CI：`.github/workflows/rainmeter.yml` 在 `windows-latest` 上编译打包，
-产物为 `MyMusicLyrics-rainmeter.zip`（含 `MyMusicLyrics.dll` 与 `Skins/MyMusicLyrics`）；
-打 tag（`v*`）时会自动把该 zip 挂到对应的 GitHub Release。
+CI：主工作流 `.github/workflows/build.yml` 的 `rainmeter` 任务在 `windows-latest` 上编译打包：
+- 每次推送都会上传工作流产物 `MyMusicWebsite-rainmeter-<版本>.zip`
+  （含 `MyMusicLyrics.dll`、`Skins/MyMusicLyrics`、`README.md`）
+- 打 tag（`v*`）时，该 zip 会随二进制 / 前端包 / 离线镜像一起挂到对应的 GitHub Release
 
 ## 四、安装
 

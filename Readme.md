@@ -662,4 +662,5 @@ Windows 上可用 Rainmeter 在桌面显示当前歌曲的歌词（不需要停�
   没有打开网页、没有歌词或没有播放时，本句显示占位文字 `rainmeter歌词组件`
 - 后台「强制重转 / 补齐转码」会自动区分条目类型：MV 重新编码网页版清晰度，
   歌曲先删旧转码音频再按新音质阶梯重新生成
-- CI：`.github/workflows/rainmeter.yml` 在 Windows 上构建 DLL 并打包皮肤，打 tag 时附加到 Release
+- CI：主工作流 `.github/workflows/build.yml` 里有一个 Windows 任务，构建 DLL 并打包
+  `MyMusicWebsite-rainmeter-<版本>.zip`：普通提交上传为工作流产物，打 tag 时进入 Release
