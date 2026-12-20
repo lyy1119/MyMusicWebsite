@@ -244,11 +244,45 @@ jobs:
           Copy-Item "Rainmeter/README.md" "dist/MyMusicWebsite-rainmeter-$ver/README.md"
           Compress-Archive -Path "dist/MyMusicWebsite-rainmeter-$ver/*" -DestinationPath "MyMusicWebsite-rainmeter-$ver.zip" -Force
 
+      - name: 组装 rmskin 包目录
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          Remove-Item -Recurse -Force "dist/rmskin" -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "dist/rmskin/Skins/MyMusicLyrics" | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins" | Out-Null
+          Copy-Item "Rainmeter/skin/MyMusicLyrics/Lyrics.ini" "dist/rmskin/Skins/MyMusicLyrics/Lyrics.ini"
+          Copy-Item "build-dll/Release/MyMusicLyrics.dll" "dist/rmskin/Plugins/MyMusicLyrics.dll"
+          (Get-Content -Raw -Encoding UTF8 "Rainmeter/RMSKIN.ini") -replace '#VERSION#', $ver |
+            Set-Content -NoNewline -Encoding UTF8 "dist/rmskin/RMSKIN.ini"
+
+      - name: 生成 .rmskin 安装包（rmskin-action）
+        id: rmskin
+        uses: 2bndy5/rmskin-action@v2.0.4
+        with:
+          path: dist/rmskin
+          dir-out: dist
+          version: ${{ steps.version.outputs.version }}
+          title: MyMusicWebsite Desktop Lyrics
+          author: lyy1119
+
+      - name: 规范化 .rmskin 文件名
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          Write-Host "rmskin-action 输出：${{ steps.rmskin.outputs.arc-name }}"
+          $found = Get-ChildItem -Path dist -Filter *.rmskin | Select-Object -First 1
+          if (-not $found) { Write-Error "rmskin-action 没有生成 .rmskin 文件"; exit 1 }
+          Move-Item -Force $found.FullName "MyMusicWebsite-rainmeter-$ver.rmskin"
+          Get-ChildItem MyMusicWebsite-rainmeter-* | Select-Object Name, Length
+
       - name: 上传 Rainmeter 产物
         uses: actions/upload-artifact@v4
         with:
           name: MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}
-          path: MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}.zip
+          path: |
+            MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}.zip
+            MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}.rmskin
           if-no-files-found: error
           retention-days: 14
 
@@ -496,6 +530,9 @@ jobs:
 
             1. `MyMusicLyrics.dll` 放到 Rainmeter 的 Plugins 目录（默认 `%APPDATA%\Rainmeter\Plugins`）
             2. `Skins/MyMusicLyrics` 放到 Rainmeter 的 Skins 目录（默认 `%APPDATA%\Rainmeter\Skins`）
+            另外提供 `MyMusicWebsite-rainmeter-${{ github.ref_name }}.rmskin`：双击即可由 Rainmeter
+            的 Skin Installer 自动安装（皮肤 + 插件 DLL），装好后编辑皮肤 `Lyrics.ini` 的 `Token` 与 `Port`。
+
             3. 编辑皮肤 `Lyrics.ini` 的 `Token`（连接密钥）与 `Port`（默认 18765）
             4. 网页「设置 → 桌面歌词」启用并填入同一串连接密钥（设置只保存在本地）
 
