@@ -28,13 +28,15 @@ type Entry struct {
 	// AllowedQualities 允许播放的画质白名单（按 kind 分组，JSON）：
 	// {"audio":["hq","fluent"],"video":["medium"]}
 	// 为空串表示未做限制（全部允许）；某个 kind 存在但数组为空表示该类型禁止播放。
-	AllowedQualities string     `json:"allowed_qualities_raw,omitempty"`
-	Status           string     `json:"status"`
-	PlayCount        int64      `json:"play_count"`
-	CreatedAt        int64      `json:"created_at"`
-	UpdatedAt        int64      `json:"updated_at"`
-	DeletedAt        *int64     `json:"deleted_at,omitempty"`
-	Relations        []Relation `json:"relations,omitempty"`
+	AllowedQualities string `json:"allowed_qualities_raw,omitempty"`
+	Status           string `json:"status"`
+	PlayCount        int64  `json:"play_count"`
+	// Gain 声音平衡增益（线性振幅，1 表示不调整）
+	Gain      float64    `json:"gain"`
+	CreatedAt int64      `json:"created_at"`
+	UpdatedAt int64      `json:"updated_at"`
+	DeletedAt *int64     `json:"deleted_at,omitempty"`
+	Relations []Relation `json:"relations,omitempty"`
 	// LinkedMVs 该歌曲挂载的 MV 列表（来自 entry_mv_links）
 	LinkedMVs []LinkedMV `json:"linked_mvs,omitempty"`
 }
@@ -76,7 +78,7 @@ type NewRelation struct {
 
 const entryColumns = `id, kind, title, artist, album, track_no, release_year, genre,
 	description, admin_note, linked_mv_entry_id, linked_audio_entry_id,
-	owner_id, visibility, downloadable, allowed_qualities, status, play_count, created_at, updated_at, deleted_at`
+	owner_id, visibility, downloadable, allowed_qualities, status, play_count, gain, created_at, updated_at, deleted_at`
 
 func scanEntry(sc interface{ Scan(...any) error }) (Entry, error) {
 	var e Entry
@@ -85,7 +87,7 @@ func scanEntry(sc interface{ Scan(...any) error }) (Entry, error) {
 	var allowed sql.NullString
 	err := sc.Scan(&e.ID, &e.Kind, &e.Title, &artist, &album, &trackNo, &year, &genre,
 		&desc, &note, &linkedMV, &linkedAudio, &e.OwnerID, &e.Visibility, &e.Downloadable,
-		&allowed, &e.Status, &e.PlayCount, &e.CreatedAt, &e.UpdatedAt, &deleted)
+		&allowed, &e.Status, &e.PlayCount, &e.Gain, &e.CreatedAt, &e.UpdatedAt, &deleted)
 	e.AllowedQualities = allowed.String
 	if err != nil {
 		return e, err
@@ -714,4 +716,13 @@ func (s *Store) ReplaceSourceRelation(ctx context.Context, entryID, role, fileID
 		return err
 	}
 	return tx.Commit()
+}
+
+// UpdateEntryGain 更新条目的声音平衡增益（线性振幅）。
+func (s *Store) UpdateEntryGain(ctx context.Context, id string, gain float64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE media_entries SET gain = ?, updated_at = unixepoch() WHERE id = ?`, gain, id)
+	if err != nil && isUniqueErr(err) {
+		return ErrConflict
+	}
+	return err
 }

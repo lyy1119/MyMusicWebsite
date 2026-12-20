@@ -734,6 +734,22 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
   `.github/workflows/rainmeter.yml` 在 windows-latest 上 cmake 构建并打包
 - 占位：无连接 / 无歌词 / 无曲目时 `CurrentLyric` 返回 `rainmeter歌词组件`
 
+### 7.5.16 声音平衡（响度增益）
+
+- `media_entries.gain`（REAL，默认 1）：线性振幅增益；`ALTER TABLE` 迁移
+- `internal/media/loudness.go`：`MeasureLoudness`（ffmpeg `-af loudnorm=...:print_format=json`，
+  解析 `input_i`）与 `ParseLoudnormOutput`
+- 增益公式：`G = 10^((L_target - L_track) / 20)`，目标响度站点设置 `loudness_target_lufs`（默认 -16，
+  范围 -40..0），增益钳在 0.1~10
+- 初次导入：`handleCreateEntry` 创建条目后按**原文件**（上传的音频/视频、抽出的音轨）后台计算
+- 后台手动：`POST /api/admin/maintenance/loudness`（可选 `{ids}`），按**最低音质文件**计算
+  （歌曲取最低档 audio、MV 取最低的 video_web* ），逐个后台执行；管理台「计算响度增益」按钮（勾选则只算所选）
+- 换源后按新源重新计算
+- 前端：`PlayerTrack.gain` 带到播放器，Web Audio `MediaElementSource → GainNode → destination`，
+  play / 恢复会话时应用；AudioContext 在用户手势（play）后恢复
+- 管理台：条目详情显示增益；站点设置可改目标响度
+- 测试：`TestParseLoudnormOutput`、`TestLoudnessGainFormula`、`TestLowestQualityPlaybackFile`
+
 ### 7.5.15 换源
 
 - 接口：`POST /api/media/entries/{id}/source` `{file_id}`（owner 或管理员；歌曲只能换音频、MV 只能换视频）

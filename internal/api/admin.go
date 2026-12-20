@@ -161,6 +161,13 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			clean[k] = n
+		case "loudness_target_lufs":
+			f, ok := asFloat(v)
+			if !ok || f > 0 || f < -40 {
+				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: "需为 -40 到 0 之间的 LUFS 数值"})
+				continue
+			}
+			clean[k] = f
 		default:
 			// 前端会把 GET 拿到的整个设置对象回传，未知键直接忽略，
 			// 避免新增内部配置项后管理页保存失败。
@@ -515,6 +522,22 @@ func ffprobeState() string {
 		return "ok"
 	}
 	return "missing"
+}
+
+// asFloat 兼容 JSON 解出的 float64 与整数。
+func asFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int64:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	}
+	return 0, false
 }
 
 // asInt 兼容 JSON 解出的 float64 与整数。

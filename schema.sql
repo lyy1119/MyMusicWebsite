@@ -242,6 +242,8 @@ CREATE TABLE IF NOT EXISTS media_entries (
     status       TEXT NOT NULL DEFAULT 'processing'
                  CHECK (status IN ('processing', 'ready', 'failed', 'deleted')),
     play_count   INTEGER NOT NULL DEFAULT 0 CHECK (play_count >= 0),
+    -- 声音平衡增益（线性振幅，1 = 不调整）；由响度分析计算：10^((目标 LUFS - 实测 LUFS)/20)
+    gain         REAL    NOT NULL DEFAULT 1,
 
     created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
     updated_at   INTEGER NOT NULL DEFAULT (unixepoch()),

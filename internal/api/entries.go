@@ -280,6 +280,9 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		s.enqueueTranscode(r.Context(), created.ID, file.ID, "video_web", "video_web_720", "video_web_low")
 	}
 
+	// 声音平衡：初次导入按「原文件」在后台计算增益（不阻塞请求，也不受自动转码开关影响）
+	s.scheduleGainForSource(created.ID, file.ID)
+
 	// 把抽出的音频建成独立歌曲条目（封面/歌词复用同一批文件）
 	var audioEntry map[string]any
 	if splitAudioFile != nil {
@@ -302,6 +305,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 			if autoTranscode {
 				s.enqueueAudioLadder(r.Context(), createdSong.ID, splitAudioFile.ID, splitTier, false)
 			}
+			s.scheduleGainForSource(createdSong.ID, splitAudioFile.ID)
 		} else {
 			s.log.Warn("拆分音频条目失败", "entry", created.ID, "err", err)
 		}
@@ -1080,7 +1084,7 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"track_no": e.TrackNo, "release_year": e.ReleaseYear, "genre": e.Genre,
 		"description": e.Description, "admin_note": e.AdminNote,
 		"owner_id": e.OwnerID, "visibility": e.Visibility, "status": e.Status,
-		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV,
+		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV, "gain": e.Gain,
 		"has_web_video": hasWebVideo, "has_web_video_720": hasWebVideo720,
 		"video_max_height": maxVideoHeight, "video_label": videoQualityLabel(maxVideoHeight),
 		// 原始文件能否在浏览器直接播放（决定是否提供「原画」档），以及它自己的分辨率
@@ -1709,6 +1713,8 @@ func (s *Server) handleReplaceSource(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.InsertAudit(r.Context(), user.ID, "media.replace_source", "media_entry", entry.ID,
 		map[string]any{"file_id": file.ID, "role": role}, clientIP(r), r.UserAgent())
+	// 换源后按新源文件重新计算响度增益（与转码无关，后台执行）
+	s.scheduleGainForSource(entry.ID, file.ID)
 	updated, err := s.store.GetEntry(r.Context(), entry.ID)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())

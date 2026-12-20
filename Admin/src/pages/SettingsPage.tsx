@@ -28,6 +28,7 @@ interface SettingsFormValues {
   lyrics_encoding: string;
   guest_access_enabled: boolean;
   auto_transcode: boolean;
+  loudness_target_lufs: number | null;
 }
 
 const KNOWN_KEYS = [
@@ -38,6 +39,7 @@ const KNOWN_KEYS = [
   'lyrics_encoding',
   'guest_access_enabled',
   'auto_transcode',
+  'loudness_target_lufs',
 ];
 
 function toFormValues(settings: SiteSettings): SettingsFormValues {
@@ -55,6 +57,8 @@ function toFormValues(settings: SiteSettings): SettingsFormValues {
     guest_access_enabled:
       typeof settings.guest_access_enabled === 'boolean' ? settings.guest_access_enabled : true,
     auto_transcode: settings.auto_transcode !== false,
+    loudness_target_lufs:
+      typeof settings.loudness_target_lufs === 'number' ? settings.loudness_target_lufs : -16,
   };
 }
 
@@ -94,6 +98,7 @@ export function SettingsPage() {
       lyrics_encoding: values.lyrics_encoding,
       guest_access_enabled: values.guest_access_enabled,
       auto_transcode: values.auto_transcode,
+      loudness_target_lufs: values.loudness_target_lufs ?? -16,
       registration_open: values.registration_open,
       default_upload_limit_bytes: values.default_upload_limit_bytes ?? -1,
       gc_retention_hours: values.gc_retention_hours ?? 0,
@@ -227,6 +232,15 @@ export function SettingsPage() {
                 { value: 'utf-16be', label: 'UTF-16 BE' },
               ]}
             />
+          </Form.Item>
+
+          <Form.Item
+            name="loudness_target_lufs"
+            label="声音平衡目标响度（LUFS）"
+            rules={[{ required: true, message: '请输入目标响度' }]}
+            extra="响度分析的默认目标（默认 -16 LUFS）；增益 G = 10^((目标 - 实测)/20)，前端的 GainNode 用它播放。"
+          >
+            <InputNumber min={-40} max={0} step={0.5} style={{ width: 260 }} placeholder="例如 -16" />
           </Form.Item>
 
           <Form.Item

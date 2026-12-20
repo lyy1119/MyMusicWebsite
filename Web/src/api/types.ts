@@ -169,6 +169,8 @@ export interface MediaEntrySummary {
   allowed_qualities?: AllowedQualities | null;
   owner_id: string;
   play_count: number;
+  /** 声音平衡增益（线性振幅，1 = 不调整）；响度目标默认 -16 LUFS */
+  gain?: number;
   qualities: Quality[];
   has_mv: boolean;
   /** 是否已经生成浏览器通用视频（video_web 关联）；false 时 MV 仍可能无法在浏览器里播放 */

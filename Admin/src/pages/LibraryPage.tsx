@@ -24,7 +24,7 @@ import {
 } from 'antd';
 import { CustomerServiceOutlined, DeleteOutlined, PictureOutlined, PlusOutlined, ReloadOutlined, SyncOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { batchDeleteEntries, deleteEntry, getEntry, listEntries, updateEntry } from '../api/entries';
-import { backfillCovers, triggerTranscode } from '../api/admin';
+import { backfillCovers, computeLoudness, triggerTranscode } from '../api/admin';
 import { listUsers } from '../api/users';
 import type {
   MediaEntry,
@@ -122,6 +122,7 @@ export function LibraryPage() {
   const [transcoding, setTranscoding] = useState(false);
   const [covering, setCovering] = useState(false);
   const [forcing, setForcing] = useState(false);
+  const [loudnessBusy, setLoudnessBusy] = useState(false);
   // 多选与批量删除
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchDeleting, setBatchDeleting] = useState(false);
@@ -264,6 +265,21 @@ export function LibraryPage() {
       message.error(getErrorMessage(err, '触发失败'));
     } finally {
       setCovering(false);
+    }
+  };
+
+  // 计算响度增益：勾选了条目就只算所选，否则算全部
+  const handleComputeLoudness = async () => {
+    setLoudnessBusy(true);
+    try {
+      const res = await computeLoudness(selectedIds.length > 0 ? selectedIds : undefined);
+      message.success(
+        `已开始计算 ${res.queued} 个条目的响度增益${selectedIds.length > 0 ? '（所选）' : '（全部）'}，完成后刷新查看`,
+      );
+    } catch (err) {
+      message.error(getErrorMessage(err, '触发失败'));
+    } finally {
+      setLoudnessBusy(false);
     }
   };
 
@@ -651,6 +667,21 @@ export function LibraryPage() {
               >
                 补齐封面
               </Button>
+              <Popconfirm
+                title={
+                  selectedIds.length > 0
+                    ? `计算所选 ${selectedIds.length} 个条目的响度增益？`
+                    : '计算全部条目的响度增益？'
+                }
+                description="用 ffmpeg 做响度分析（所选条目取最低音质文件，其它情况各取最低档可播文件），按目标响度换算增益。后台逐个处理。"
+                okText="开始"
+                cancelText="取消"
+                onConfirm={() => void handleComputeLoudness()}
+              >
+                <Button icon={<ThunderboltOutlined />} loading={loudnessBusy}>
+                  计算响度增益
+                </Button>
+              </Popconfirm>
             </>
           )}
         </Space>
@@ -752,6 +783,9 @@ export function LibraryPage() {
               <Descriptions.Item label="流派">{detail.genre ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="发行年份">{detail.release_year ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="音轨号">{detail.track_no ?? '—'}</Descriptions.Item>
+              <Descriptions.Item label="声音平衡增益">
+                {typeof detail.gain === 'number' ? `${detail.gain} ×` : '—'}
+              </Descriptions.Item>
               <Descriptions.Item label="时长">{formatDuration(detail.duration_ms)}</Descriptions.Item>
               <Descriptions.Item label="可用音质">
                 <QualityTags qualities={detail.qualities} />

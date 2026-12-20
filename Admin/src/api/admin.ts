@@ -82,6 +82,15 @@ export async function triggerTranscode(
   return data;
 }
 
+/** 手动触发响度计算（后台执行）；传 ids 只处理所选条目，不传则处理全部。 */
+export async function computeLoudness(ids?: string[]): Promise<{ queued: number; entries: number }> {
+  const { data } = await api.post<{ queued: number; entries: number }>(
+    '/admin/maintenance/loudness',
+    ids && ids.length > 0 ? { ids } : undefined,
+  );
+  return data;
+}
+
 /** 给「有视频但没封面」的历史条目批量补首帧封面（后台任务队列）。 */
 export async function backfillCovers(): Promise<{ queued: number }> {
   const { data } = await api.post<{ queued: number }>('/admin/maintenance/covers');

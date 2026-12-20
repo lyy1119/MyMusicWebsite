@@ -182,6 +182,7 @@ export interface SiteSettings {
   auto_transcode?: boolean;
   default_upload_limit_bytes?: number;
   gc_retention_hours?: number;
+  loudness_target_lufs?: number;
   [key: string]: unknown;
 }
 
@@ -313,6 +314,8 @@ export interface MediaEntrySummary {
   visibility: MediaVisibility;
   owner_id: string;
   play_count: number;
+  /** 声音平衡增益（线性振幅，1 = 不调整） */
+  gain?: number;
   qualities: Quality[];
   has_mv: boolean;
   cover_url: string | null;

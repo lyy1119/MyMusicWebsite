@@ -1907,6 +1907,41 @@ paths:
         '422': {$ref: '#/components/responses/UnprocessableEntity'}
         '503': {$ref: '#/components/responses/NotImplemented'}
 
+  /api/admin/maintenance/loudness:
+    post:
+      tags: [Admin, Media]
+      summary: 计算条目的声音平衡增益
+      description: |
+        用 ffmpeg 的 loudnorm 分析响度（LUFS），按站点设置的目标响度（默认 -16 LUFS）换算线性增益
+        G = 10^((目标 - 实测)/20)。后台逐个处理；传 `ids` 只处理所选条目，不传则处理全部条目。
+        歌曲取最低音质档的音频文件，MV 取最低的网页版清晰度（没有则用原始视频）。
+        初始化导入 / 换源时会按原文件自动计算，本接口用于手动重算。
+      operationId: computeLoudness
+      x-roles: [admin]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids:
+                  type: array
+                  items: {type: string}
+                  maxItems: 500
+                  description: 只处理这些条目
+      responses:
+        '202':
+          description: 已开始计算
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queued: {type: integer}
+                  entries: {type: integer}
+        '503': {$ref: '#/components/responses/NotImplemented'}
+
   /api/admin/maintenance/covers:
     post:
       tags: [Admin]
@@ -2389,9 +2424,12 @@ components:
         visibility: {type: string, enum: [private, shared, global]}
         owner_id: {type: string, format: uuid}
         play_count: {type: integer}
+        gain:
+          type: number
+          description: 声音平衡增益（线性振幅，1 表示不调整）；由响度分析计算，前端用 Web Audio 的 GainNode 应用
         qualities:
           type: array
-          items: {type: string, enum: [fluent, hq, lossless, hires]}
+          items: {type: string, enum: [fluent, standard, hq, lossless, hires, lossless_ogg, original]}
           description: 当前可用的音质档位
         has_mv: {type: boolean}
         has_web_video:

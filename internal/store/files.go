@@ -203,6 +203,16 @@ func (s *Store) ensureSchemaUpgrades(ctx context.Context) error {
 		}
 	}
 
+	// v14：声音平衡增益
+	if has, err := s.hasColumn(ctx, "media_entries", "gain"); err != nil {
+		return err
+	} else if !has {
+		if _, err := s.db.ExecContext(ctx,
+			`ALTER TABLE media_entries ADD COLUMN gain REAL NOT NULL DEFAULT 1`); err != nil {
+			return err
+		}
+	}
+
 	// v13：单歌曲多 MV —— 把旧的 linked_mv_entry_id 搬进 entry_mv_links（幂等）
 	if err := s.MigrateLegacyMVLinks(ctx); err != nil {
 		return fmt.Errorf("迁移 MV 挂载关系: %w", err)

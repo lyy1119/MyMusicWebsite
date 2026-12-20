@@ -93,6 +93,8 @@ export interface PlayerTrack {
   kind: EntryKind;
   durationMs: number | null;
   qualities: Quality[];
+  /** 声音平衡增益（线性振幅）；Web Audio 的 GainNode 用它，缺省 1 */
+  gain?: number;
   /** 是否已有网页通用视频版本 / 低码率版本（MV 的清晰度切换依赖它） */
   hasWebVideo?: boolean;
   hasWebVideo720?: boolean;
@@ -193,6 +195,49 @@ function inactiveEl(): HTMLMediaElement {
 function applyVolume(volume: number): void {
   audioEl.volume = volume;
   videoEl.volume = volume;
+}
+
+/* ------------------------------ 声音平衡（Web Audio GainNode） ------------------------------ */
+
+let audioCtx: AudioContext | null = null;
+const gainNodes = new WeakMap<HTMLMediaElement, GainNode>();
+
+/**
+ * 给媒体元素接上 Web Audio：MediaElementSource → GainNode → destination。
+ * 每个元素只能创建一次 MediaElementSource，所以用 WeakMap 记住已建好的节点。
+ */
+function ensureGainGraph(el: HTMLMediaElement): GainNode | null {
+  try {
+    if (!audioCtx) {
+      const Ctor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return null;
+      audioCtx = new Ctor();
+    }
+    let node = gainNodes.get(el);
+    if (!node) {
+      const source = audioCtx.createMediaElementSource(el);
+      node = audioCtx.createGain();
+      node.gain.value = 1;
+      source.connect(node);
+      node.connect(audioCtx.destination);
+      gainNodes.set(el, node);
+    }
+    // 浏览器自动播放策略要求用户手势后才能出声：每次使用时尝试恢复
+    if (audioCtx.state === 'suspended') void audioCtx.resume().catch(() => undefined);
+    return node;
+  } catch {
+    // 不支持 Web Audio 或创建失败：退化为不做增益的原始播放
+    return null;
+  }
+}
+
+/** 应用声音平衡增益（线性振幅，缺省 1）：作用于当前正在使用的媒体元素。 */
+function applyGain(gain: number | undefined | null): void {
+  const value = typeof gain === 'number' && Number.isFinite(gain) && gain > 0 ? gain : 1;
+  const node = ensureGainGraph(activeEl());
+  if (node) node.gain.value = value;
 }
 
 /** 设置输出音量（0..1）：作用于音频与视频，并写入本地缓存。 */
@@ -309,6 +354,7 @@ function restorePlaybackSession(): void {
   pendingSeekSec = saved.position > 0.5 ? saved.position : null;
   pendingAutoPlay = saved.playing;
   if (!saved.playing) setMediaPlaybackState('paused');
+  applyGain(track.gain);
   const media = activeEl();
   media.src = buildSrc(track, mode, quality);
   media.load();
@@ -572,6 +618,7 @@ export function playerTrackFromEntry(entry: MediaEntry): PlayerTrack {
     kind: entry.kind,
     durationMs: entry.duration_ms,
     qualities: entry.qualities,
+    gain: entry.gain,
     hasWebVideo: entry.has_web_video,
     hasWebVideo720: entry.has_web_video_720,
     hasWebVideoLow: entry.has_web_video_low,
@@ -782,6 +829,9 @@ export function playTrack(
     miniVideoOpen: true,
     quality: effectiveQuality,
   });
+
+  // 声音平衡：按条目的 gain 设置 GainNode（切换媒体元素后重新接一次图）
+  applyGain(track.gain);
 
   // 先让另一个元素彻底停下，避免两个元素同时出声
   teardown(inactiveEl());
@@ -1139,6 +1189,8 @@ function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode): void {
 
   media.addEventListener('play', () => {
     if (!isActive()) return;
+    // 用户手势后恢复 AudioContext 并确保增益仍生效
+    applyGain(snapshot.current?.gain);
     update({ playing: true });
     setMediaPlaybackState('playing');
     persistPlaybackSession();

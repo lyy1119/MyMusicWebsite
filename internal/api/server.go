@@ -178,6 +178,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/jobs/clear-finished", s.adminOnly(s.handleClearFinishedJobs))
 	mux.HandleFunc("POST /api/admin/jobs/clear-all", s.adminOnly(s.handleClearAllJobs))
 	mux.HandleFunc("POST /api/admin/maintenance/gc", s.adminOnly(s.handleTriggerGC))
+	mux.HandleFunc("POST /api/admin/maintenance/loudness", s.adminOnly(s.handleComputeLoudness))
 	mux.HandleFunc("POST /api/admin/maintenance/covers", s.adminOnly(s.handleBackfillCovers))
 	mux.HandleFunc("POST /api/admin/maintenance/transcode", s.adminOnly(s.handleTranscodeMissing))
 	// 测速：判断慢在应用还是网络/代理
