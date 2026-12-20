@@ -5242,3 +5242,20 @@ body::-webkit-scrollbar {
   border-radius: 14px;
   object-fit: cover;
 }
+
+/* 我的条目：批量操作栏里的下拉与按钮换行 */
+.bulk-bar {
+  flex-wrap: wrap;
+}
+
+.bulk-bar__field {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.bulk-bar__field .select {
+  height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+}

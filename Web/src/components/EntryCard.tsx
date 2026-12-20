@@ -37,7 +37,7 @@ export function EntryCard({ entry, queue, index, source = 'global' }: EntryCardP
           <p className="entry-card__sub">{entry.artist || '未知艺术家'}</p>
           <p className="entry-card__meta">
             {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
-            {entry.visibility === 'shared' && <span className="tag">共享</span>}
+            {entry.visibility === 'shared' && <span className="tag">仅用户</span>}
             {entry.kind === 'mv' && entry.video_label && (
               <span className="tag">{entry.video_label}</span>
             )}

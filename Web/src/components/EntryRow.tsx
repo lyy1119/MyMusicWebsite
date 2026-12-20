@@ -51,7 +51,7 @@ export function EntryRow({ entry, queue, index, source = 'global' }: EntryRowPro
           <span className={`tag${entry.kind === 'mv' ? ' tag--accent' : ''}`}>
             {entry.kind === 'mv' ? 'MV' : '歌曲'}
           </span>
-          {entry.visibility === 'shared' && <span className="tag">共享</span>}
+          {entry.visibility === 'shared' && <span className="tag">仅用户</span>}
         </span>
 
         <span className="entry-row__cell">{badge ?? '—'}</span>

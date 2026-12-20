@@ -45,7 +45,7 @@ export function ShareButton({ entryId, visibility, compact = false }: ShareButto
     ? visibility === 'shared'
       ? '复制链接（需要登录才能打开）'
       : '复制链接（游客可直接打开）'
-    : '私有作品不可分享，请先把可见性改为共享或公开';
+    : '私人作品不可分享，请先把可见性改为仅用户或公开共享';
 
   async function handleClick() {
     if (!shareable) return;

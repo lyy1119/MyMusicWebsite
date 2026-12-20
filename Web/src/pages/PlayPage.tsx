@@ -767,7 +767,7 @@ export function PlayPage() {
               </span>
             )}
             {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
-            {entry.visibility === 'shared' && <span className="tag">共享</span>}
+            {entry.visibility === 'shared' && <span className="tag">仅用户</span>}
             {entry.qualities.map((item) => (
               <span key={item} className={`tag${item === quality ? ' tag--strong' : ''}`}>
                 {qualityLabel(item)}

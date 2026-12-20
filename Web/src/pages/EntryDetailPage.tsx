@@ -172,7 +172,7 @@ export function EntryDetailPage() {
           </p>
           <div className="player__tags entry-detail__tags">
             {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
-            {entry.visibility === 'shared' && <span className="tag">共享</span>}
+            {entry.visibility === 'shared' && <span className="tag">仅用户</span>}
             {entry.qualities.map((item) => (
               <span key={item} className="tag">
                 {qualityLabel(item)}

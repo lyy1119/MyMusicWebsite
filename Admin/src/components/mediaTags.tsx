@@ -34,9 +34,9 @@ const QUALITY_COLORS: Record<Quality, string> = {
 };
 
 export const VISIBILITY_LABELS: Record<MediaVisibility, string> = {
-  private: '私有',
-  shared: '共享',
-  global: '公开',
+  private: '私人',
+  shared: '仅用户',
+  global: '公开共享',
 };
 
 const VISIBILITY_COLORS: Record<MediaVisibility, string> = {

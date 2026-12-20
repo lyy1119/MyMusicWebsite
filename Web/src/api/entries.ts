@@ -5,6 +5,7 @@ import type {
   MediaEntry,
   MediaEntryPage,
   UpdateEntryPayload,
+  Visibility,
 } from './types';
 
 /** 媒体库分页列表。sort 默认 -created_at。 */
@@ -61,6 +62,24 @@ export interface BatchDeleteResult {
 /** 批量删除条目（逐条校验归属：所有者或管理员）。 */
 export async function batchDeleteEntries(ids: string[]): Promise<BatchDeleteResult> {
   const { data } = await api.post<BatchDeleteResult>('/media/entries/batch-delete', { ids });
+  return data;
+}
+
+export interface BatchUpdateResult {
+  updated: number;
+  total: number;
+  skipped: { id: string; reason: string }[];
+}
+
+/** 批量设置可见性 / 是否允许下载（owner 或管理员）。 */
+export async function batchUpdateEntries(
+  ids: string[],
+  patch: { visibility?: Visibility; downloadable?: boolean },
+): Promise<BatchUpdateResult> {
+  const { data } = await api.post<BatchUpdateResult>('/media/entries/batch-update', {
+    ids,
+    ...patch,
+  });
   return data;
 }
 

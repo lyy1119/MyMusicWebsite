@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { batchDeleteEntries, deleteEntry, listEntries, updateEntry } from '../api/entries';
-import type { MediaEntrySummary, SortOption } from '../api/types';
+import {
+  batchDeleteEntries,
+  batchUpdateEntries,
+  deleteEntry,
+  listEntries,
+  updateEntry,
+} from '../api/entries';
+import type { MediaEntrySummary, SortOption, Visibility } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
@@ -20,9 +26,9 @@ const SORT_OPTIONS: { value: SortOption; label: string }[] = [
 ];
 
 const VISIBILITY_LABELS: Record<string, string> = {
-  private: '仅自己',
-  shared: '共享',
-  global: '全站',
+  private: '私人',
+  shared: '仅用户',
+  global: '公开共享',
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -58,6 +64,9 @@ export function MinePage() {
   const [reloadToken, setReloadToken] = useState(0);
   // 正在切换「允许下载」的条目 id
   const [togglingDownload, setTogglingDownload] = useState<string | null>(null);
+  // 批量设置：共享状态 / 允许下载
+  const [bulkVisibility, setBulkVisibility] = useState<Visibility>('global');
+  const [bulkBusy, setBulkBusy] = useState(false);
   const reloadPage = () => setReloadToken((value) => value + 1);
 
   useEffect(() => {
@@ -144,6 +153,26 @@ export function MinePage() {
     }
   }
 
+  /** 批量设置共享状态 / 允许下载（单次请求，后端逐条校验归属） */
+  async function handleBatchUpdate(patch: { visibility?: Visibility; downloadable?: boolean }) {
+    if (selected.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const result = await batchUpdateEntries(selected, patch);
+      if (result.skipped.length > 0) {
+        setError(
+          `已更新 ${result.updated} 条，${result.skipped.length} 条未更新（无权限或已不存在）`,
+        );
+      }
+      await reloadPage();
+    } catch (err) {
+      setError(getErrorMessage(err, '批量设置失败'));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   async function handleBatchDelete() {
     if (selected.length === 0) return;
     setBatchBusy(true);
@@ -194,9 +223,20 @@ export function MinePage() {
             {loading ? '正在加载…' : total > 0 ? `共 ${total} 条` : '你还没有创建条目'}
           </p>
         </div>
-        <Link to="/upload" className="btn btn--ghost btn--sm">
-          <Icon name="upload" size={16} /> 上传
-        </Link>
+        <div className="page__head-actions">
+          {items.length > 0 && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
+            >
+              {selectMode ? '完成' : '多选'}
+            </button>
+          )}
+          <Link to="/upload" className="btn btn--ghost btn--sm">
+            <Icon name="upload" size={16} /> 上传
+          </Link>
+        </div>
       </header>
 
       <div className="library-tools">
@@ -368,6 +408,44 @@ export function MinePage() {
                 }
               >
                 {selected.length === items.length ? '取消全选' : '全选本页'}
+              </button>
+
+              <label className="bulk-bar__field">
+                <span className="sr-only">共享状态</span>
+                <select
+                  className="select"
+                  value={bulkVisibility}
+                  onChange={(event) => setBulkVisibility(event.target.value as Visibility)}
+                  disabled={bulkBusy}
+                >
+                  <option value="global">公开共享</option>
+                  <option value="shared">仅用户</option>
+                  <option value="private">私人</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                disabled={selected.length === 0 || bulkBusy}
+                onClick={() => void handleBatchUpdate({ visibility: bulkVisibility })}
+              >
+                应用共享状态
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                disabled={selected.length === 0 || bulkBusy}
+                onClick={() => void handleBatchUpdate({ downloadable: true })}
+              >
+                允许下载
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                disabled={selected.length === 0 || bulkBusy}
+                onClick={() => void handleBatchUpdate({ downloadable: false })}
+              >
+                禁止下载
               </button>
               <button
                 type="button"

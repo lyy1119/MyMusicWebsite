@@ -28,10 +28,11 @@ import {
   VIDEO_QUALITY_ORDER,
 } from '../utils/qualities';
 
+// 默认公开共享；可改为仅登录用户可见 / 仅自己可见
 const VISIBILITY_OPTIONS: { value: Visibility; label: string; hint: string }[] = [
-  { value: 'private', label: '私有', hint: '只有自己可见' },
-  { value: 'shared', label: '共享', hint: '登录用户可见' },
-  { value: 'global', label: '公开', hint: '所有人可见' },
+  { value: 'global', label: '公开共享', hint: '所有人可见' },
+  { value: 'shared', label: '仅用户', hint: '登录用户可见' },
+  { value: 'private', label: '私人', hint: '只有自己可见' },
 ];
 
 /**

@@ -165,7 +165,8 @@ export function EntryCreateModal({
     setPreview(null);
     setPreviewLoading(false);
     form.resetFields();
-    form.setFieldsValue({ visibility: 'private' });
+    // 新建条目默认公开共享（可改为仅用户 / 私人）
+    form.setFieldsValue({ visibility: 'global' });
     void loadFiles();
 
     if (initialFileId) {
@@ -217,7 +218,7 @@ export function EntryCreateModal({
 
     const payload: CreateMediaEntryRequest = {
       file_id: values.file_id,
-      visibility: values.visibility ?? 'private',
+      visibility: values.visibility ?? 'global',
     };
     if (kind) payload.kind = kind;
 

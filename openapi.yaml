@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.18.0
+  version: 3.19.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -957,6 +957,47 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/UploadResult'}
         '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/entries/batch-update:
+    post:
+      tags: [Media]
+      summary: 批量设置可见性 / 是否允许下载（owner 或管理员）
+      description: |
+        逐条校验归属，无权限或不存在的条目会出现在 skipped 里。
+        可见性取值：global（公开共享，上传默认）/ shared（仅用户）/ private（私人）。
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items: {type: string}
+                  maxItems: 200
+                visibility: {type: string, enum: [global, shared, private]}
+                downloadable: {type: boolean}
+      responses:
+        '200':
+          description: 批量更新结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: {type: integer}
+                  total: {type: integer}
+                  skipped:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        reason: {type: string}
+        '422': {description: 参数校验失败}
 
   /api/media/entries/preview:
     post:

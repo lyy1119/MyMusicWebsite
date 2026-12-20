@@ -718,6 +718,16 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 音量不再写服务端偏好：只存 `localStorage['pmusic_volume']`；
   PATCH /api/me 仍接受 `volume` 字段但忽略（兼容旧前端）
 
+### 7.5.3 可见性默认值反转 + 批量设置
+
+- 新建条目的默认可见性由 `private` 改为 `global`（公开共享）；
+  文案统一为：公开共享 / 仅用户（登录用户可见）/ 私人
+- `POST /api/media/entries/batch-update`：`{ids, visibility?, downloadable?}`，
+  逐条校验归属（owner/管理员），返回 `{updated, total, skipped[]}`；单次最多 200 条
+- 「我的条目」新增「多选」入口：进入后每行出现复选框，底部批量栏可
+  「应用共享状态」「允许下载」「禁止下载」「删除所选」
+  （原来的多选状态没有入口，这次补上了）
+
 ### 7.5.2 播放会话持久化与自动播放判定
 
 - 会话存 `sessionStorage['pmusic_playback_session_v1']`（每标签页）：当前曲目、模式、码率、

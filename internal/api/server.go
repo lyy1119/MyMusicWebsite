@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/media/entries/{id}", s.canUpload(s.handleUpdateEntry))
 	mux.HandleFunc("DELETE /api/media/entries/{id}", s.canUpload(s.handleDeleteEntry))
 	mux.HandleFunc("POST /api/media/entries/batch-delete", s.authed(s.handleBatchDeleteEntries))
+	mux.HandleFunc("POST /api/media/entries/batch-update", s.authed(s.handleBatchUpdateEntries))
 	mux.HandleFunc("GET /api/media/entries/{id}/cover", s.optionalAuth(s.handleEntryCover))
 	mux.HandleFunc("GET /api/media/entries/{id}/lyrics", s.optionalAuth(s.handleEntryLyrics))
 
