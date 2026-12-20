@@ -258,10 +258,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist/rmskin/Skins/MyMusicLyrics" | Out-Null
           New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins" | Out-Null
           Copy-Item "Rainmeter/skin/MyMusicLyrics/Lyrics.ini" "dist/rmskin/Skins/MyMusicLyrics/Lyrics.ini"
-          New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins/MyMusicLyrics" | Out-Null
-          New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins/_x86" | Out-Null
-          Copy-Item "build-dll-x64/Release/MyMusicLyrics.dll" "dist/rmskin/Plugins/MyMusicLyrics/MyMusicLyrics.dll"
-          Copy-Item "build-dll-x86/Release/MyMusicLyrics.dll" "dist/rmskin/Plugins/_x86/MyMusicLyrics.dll"
+          # rmskin-action 要求的插件结构：Plugins/<插件名>/<32bit|64bit>/<dll>
+          New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins/MyMusicLyrics/64bit" | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist/rmskin/Plugins/MyMusicLyrics/32bit" | Out-Null
+          Copy-Item "build-dll-x64/Release/MyMusicLyrics.dll" "dist/rmskin/Plugins/MyMusicLyrics/64bit/MyMusicLyrics.dll"
+          Copy-Item "build-dll-x86/Release/MyMusicLyrics.dll" "dist/rmskin/Plugins/MyMusicLyrics/32bit/MyMusicLyrics.dll"
           (Get-Content -Raw -Encoding UTF8 "Rainmeter/RMSKIN.ini") -replace '#VERSION#', $ver |
             Set-Content -NoNewline -Encoding UTF8 "dist/rmskin/RMSKIN.ini"
 
