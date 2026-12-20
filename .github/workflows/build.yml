@@ -286,13 +286,20 @@ jobs:
           Move-Item -Force $found.FullName "MyMusicWebsite-rainmeter-$ver.rmskin"
           Get-ChildItem MyMusicWebsite-rainmeter-* | Select-Object Name, Length
 
-      - name: 上传 Rainmeter 产物
+      # zip（手动安装：DLL + 皮肤）与 .rmskin（Skin Installer 安装包）分别作为独立产物上传
+      - name: 上传 Rainmeter zip 产物
         uses: actions/upload-artifact@v4
         with:
           name: MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}
-          path: |
-            MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}.zip
-            MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}.rmskin
+          path: MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 上传 Rainmeter rmskin 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyMusicWebsite-rainmeter-rmskin-${{ steps.version.outputs.version }}
+          path: MyMusicWebsite-rainmeter-${{ steps.version.outputs.version }}.rmskin
           if-no-files-found: error
           retention-days: 14
 
