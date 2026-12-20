@@ -272,7 +272,7 @@ export function LibraryPage() {
     setForcing(true);
     try {
       const res = await triggerTranscode(true);
-      message.success(`已排队 ${res.queued} 个重转任务，后台会替换旧的网页版产物`);
+      message.success(`已排队 ${res.queued} 个重转任务（MV 网页版 + 歌曲音质阶梯），后台会替换旧产物`);
     } catch (err) {
       message.error(getErrorMessage(err, '触发失败'));
     } finally {
@@ -620,11 +620,11 @@ export function LibraryPage() {
                 loading={transcoding}
                 onClick={() => void handleTranscodeMissing()}
               >
-                补齐 MV 转码
+                补齐转码（MV + 歌曲）
               </Button>
               <Popconfirm
-                title="强制重转全部 MV？"
-                description="会按新的码率上限重新编码网页版（1080p/720p/480p），旧产物随后自动清理；原始视频文件不受影响。"
+                title="强制重转全部音视频？"
+                description="自动按条目类型处理：MV 重新编码网页版清晰度（1080p/720p/480p）；歌曲先删掉旧的转码音频，再按新音质阶梯（流畅/标准/高品质/无损/Hi-Res，FLAC 源转 Ogg）重新生成。原始文件不受影响。"
                 okText="开始"
                 cancelText="取消"
                 onConfirm={() => void handleForceTranscode()}

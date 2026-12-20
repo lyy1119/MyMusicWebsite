@@ -36,7 +36,10 @@ Port=18765               ; 插件监听端口，网页连接地址为 ws://127.0
 AllowedOrigin=           ; 可选：允许连接的网页来源（逗号分隔，如 https://music.example.com）
 ```
 
-皮肤的 Measure 接口（`Field` 选项）：
+示例皮肤只显示「上一句 / 本句 / 下一句」三行（`Lyrics.ini`），没有内容时为空字符串；
+没有连接 / 没有歌词 / 没有播放时，本句显示占位文字 `rainmeter歌词组件`。
+
+皮肤的 Measure 接口（`Field` 选项，插件都支持，按需在皮肤里加 Measure 即可）：
 
 | Field | 说明 |
 | --- | --- |
