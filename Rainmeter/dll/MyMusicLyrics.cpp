@@ -412,14 +412,22 @@ struct BridgeService {
     }
   }
 
-  static bool RecvExact(SOCKET s, char* buf, size_t len) {
+  enum class RecvResult { Ok, Timeout, Closed };
+
+  // 读取固定长度：超时（空闲）与断开要区分开 —— 空闲时连接要保留，不能因为一段时间没消息就断开
+  static RecvResult RecvExact(SOCKET s, char* buf, size_t len) {
     size_t got = 0;
     while (got < len) {
       int n = recv(s, buf + got, (int)(len - got), 0);
-      if (n <= 0) return false;
+      if (n == 0) return RecvResult::Closed;
+      if (n < 0) {
+        int err = WSAGetLastError();
+        if (err == WSAETIMEDOUT) return got == 0 ? RecvResult::Timeout : RecvResult::Closed;
+        return RecvResult::Closed;
+      }
       got += (size_t)n;
     }
-    return true;
+    return RecvResult::Ok;
   }
 
   static void SendAll(SOCKET s, const char* data, size_t len) {
@@ -523,32 +531,34 @@ struct BridgeService {
     SendAll(s, resp.data(), resp.size());
 
     bool authenticated = false;
-    DWORD ioTimeout = 30000;
+    DWORD ioTimeout = 5000;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&ioTimeout, sizeof(ioTimeout));
 
     std::string fragmented;
     while (running.load()) {
       unsigned char head[2];
-      if (!RecvExact(s, (char*)head, 2)) break;
+      RecvResult hr = RecvExact(s, (char*)head, 2);
+      if (hr == RecvResult::Timeout) continue;  // 空闲：连接保持，等下一次消息
+      if (hr != RecvResult::Ok) break;
       int opcode = head[0] & 0x0F;
       bool fin = (head[0] & 0x80) != 0;
       bool masked = (head[1] & 0x80) != 0;
       uint64_t len = head[1] & 0x7F;
       if (len == 126) {
         unsigned char ext[2];
-        if (!RecvExact(s, (char*)ext, 2)) break;
+        if (RecvExact(s, (char*)ext, 2) != RecvResult::Ok) break;
         len = ((uint64_t)ext[0] << 8) | ext[1];
       } else if (len == 127) {
         unsigned char ext[8];
-        if (!RecvExact(s, (char*)ext, 8)) break;
+        if (RecvExact(s, (char*)ext, 8) != RecvResult::Ok) break;
         len = 0;
         for (int i = 0; i < 8; ++i) len = (len << 8) | ext[i];
       }
       if (len > kMaxFrame) break;
       unsigned char mask[4] = {0, 0, 0, 0};
-      if (masked && !RecvExact(s, (char*)mask, 4)) break;
+      if (masked && RecvExact(s, (char*)mask, 4) != RecvResult::Ok) break;
       std::string payload(len, '\0');
-      if (len && !RecvExact(s, &payload[0], (size_t)len)) break;
+      if (len && RecvExact(s, &payload[0], (size_t)len) != RecvResult::Ok) break;
       if (masked) {
         for (size_t i = 0; i < payload.size(); ++i) payload[i] = (char)(payload[i] ^ mask[i % 4]);
       }
