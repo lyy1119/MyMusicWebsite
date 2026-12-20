@@ -1059,7 +1059,7 @@ paths:
           description: 排序字段，前缀 - 表示倒序
           schema:
             type: string
-            enum: [created_at, -created_at, title, -title, play_count, -play_count]
+            enum: [created_at, -created_at, title, -title, play_count, -play_count, artist, -artist, album, -album]
             default: -created_at
       responses:
         '200':

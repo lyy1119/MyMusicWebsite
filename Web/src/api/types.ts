@@ -22,7 +22,7 @@ export type RelationSource = 'upload' | 'transcoded' | 'extracted' | 'replaced';
 export type FileKind = 'audio' | 'video' | 'lyrics' | 'image' | 'other';
 export type HistorySource = 'playlist' | 'share' | 'global' | 'direct';
 export type HistoryFilter = 'all' | 'in_progress' | 'completed';
-export type SortOption = '-created_at' | 'created_at' | '-play_count' | 'title';
+export type SortOption = '-created_at' | 'created_at' | '-play_count' | 'title' | 'artist' | 'album';
 export type UploadState = 'uploading' | 'finalizing' | 'completed' | 'failed' | 'expired';
 
 /* ------------------------------- 认证 ------------------------------- */

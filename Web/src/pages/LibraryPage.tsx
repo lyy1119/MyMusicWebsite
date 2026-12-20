@@ -70,6 +70,8 @@ const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: 'created_at', label: '最早添加' },
   { value: '-play_count', label: '最多播放' },
   { value: 'title', label: '标题排序' },
+  { value: 'artist', label: '按歌手排序' },
+  { value: 'album', label: '按专辑排序' },
 ];
 
 const TABS: { value: EntryKind; label: string; to: string }[] = [

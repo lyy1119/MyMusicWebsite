@@ -165,6 +165,9 @@ func (s *Store) GetEntry(ctx context.Context, id string) (Entry, error) {
 		}
 		e.LinkedMVs = mvs[e.ID]
 	}
+	if counts, err := s.playCountsFor(ctx, []string{e.ID}); err == nil {
+		e.PlayCount = counts[e.ID]
+	}
 	return e, nil
 }
 
@@ -220,7 +223,13 @@ func (s *Store) ListEntries(ctx context.Context, f EntryFilter) ([]Entry, int64,
 	case "title", "-title":
 		orderBy = "title " + sortDir(f.Sort) + ", id ASC"
 	case "play_count", "-play_count":
-		orderBy = "play_count " + sortDir(f.Sort) + ", id ASC"
+		// 全站播放次数：所有用户 listen_history.play_count 之和
+		orderBy = "(SELECT COALESCE(SUM(h.play_count), 0) FROM listen_history h WHERE h.entry_id = media_entries.id) " +
+			sortDir(f.Sort) + ", id ASC"
+	case "artist", "-artist":
+		orderBy = "COALESCE(NULLIF(TRIM(artist), ''), '') " + sortDir(f.Sort) + ", title COLLATE NOCASE ASC, id ASC"
+	case "album", "-album":
+		orderBy = "COALESCE(NULLIF(TRIM(album), ''), '') " + sortDir(f.Sort) + ", title COLLATE NOCASE ASC, id ASC"
 	}
 
 	page, size := f.Page, f.PageSize
@@ -273,6 +282,12 @@ func (s *Store) ListEntries(ctx context.Context, f EntryFilter) ([]Entry, int64,
 			if entries[i].Kind == "song" {
 				entries[i].LinkedMVs = mvs[entries[i].ID]
 			}
+		}
+	}
+	// 播放次数取「全站」值：所有用户 listen_history.play_count 之和
+	if counts, err := s.playCountsFor(ctx, ids); err == nil {
+		for i := range entries {
+			entries[i].PlayCount = counts[entries[i].ID]
 		}
 	}
 	return entries, total, nil
@@ -725,4 +740,32 @@ func (s *Store) UpdateEntryGain(ctx context.Context, id string, gain float64) er
 		return ErrConflict
 	}
 	return err
+}
+
+// playCountsFor 返回每个条目的「全站」播放次数（所有用户 listen_history.play_count 之和）。
+func (s *Store) playCountsFor(ctx context.Context, entryIDs []string) (map[string]int64, error) {
+	out := map[string]int64{}
+	if len(entryIDs) == 0 {
+		return out, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(entryIDs)), ",")
+	args := make([]any, 0, len(entryIDs))
+	for _, id := range entryIDs {
+		args = append(args, id)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT entry_id, COALESCE(SUM(play_count), 0)
+		FROM listen_history WHERE entry_id IN (`+placeholders+`) GROUP BY entry_id`, args...)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var entryID string
+		var count int64
+		if err := rows.Scan(&entryID, &count); err != nil {
+			return out, err
+		}
+		out[entryID] = count
+	}
+	return out, rows.Err()
 }
