@@ -704,6 +704,18 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 这两个下载接口都被直接放进 `<a href>` 由浏览器导航，不带 `Authorization` 头，
   所以令牌只能走 `?access_token=`；对应白名单位于 `isMediaReadPath`（路径以 `/download` 结尾）
 
+### 7.6.2 播放页高度适配（usePlayFit）
+
+- 目标：播放页「播放组件 + 歌词」总高度不超过可视高度，避免出现纵向滚动
+- `Web/src/utils/usePlayFit.ts`：测量可用高度（视口 − 顶栏 − 底部 dock − 页面内边距），
+  按类型收缩可变元素：
+  - 歌曲：先缩封面（下限 96px，上限仍是原来的 `min(62vw, 272px)`），再缩歌词框（下限 120px）
+  - MV：按视频实际宽高比收窄视频舞台（`--video-aspect` 由播放器写入），歌词框同样可缩
+  - 单列布局（含窄屏）按「上下堆叠」计算总高；split 布局按两列取较大值
+- 只在窗口 resize 及少量依赖（条目 id、歌词状态、布局、时长）变化时重算；
+  不监听被改尺寸的元素，避免 ResizeObserver 循环
+- 通过 CSS 变量生效：`--cover-size`、`--lyrics-box-h`（无 JS 时回退到各布局原有默认值）
+
 ### 7.7 可播放画质白名单（上传者控制）
 
 - 条目表新增 `allowed_qualities TEXT`（JSON，`{"audio":[...],"video":[...]}`）：

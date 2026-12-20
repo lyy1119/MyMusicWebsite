@@ -49,6 +49,7 @@ import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 import { useGoBack } from '../utils/navigation';
 import { usePageMeta } from '../utils/meta';
+import { usePlayFit } from '../utils/usePlayFit';
 
 /** 歌曲播放页的三种布局 */
 const PLAY_LAYOUT_KEY = 'pmusic_play_layout';
@@ -89,6 +90,7 @@ export function PlayPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  const playRef = useRef<HTMLDivElement | null>(null);
   const [addingToPlaylist, setAddingToPlaylist] = useState(false);
   const [downloading, setDownloading] = useState(false);
   // 封面图加载失败（例如接口 404）时同样回退到普通主题背景
@@ -121,6 +123,16 @@ export function PlayPage() {
       return 'split';
     }
   });
+
+  // 让「播放组件 + 其它组件」的总高度落在可视高度内：
+  // 歌曲缩封面与歌词框，MV 缩视频舞台高度。
+  // 依赖里带上条目/歌词/时长，这些变化会改变实际高度，需要重新适配。
+  usePlayFit(
+    playRef,
+    { videoMode, stacked: !videoMode && layout !== 'split', disabled: webFullscreen },
+    // 时长/元数据就绪后视频宽高比可能变化，需要重新适配
+    [id, entry?.id ?? '', lyricsStatus, layout, videoMode, player.duration],
+  );
   const [videoFullscreen, setVideoFullscreen] = useState(false);
 
   // 网页全屏：给 body 加类，锁滚动并提升视频覆盖层层级
@@ -604,6 +616,7 @@ export function PlayPage() {
 
   return (
     <div
+      ref={playRef}
       className={`page page--immersive play${videoMode ? ' play--video' : ''}${
         webFullscreen ? ' is-web-fullscreen' : ''
       }${!videoMode && layout !== 'split' ? ` play--layout-${layout}` : ''}${
