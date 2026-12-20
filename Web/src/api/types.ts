@@ -156,6 +156,9 @@ export interface MediaEntrySummary {
   visibility: Visibility;
   /** 上传者是否开放下载（详情页展示下载入口） */
   downloadable?: boolean;
+  /** 挂载的 MV 列表（单歌曲多 MV） */
+  linked_mvs?: LinkedMVSummary[];
+  linked_mv_ids?: string[];
   /**
    * 允许播放的画质白名单（按类型分组）。null/undefined 表示不限制。
    * 存在时前端只能在这些档位里切换，后端也会严格拦截其它档位。
@@ -209,6 +212,17 @@ export interface MediaRelation {
   source: RelationSource;
   file: FileRef;
   created_at?: number;
+}
+
+/** 挂载在歌曲上的 MV 摘要（单歌曲多 MV） */
+export interface LinkedMVSummary {
+  id: string;
+  title: string;
+  artist: string | null;
+  duration_ms: number | null;
+  has_cover: boolean;
+  video_label: string | null;
+  cover_url: string;
 }
 
 export interface MediaEntry extends MediaEntrySummary {

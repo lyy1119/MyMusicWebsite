@@ -11,6 +11,7 @@ import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { DownloadDialog } from '../components/DownloadDialog';
+import { LinkedMvPicker } from '../components/LinkedMvPicker';
 import { LyricsPanel } from '../components/LyricsPanel';
 import { QualityMenu } from '../components/QualityMenu';
 import { ShareButton } from '../components/ShareButton';
@@ -93,6 +94,7 @@ export function PlayPage() {
   const playRef = useRef<HTMLDivElement | null>(null);
   const [addingToPlaylist, setAddingToPlaylist] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [mvPickerOpen, setMvPickerOpen] = useState(false);
   // 封面图加载失败（例如接口 404）时同样回退到普通主题背景
   const [coverBgFailed, setCoverBgFailed] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -374,10 +376,9 @@ export function PlayPage() {
   }, []);
 
   /** 跳到关联的 MV：把当前队列一起带过去，返回时队列不丢。 */
-  function openLinkedMv() {
-    if (!entry?.linked_mv_id) return;
+  function openMv(mvId: string) {
     const snap = getPlayerSnapshot();
-    navigate(`/play/${entry.linked_mv_id}`, {
+    navigate(`/play/${mvId}`, {
       state: {
         queue: snap.queue,
         index: snap.index,
@@ -385,6 +386,20 @@ export function PlayPage() {
         playlist_id: contextRef.current.playlistId,
       } satisfies PlayLocationState,
     });
+  }
+
+  /** 点「看 MV」：只挂了一个就直接跳，挂了多个先弹窗让用户选。 */
+  function openLinkedMv() {
+    const mvs = entry?.linked_mvs ?? [];
+    if (mvs.length === 0) {
+      if (entry?.linked_mv_id) openMv(entry.linked_mv_id);
+      return;
+    }
+    if (mvs.length === 1) {
+      openMv(mvs[0].id);
+      return;
+    }
+    setMvPickerOpen(true);
   }
 
   /**
@@ -413,6 +428,7 @@ export function PlayPage() {
   const playing = storeActive ? player.playing : false;
   const progressPercent =
     displayDuration > 0 ? Math.min(100, Math.max(0, (shownPosition / displayDuration) * 100)) : 0;
+  const hasLinkedMvs = (entry?.linked_mvs?.length ?? 0) > 0 || !!entry?.linked_mv_id;
   const hasAudioRelation = entry?.relations?.some((relation) => relation.role === 'audio') ?? false;
   const hasVideo = entry ? hasVideoRelation(entry.relations) : false;
   const canSwitchKind = hasAudioRelation && hasVideo;
@@ -606,7 +622,7 @@ export function PlayPage() {
           {videoMode ? '听音频' : '看 MV'}
         </button>
       )}
-      {entry.kind === 'song' && entry.linked_mv_id && (
+      {entry.kind === 'song' && hasLinkedMvs && (
         <button type="button" className="link-btn" onClick={openLinkedMv}>
           <Icon name="video" size={15} /> 看 MV
         </button>
@@ -848,6 +864,17 @@ export function PlayPage() {
         <PlayQueueDialog
           onClose={() => setQueueOpen(false)}
           onSelect={(nextIndex) => advanceTo(nextIndex)}
+        />
+      )}
+
+      {mvPickerOpen && (entry.linked_mvs?.length ?? 0) > 1 && (
+        <LinkedMvPicker
+          items={entry.linked_mvs ?? []}
+          onClose={() => setMvPickerOpen(false)}
+          onPick={(mvId) => {
+            setMvPickerOpen(false);
+            openMv(mvId);
+          }}
         />
       )}
 

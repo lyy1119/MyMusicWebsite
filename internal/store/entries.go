@@ -35,6 +35,19 @@ type Entry struct {
 	UpdatedAt        int64      `json:"updated_at"`
 	DeletedAt        *int64     `json:"deleted_at,omitempty"`
 	Relations        []Relation `json:"relations,omitempty"`
+	// LinkedMVs 该歌曲挂载的 MV 列表（来自 entry_mv_links）
+	LinkedMVs []LinkedMV `json:"linked_mvs,omitempty"`
+}
+
+// LinkedMV 是挂载到歌曲上的 MV 摘要。
+type LinkedMV struct {
+	ID         string  `json:"id"`
+	Title      string  `json:"title"`
+	Artist     *string `json:"artist"`
+	DurationMS *int64  `json:"duration_ms"`
+	HasCover   bool    `json:"has_cover"`
+	// MaxVideoHeight 视频最高分辨率（API 用它换算成 1080p/720p 之类标签）
+	MaxVideoHeight int64 `json:"max_video_height"`
 }
 
 // Relation 是实体与物理文件的关联，附带文件信息便于前端直接展示。
@@ -139,6 +152,13 @@ func (s *Store) GetEntry(ctx context.Context, id string) (Entry, error) {
 		return Entry{}, err
 	}
 	e.Relations = rels[e.ID]
+	if e.Kind == "song" {
+		mvs, err := s.linkedMVsFor(ctx, []string{e.ID})
+		if err != nil {
+			return Entry{}, err
+		}
+		e.LinkedMVs = mvs[e.ID]
+	}
 	return e, nil
 }
 
@@ -231,6 +251,23 @@ func (s *Store) ListEntries(ctx context.Context, f EntryFilter) ([]Entry, int64,
 	}
 	for i := range entries {
 		entries[i].Relations = rels[entries[i].ID]
+	}
+	songIDs := make([]string, 0, len(entries))
+	for i := range entries {
+		if entries[i].Kind == "song" {
+			songIDs = append(songIDs, entries[i].ID)
+		}
+	}
+	if len(songIDs) > 0 {
+		mvs, err := s.linkedMVsFor(ctx, songIDs)
+		if err != nil {
+			return nil, 0, err
+		}
+		for i := range entries {
+			if entries[i].Kind == "song" {
+				entries[i].LinkedMVs = mvs[entries[i].ID]
+			}
+		}
 	}
 	return entries, total, nil
 }

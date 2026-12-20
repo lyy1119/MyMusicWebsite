@@ -5,6 +5,7 @@ import type { MediaEntry, PlayLocationState } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { DownloadDialog } from '../components/DownloadDialog';
+import { LinkedMvPicker } from '../components/LinkedMvPicker';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
@@ -129,9 +130,20 @@ export function EntryDetailPage() {
       : '未挂载';
   const playState: PlayLocationState = { queue, index: 0, source: 'global' };
 
+  const [mvPickerOpen, setMvPickerOpen] = useState(false);
+
+  /** 点「看 MV」：只挂了一个直接跳，挂了多个先弹窗选。 */
   function openLinkedMv() {
-    if (!entry?.linked_mv_id) return;
-    navigate(`/play/${entry.linked_mv_id}`, { state: playState });
+    const mvs = entry?.linked_mvs ?? [];
+    if (mvs.length === 0) {
+      if (entry?.linked_mv_id) navigate(`/play/${entry.linked_mv_id}`, { state: playState });
+      return;
+    }
+    if (mvs.length === 1) {
+      navigate(`/play/${mvs[0].id}`, { state: playState });
+      return;
+    }
+    setMvPickerOpen(true);
   }
 
   return (
@@ -170,7 +182,7 @@ export function EntryDetailPage() {
         <Link to={`/play/${entry.id}`} state={playState} className="btn btn--primary">
           <Icon name="play" size={16} filled /> 播放
         </Link>
-        {entry.kind === 'song' && entry.linked_mv_id && (
+        {entry.kind === 'song' && ((entry.linked_mvs?.length ?? 0) > 0 || entry.linked_mv_id) && (
           <button type="button" className="btn btn--ghost" onClick={openLinkedMv}>
             <Icon name="video" size={16} /> 看 MV
           </button>
@@ -271,6 +283,17 @@ export function EntryDetailPage() {
           <h2 className="panel__title">简介</h2>
           <p className="entry-detail__desc">{entry.description}</p>
         </article>
+      )}
+
+      {mvPickerOpen && (entry.linked_mvs?.length ?? 0) > 1 && (
+        <LinkedMvPicker
+          items={entry.linked_mvs ?? []}
+          onClose={() => setMvPickerOpen(false)}
+          onPick={(mvId) => {
+            setMvPickerOpen(false);
+            navigate(`/play/${mvId}`, { state: playState });
+          }}
+        />
       )}
 
       {downloading && entry.download_options && (

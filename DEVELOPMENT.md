@@ -704,6 +704,23 @@ HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记
 - 这两个下载接口都被直接放进 `<a href>` 由浏览器导航，不带 `Authorization` 头，
   所以令牌只能走 `?access_token=`；对应白名单位于 `isMediaReadPath`（路径以 `/download` 结尾）
 
+### 7.6.0 单歌曲多 MV 挂载
+
+- 数据：`entry_mv_links(song_entry_id, mv_entry_id, created_at)`，`UNIQUE(song_entry_id, mv_entry_id)`；
+  旧的 `media_entries.linked_mv_entry_id` 启动时由 `MigrateLegacyMVLinks()` 搬进本表（幂等），
+  仍保留用于兼容
+- 接口：
+  - `GET /api/media/entries/{id}/mvs` → `{ items, linked_ids }`
+  - `POST /api/media/entries/{id}/mvs` body `{ mv_id }` → 挂载（幂等）
+  - `DELETE /api/media/entries/{id}/mvs/{mvId}` → **只删这条挂载关系**，MV 条目本身不受影响
+  - 条目视图新增 `linked_mv_ids` 与 `linked_mvs`（含 title/artist/cover/video_label）；
+    `linked_mv_id` 仍返回第一个挂载的 MV 保持兼容
+  - PATCH `linked_entry_id` 对歌曲仍是覆盖式（只允许这一首 MV）；对 MV 会先摘掉旧的歌曲挂载
+- 前端：
+  - 编辑页把「挂载 MV」「挂载歌词」拆成两行；歌曲的挂载列表在 MV 选择框下方，
+    每行右侧是删除（解除挂载）按钮；挂载/解除都是立即生效（不走「保存」）
+  - 播放页 / 详情页的「看 MV」：只挂了一个直接跳；挂了多个弹 `LinkedMvPicker` 选择
+
 ### 7.6.2 播放页高度适配（usePlayFit）
 
 - 目标：播放页「播放组件 + 歌词」总高度不超过可视高度，避免出现纵向滚动

@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { getEntry, listEntries, regenerateCover, retranscodeEntry, updateEntry } from '../api/entries';
+import {
+  getEntry,
+  linkEntryMv,
+  listEntries,
+  regenerateCover,
+  retranscodeEntry,
+  unlinkEntryMv,
+  updateEntry,
+} from '../api/entries';
 import { listLyrics } from '../api/lyrics';
-import type { Lyric, MediaEntry, MediaEntrySummary, Visibility } from '../api/types';
+import type { LinkedMVSummary, Lyric, MediaEntry, MediaEntrySummary, Visibility } from '../api/types';
 import { uploadDirect } from '../api/upload';
 import { useAuth } from '../auth/useAuth';
+import { Cover } from '../components/Cover';
 import { CoverPickerDialog } from '../components/CoverPickerDialog';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
@@ -67,7 +76,11 @@ export function EntryEditPage() {
   const [lyricOptions, setLyricOptions] = useState<Lyric[]>([]);
   const [lyricQuery, setLyricQuery] = useState('');
 
-  // 关联条目
+  // 单歌曲多 MV：挂载列表
+  const [linkedMvs, setLinkedMvs] = useState<LinkedMVSummary[]>([]);
+  const [mvBusy, setMvBusy] = useState<string | null>(null);
+
+  // 关联条目（MV → 歌曲；歌曲的 MV 走挂载列表）
   const [linkedId, setLinkedId] = useState('');
   const [initialLinkedId, setInitialLinkedId] = useState<string | null>(null);
   const [linkOptions, setLinkOptions] = useState<MediaEntrySummary[]>([]);
@@ -107,6 +120,7 @@ export function EntryEditPage() {
         const linked = (data.kind === 'song' ? data.linked_mv_id : data.linked_audio_id) ?? '';
         setLinkedId(linked);
         setInitialLinkedId(linked);
+        setLinkedMvs(data.linked_mvs ?? []);
         setAllowedAudio(data.allowed_qualities?.audio ?? null);
         setAllowedVideo(data.allowed_qualities?.video ?? null);
         document.title = `编辑《${data.title}》 · 个人音乐站`;
@@ -218,16 +232,48 @@ export function EntryEditPage() {
   }, [lyricOptions, lyricsId, entry]);
 
   const linkChoices: SearchSelectOption[] = useMemo(() => {
-    const options = linkOptions.map((item) => ({
-      value: item.id,
-      label: item.title,
-      hint: item.artist ?? undefined,
-    }));
+    const linkedSet = new Set(linkedMvs.map((mv) => mv.id));
+    const options = linkOptions
+      .filter((item) => (entry?.kind === 'song' ? !linkedSet.has(item.id) : true))
+      .map((item) => ({
+        value: item.id,
+        label: item.title,
+        hint: item.artist ?? undefined,
+      }));
     if (linkedId && !options.some((option) => option.value === linkedId)) {
       options.unshift({ value: linkedId, label: '当前关联', hint: '不在候选中' });
     }
     return options;
-  }, [linkOptions, linkedId]);
+  }, [linkOptions, linkedId, linkedMvs, entry]);
+
+  // 挂载 / 解除挂载 MV（立即生效，不依赖「保存」）
+  async function handleLinkMv(mvId: string) {
+    if (!entry || !mvId || mvBusy) return;
+    setMvBusy(mvId);
+    setError(null);
+    try {
+      const updated = await linkEntryMv(entry.id, mvId);
+      setLinkedMvs(updated.linked_mvs ?? []);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '挂载 MV 失败'));
+    } finally {
+      setMvBusy(null);
+    }
+  }
+
+  async function handleUnlinkMv(mvId: string) {
+    if (!entry || !mvId || mvBusy) return;
+    setMvBusy(mvId);
+    setError(null);
+    try {
+      const updated = await unlinkEntryMv(entry.id, mvId);
+      setLinkedMvs(updated.linked_mvs ?? []);
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, '解除挂载失败'));
+    } finally {
+      setMvBusy(null);
+    }
+  }
 
   const canEdit = entry != null && (me?.id === entry.owner_id || me?.role === 'admin');
 
@@ -328,7 +374,8 @@ export function EntryEditPage() {
     }
 
     if (lyricsId !== (initialLyricsId ?? '')) payload.lyrics_id = lyricsId;
-    if (linkedId !== (initialLinkedId ?? '')) payload.linked_entry_id = linkedId;
+    // 歌曲的 MV 挂载走独立接口（立即生效）；MV 的「所属歌曲」仍随表单保存
+    if (entry.kind === 'mv' && linkedId !== (initialLinkedId ?? '')) payload.linked_entry_id = linkedId;
     if (coverFromEntryId) payload.cover_from_entry_id = coverFromEntryId;
     else if (coverFileId) payload.cover_file_id = coverFileId;
     else if (coverRemoved && initialHasCoverRef.has) payload.cover_file_id = '';
@@ -538,36 +585,80 @@ export function EntryEditPage() {
           <span className="field__hint">MV 默认用视频首帧自动生成 1:1 封面，可在这里替换。</span>
         </div>
 
-        <div className="entry-edit__grid">
-          <div className="field">
-            <span className="field__label">歌词</span>
-            <SearchSelect
-              value={lyricsId}
-              options={lyricChoices}
-              emptyLabel="不挂歌词"
-              placeholder="搜索歌词名称"
-              disabled={saving}
-              onChange={setLyricsId}
-              onQueryChange={setLyricQuery}
-            />
-            <span className="field__hint">来自歌词库；输入关键词可搜索，条数多也不会难找。</span>
-          </div>
+        {/* 挂载 MV 与挂载歌词各占一行；MV 可以挂多个，下面列出已挂载的列表 */}
+        <div className="field">
+          <span className="field__label">{entry.kind === 'song' ? '挂载 MV' : '挂载歌曲'}</span>
+          {entry.kind === 'song' ? (
+            <>
+              <SearchSelect
+                value=""
+                options={linkChoices}
+                emptyLabel="选择要挂载的 MV"
+                placeholder="搜索 MV 标题 / 艺术家"
+                disabled={saving || mvBusy !== null}
+                onChange={(value) => {
+                  if (value) void handleLinkMv(value);
+                }}
+                onQueryChange={setLinkQuery}
+              />
+              <span className="field__hint">可以挂载多个 MV；挂载后，歌曲播放页的「看 MV」会弹窗让你选择。</span>
+              {linkedMvs.length > 0 && (
+                <ul className="mv-links">
+                  {linkedMvs.map((mv) => (
+                    <li key={mv.id} className="mv-links__item">
+                      <Cover
+                        entryId={mv.id}
+                        title={mv.title}
+                        size="small"
+                        className="mv-links__cover"
+                      />
+                      <span className="mv-links__text">
+                        <span className="mv-links__title">{mv.title}</span>
+                        <span className="mv-links__sub">{mv.artist || '未知艺术家'}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn icon-btn--danger mv-links__remove"
+                        aria-label={`解除挂载 ${mv.title}`}
+                        title="解除挂载"
+                        disabled={mvBusy === mv.id}
+                        onClick={() => void handleUnlinkMv(mv.id)}
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <>
+              <SearchSelect
+                value={linkedId}
+                options={linkChoices}
+                emptyLabel="不关联"
+                placeholder="搜索歌曲标题 / 艺术家"
+                disabled={saving}
+                onChange={setLinkedId}
+                onQueryChange={setLinkQuery}
+              />
+              <span className="field__hint">挂载后，音乐播放页会出现「看 MV」入口（随保存生效）。</span>
+            </>
+          )}
+        </div>
 
-          <div className="field">
-            <span className="field__label">{entry.kind === 'song' ? '关联 MV' : '关联歌曲'}</span>
-            <SearchSelect
-              value={linkedId}
-              options={linkChoices}
-              emptyLabel="不关联"
-              placeholder="搜索作品标题 / 艺术家"
-              disabled={saving}
-              onChange={setLinkedId}
-              onQueryChange={setLinkQuery}
-            />
-            <span className="field__hint">
-              关联后，音乐播放页会出现「看 MV」入口。
-            </span>
-          </div>
+        <div className="field">
+          <span className="field__label">挂载歌词</span>
+          <SearchSelect
+            value={lyricsId}
+            options={lyricChoices}
+            emptyLabel="不挂歌词"
+            placeholder="搜索歌词名称"
+            disabled={saving}
+            onChange={setLyricsId}
+            onQueryChange={setLyricQuery}
+          />
+          <span className="field__hint">来自歌词库；输入关键词可搜索，条数多也不会难找。</span>
         </div>
 
         <div className="entry-edit__section">

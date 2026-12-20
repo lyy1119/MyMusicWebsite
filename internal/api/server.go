@@ -114,6 +114,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/media/entries/batch-delete", s.authed(s.handleBatchDeleteEntries))
 	mux.HandleFunc("GET /api/media/entries/{id}/cover", s.optionalAuth(s.handleEntryCover))
 	mux.HandleFunc("GET /api/media/entries/{id}/lyrics", s.optionalAuth(s.handleEntryLyrics))
+
+	// 单歌曲多 MV：挂载 / 解除挂载
+	mux.HandleFunc("GET /api/media/entries/{id}/mvs", s.optionalAuth(s.handleListEntryMVs))
+	mux.HandleFunc("POST /api/media/entries/{id}/mvs", s.authed(s.handleLinkEntryMV))
+	mux.HandleFunc("DELETE /api/media/entries/{id}/mvs/{mvId}", s.authed(s.handleUnlinkEntryMV))
 	mux.HandleFunc("POST /api/media/entries/{id}/cover/regenerate", s.authed(s.handleRegenerateCover))
 	mux.HandleFunc("POST /api/media/entries/{id}/transcode", s.authed(s.handleRegenerateTranscode))
 	mux.HandleFunc("GET /api/media/entries/{id}/stream", s.optionalAuth(s.handleEntryStream))

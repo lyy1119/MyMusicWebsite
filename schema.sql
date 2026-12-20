@@ -501,3 +501,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_reg_pending_handle
     ON registration_requests(handle) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_reg_status_created
     ON registration_requests(status, created_at DESC);
+
+-- 歌曲与 MV 的多对多挂载关系（一首歌可以挂多个 MV）。
+-- 旧字段 media_entries.linked_mv_entry_id 保留做兼容，迁移时会把它的值搬进本表。
+CREATE TABLE IF NOT EXISTS entry_mv_links (
+    id            TEXT PRIMARY KEY,
+    song_entry_id TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
+    mv_entry_id   TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
+    created_at    INTEGER NOT NULL DEFAULT (unixepoch()),
+    UNIQUE (song_entry_id, mv_entry_id)
+);
+CREATE INDEX IF NOT EXISTS idx_entry_mv_links_song ON entry_mv_links(song_entry_id);

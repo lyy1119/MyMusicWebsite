@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.16.3
+  version: 3.17.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1140,6 +1140,66 @@ paths:
         '204': {description: 已解除}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/entries/{entryId}/mvs:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    get:
+      tags: [Media]
+      summary: 该歌曲挂载的 MV 列表（单歌曲多 MV）
+      responses:
+        '200':
+          description: 挂载列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        title: {type: string}
+                        artist: {type: string, nullable: true}
+                        duration_ms: {type: integer, nullable: true}
+                        has_cover: {type: boolean}
+                        video_label: {type: string, nullable: true}
+                        cover_url: {type: string}
+                  linked_ids:
+                    type: array
+                    items: {type: string}
+    post:
+      tags: [Media]
+      summary: 挂载一个 MV（owner 或管理员，幂等）
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mv_id]
+              properties:
+                mv_id: {type: string}
+      responses:
+        '200':
+          description: 返回更新后的条目
+        '404': {description: MV 不存在}
+        '422': {description: 目标不是 MV，或条目不是歌曲}
+
+  /api/media/entries/{entryId}/mvs/{mvId}:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    delete:
+      tags: [Media]
+      summary: 解除 MV 挂载（只删挂载关系，不删 MV）
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: 返回更新后的条目
+        '404': {description: 不存在这条挂载关系}
 
   /api/media/entries/{entryId}/stream:
     parameters:

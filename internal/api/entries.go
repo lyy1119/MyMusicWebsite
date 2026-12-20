@@ -618,17 +618,24 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 	// 歌曲 ↔ MV 关联
 	if body.LinkedEntryID != nil {
 		if *body.LinkedEntryID == "" {
-			partner := ""
-			if current.Kind == "song" && current.LinkedMVEntryID != nil {
-				partner = *current.LinkedMVEntryID
-			}
-			if current.Kind == "mv" && current.LinkedAudioEntryID != nil {
-				partner = *current.LinkedAudioEntryID
-			}
-			if partner != "" {
-				if err := s.store.DeleteEntryLink(r.Context(), id, partner); err != nil {
+			if current.Kind == "song" {
+				// 单歌曲多 MV：清空全部挂载
+				if err := s.store.SetSongMVs(r.Context(), id, nil); err != nil {
 					writeProblem(w, http.StatusInternalServerError, "解除关联失败", err.Error())
 					return
+				}
+			} else if current.Kind == "mv" {
+				// MV 解除与所有歌曲的挂载（一张 MV 只归属一首歌）
+				songs, err := s.store.SongIDsForMV(r.Context(), id)
+				if err != nil {
+					writeProblem(w, http.StatusInternalServerError, "解除关联失败", err.Error())
+					return
+				}
+				for _, songID := range songs {
+					if err := s.store.UnlinkEntryMV(r.Context(), songID, id); err != nil {
+						writeProblem(w, http.StatusInternalServerError, "解除关联失败", err.Error())
+						return
+					}
 				}
 			}
 		} else {
@@ -645,13 +652,29 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 				writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "只能在歌曲与 MV 之间建立关联")
 				return
 			}
-			songID, mvID := current.ID, target.ID
-			if current.Kind == "mv" {
-				songID, mvID = target.ID, current.ID
-			}
-			if err := s.store.LinkEntries(r.Context(), songID, mvID); err != nil {
-				writeProblem(w, http.StatusInternalServerError, "建立关联失败", err.Error())
-				return
+			if current.Kind == "song" {
+				// 旧接口语义：覆盖式设置（只有这一首 MV）
+				if err := s.store.SetSongMVs(r.Context(), current.ID, []string{target.ID}); err != nil {
+					writeProblem(w, http.StatusInternalServerError, "建立关联失败", err.Error())
+					return
+				}
+			} else {
+				// MV → 歌曲：先把这张 MV 从其它歌曲上摘掉，再挂到目标歌曲
+				songs, err := s.store.SongIDsForMV(r.Context(), current.ID)
+				if err != nil {
+					writeProblem(w, http.StatusInternalServerError, "建立关联失败", err.Error())
+					return
+				}
+				for _, songID := range songs {
+					if songID == target.ID {
+						continue
+					}
+					_ = s.store.UnlinkEntryMV(r.Context(), songID, current.ID)
+				}
+				if err := s.store.LinkEntryMV(r.Context(), target.ID, current.ID); err != nil {
+					writeProblem(w, http.StatusInternalServerError, "建立关联失败", err.Error())
+					return
+				}
 			}
 		}
 	}
@@ -990,6 +1013,24 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		coverURL = "/api/media/entries/" + e.ID + "/cover?size=large"
 	}
 
+	// 单歌曲多 MV：linked_mvs 为挂载列表，linked_mv_id / linked_mv_ids 保留兼容
+	linkedMVs := make([]map[string]any, 0, len(e.LinkedMVs))
+	linkedIDs := make([]string, 0, len(e.LinkedMVs))
+	for _, mv := range e.LinkedMVs {
+		linkedIDs = append(linkedIDs, mv.ID)
+		item := map[string]any{
+			"id": mv.ID, "title": mv.Title, "artist": mv.Artist,
+			"duration_ms": mv.DurationMS, "has_cover": mv.HasCover,
+			"video_label": videoQualityLabel(mv.MaxVideoHeight),
+			"cover_url":   "/api/media/entries/" + mv.ID + "/cover?size=medium",
+		}
+		linkedMVs = append(linkedMVs, item)
+	}
+	var primaryMV any = e.LinkedMVEntryID
+	if len(linkedIDs) > 0 {
+		primaryMV = linkedIDs[0]
+	}
+
 	return map[string]any{
 		"id": e.ID, "kind": e.Kind, "title": e.Title, "artist": e.Artist, "album": e.Album,
 		"track_no": e.TrackNo, "release_year": e.ReleaseYear, "genre": e.Genre,
@@ -1003,8 +1044,11 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"original_video_label": videoQualityLabel(sourceHeight),
 		"has_web_video_low":    hasWebVideoLow,
 		"has_web_audio":        hasWebAudio,
-		"linked_mv_id":         e.LinkedMVEntryID, "linked_audio_id": e.LinkedAudioEntryID,
-		"lyrics_file_id": lyricsFileID, "has_cover": hasCover,
+		"linked_mv_id":         primaryMV,
+		"linked_mv_ids":        linkedIDs,
+		"linked_mvs":           linkedMVs,
+		"linked_audio_id":      e.LinkedAudioEntryID,
+		"lyrics_file_id":       lyricsFileID, "has_cover": hasCover,
 		"cover_url": coverURL, "created_at": e.CreatedAt, "updated_at": e.UpdatedAt,
 		"relations": e.Relations,
 		// 下载：是否开放由上传者控制；开放时给出各码位文件供前端列成菜单

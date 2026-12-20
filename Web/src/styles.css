@@ -5093,3 +5093,127 @@ body::-webkit-scrollbar {
   flex-wrap: wrap;
   gap: 8px 18px;
 }
+
+/* ------------------------------ 单歌曲多 MV：挂载列表 / 选择弹窗 ------------------------------ */
+
+.mv-links {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mv-links__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.mv-links__cover {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  flex: none;
+  object-fit: cover;
+}
+
+.mv-links__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mv-links__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mv-links__sub {
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mv-links__remove {
+  flex: none;
+}
+
+.mv-picker {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60dvh;
+  overflow-y: auto;
+}
+
+.mv-picker__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.mv-picker__item:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mv-picker__cover {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  flex: none;
+  object-fit: cover;
+}
+
+.mv-picker__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mv-picker__title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mv-picker__sub {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.mv-picker__arrow {
+  transform: rotate(180deg);
+  color: var(--muted);
+  flex: none;
+}

@@ -202,6 +202,11 @@ func (s *Store) ensureSchemaUpgrades(ctx context.Context) error {
 			}
 		}
 	}
+
+	// v13：单歌曲多 MV —— 把旧的 linked_mv_entry_id 搬进 entry_mv_links（幂等）
+	if err := s.MigrateLegacyMVLinks(ctx); err != nil {
+		return fmt.Errorf("迁移 MV 挂载关系: %w", err)
+	}
 	return nil
 }
 

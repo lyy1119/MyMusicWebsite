@@ -1,5 +1,6 @@
 import { api } from './client';
 import type {
+  LinkedMVSummary,
   ListEntriesQuery,
   MediaEntry,
   MediaEntryPage,
@@ -61,4 +62,29 @@ export interface BatchDeleteResult {
 export async function batchDeleteEntries(ids: string[]): Promise<BatchDeleteResult> {
   const { data } = await api.post<BatchDeleteResult>('/media/entries/batch-delete', { ids });
   return data;
+}
+
+/** 挂载一个 MV 到歌曲（owner 或管理员）。返回更新后的条目。 */
+export async function linkEntryMv(id: string, mvId: string): Promise<MediaEntry> {
+  const { data } = await api.post<MediaEntry>(
+    `/media/entries/${encodeURIComponent(id)}/mvs`,
+    { mv_id: mvId },
+  );
+  return data;
+}
+
+/** 解除某条 MV 挂载关系（只删关系，不删 MV 本身）。返回更新后的条目。 */
+export async function unlinkEntryMv(id: string, mvId: string): Promise<MediaEntry> {
+  const { data } = await api.delete<MediaEntry>(
+    `/media/entries/${encodeURIComponent(id)}/mvs/${encodeURIComponent(mvId)}`,
+  );
+  return data;
+}
+
+/** 列出某歌曲挂载的 MV。 */
+export async function listEntryMvs(id: string): Promise<LinkedMVSummary[]> {
+  const { data } = await api.get<{ items: LinkedMVSummary[] }>(
+    `/media/entries/${encodeURIComponent(id)}/mvs`,
+  );
+  return data.items;
 }
