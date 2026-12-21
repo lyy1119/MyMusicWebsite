@@ -39,6 +39,11 @@ AllowedOrigin=           ; 可选：允许连接的网页来源（逗号分隔�
 
 示例皮肤只显示「上一句 / 本句 / 下一句」三行（`Lyrics.ini`），没有内容时为空字符串；
 没有连接 / 没有歌词 / 没有播放时，本句显示占位文字 `rainmeter歌词组件`。
+`Lyrics.ini` 里用注释写全了插件支持的所有字段（`Field`）、选项与用法模板，需要显示歌名 / 歌手 /
+播放进度等，取消对应注释并加上 Measure + Meter 即可。
+
+皮肤背景：`[Variables]` 里的 `BackgroundColor`（R,G,B）与 `BackgroundAlpha`（0-255，0 = 完全透明，
+默认 120 = 半透明）控制背景颜色与透明度，改完后刷新皮肤生效。
 
 配置来源：皮肤里的 `Token` / `Port` / `AllowedOrigin` 只在带 `Config=1` 的 Measure 上生效（示例皮肤三个
 Measure 都有），第一个 Reload 或 `Config=1` 的 Measure 决定全局配置，其它 Measure 不会再覆盖它。
