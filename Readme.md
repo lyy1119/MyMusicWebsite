@@ -117,14 +117,14 @@ docker exec mymusicwebsite cat /data/admin_credentials.txt
 ### 方式二：预编译二进制
 
 在 [Releases](../../releases) 页面下载对应平台的文件，命名规则为
-`MyMusicWebsite-<version>-<architecture>`（Windows 带 `.exe`）：
+`MyMusicWebsite-<version>-<platform>-<architecture>`（Windows 带 `.exe`）：
 
 | 平台 | 文件 |
 | --- | --- |
-| Linux x86_64 | `MyMusicWebsite-v0.0.0-amd64` |
-| Linux ARM64 | `MyMusicWebsite-v0.0.0-arm64` |
-| Windows x86_64 | `MyMusicWebsite-v0.0.0-amd64.exe` |
-| Windows ARM64 | `MyMusicWebsite-v0.0.0-arm64.exe` |
+| Linux x86_64 | `MyMusicWebsite-v0.0.0-linux-amd64` |
+| Linux ARM64 | `MyMusicWebsite-v0.0.0-linux-arm64` |
+| Windows x86_64 | `MyMusicWebsite-v0.0.0-windows-amd64.exe` |
+| Windows ARM64 | `MyMusicWebsite-v0.0.0-windows-arm64.exe` |
 
 #### 前端静态资源包（二进制必须配套）
 
@@ -139,7 +139,7 @@ docker exec mymusicwebsite cat /data/admin_credentials.txt
 
 ```
 你的目录/
-├── MyMusicWebsite-v0.0.0-amd64     ← 二进制
+├── MyMusicWebsite-v0.0.0-linux-amd64     ← 二进制
 ├── README-放置说明.txt
 ├── Web/dist/...                    ← 主站（含 index.html）
 └── Admin/dist/...                  ← 管理后台
@@ -147,17 +147,17 @@ docker exec mymusicwebsite cat /data/admin_credentials.txt
 
 ```bash
 tar -xzf mymusicwebsite-web-v0.0.0.tar.gz -C /srv/mymusicwebsite
-cp MyMusicWebsite-v0.0.0-amd64 /srv/mymusicwebsite/
+cp MyMusicWebsite-v0.0.0-linux-amd64 /srv/mymusicwebsite/
 cd /srv/mymusicwebsite
-chmod +x MyMusicWebsite-v0.0.0-amd64
-JWT_SECRET=$(openssl rand -hex 32) DEV_MODE=false ./MyMusicWebsite-v0.0.0-amd64
+chmod +x MyMusicWebsite-v0.0.0-linux-amd64
+JWT_SECRET=$(openssl rand -hex 32) DEV_MODE=false ./MyMusicWebsite-v0.0.0-linux-amd64
 ```
 
 Windows（资源管理器右键解压 `.zip` 也行）：
 
 ```bat
 tar -xzf mymusicwebsite-web-v0.0.0.zip
-set "JWT_SECRET=换成随机字符串" && set "DEV_MODE=false" && MyMusicWebsite-v0.0.0-amd64.exe
+set "JWT_SECRET=换成随机字符串" && set "DEV_MODE=false" && MyMusicWebsite-v0.0.0-windows-amd64.exe
 ```
 
 - 想放到别处：`WEB_DIST=/path/to/Web/dist`、`ADMIN_DIST=/path/to/Admin/dist` 指定即可
@@ -198,28 +198,28 @@ set "JWT_SECRET=换成随机字符串" && set "DEV_MODE=false" && MyMusicWebsite
 
 ```bash
 # ① 只在这一次命令生效
-JWT_SECRET=abcdef DEV_MODE=false ./MyMusicWebsite-v0.0.0-amd64
+JWT_SECRET=abcdef DEV_MODE=false ./MyMusicWebsite-v0.0.0-linux-amd64
 
 # ② 当前终端会话内都生效
 export JWT_SECRET=abcdef
 export DEV_MODE=false
-./MyMusicWebsite-v0.0.0-amd64
+./MyMusicWebsite-v0.0.0-linux-amd64
 
 # ③ 用 .env（推荐，和 docker compose 共用同一份）
 cp .env.example .env && vi .env
-./MyMusicWebsite-v0.0.0-amd64
+./MyMusicWebsite-v0.0.0-linux-amd64
 ```
 
 **PowerShell（Windows）**
 
 ```powershell
 # ① 只在这一次命令生效（同一行用分号）
-$env:JWT_SECRET="abcdef"; $env:DEV_MODE="false"; .\MyMusicWebsite-v0.0.0-amd64.exe
+$env:JWT_SECRET="abcdef"; $env:DEV_MODE="false"; .\MyMusicWebsite-v0.0.0-windows-amd64.exe
 
 # ② 当前 PowerShell 会话内都生效
 $env:JWT_SECRET = "abcdef"
 $env:DEV_MODE   = "false"
-.\MyMusicWebsite-v0.0.0-amd64.exe
+.\MyMusicWebsite-v0.0.0-windows-amd64.exe
 
 # ③ 写入用户环境变量（之后新开的终端都生效，需要重新打开终端）
 [Environment]::SetEnvironmentVariable("JWT_SECRET", "abcdef", "User")
@@ -232,12 +232,12 @@ $env:JWT_SECRET
 
 ```bat
 REM ① 只在这一次命令生效（同一行用 && 连接）
-set "JWT_SECRET=abcdef" && set "DEV_MODE=false" && MyMusicWebsite-v0.0.0-amd64.exe
+set "JWT_SECRET=abcdef" && set "DEV_MODE=false" && MyMusicWebsite-v0.0.0-windows-amd64.exe
 
 REM ② 当前 cmd 窗口内都生效
 set "JWT_SECRET=abcdef"
 set "DEV_MODE=false"
-MyMusicWebsite-v0.0.0-amd64.exe
+MyMusicWebsite-v0.0.0-windows-amd64.exe
 
 REM ③ 写入用户环境变量（之后新开的窗口都生效）
 setx JWT_SECRET "abcdef"
@@ -295,7 +295,7 @@ CI 会：跑单测 → 编译 4 个平台二进制 → 推送多架构镜像到 
 （镜像标签同时打 `v0.0.0`、`0.0.0`、`latest`）→ 创建 GitHub Release（附二进制与 `SHA256SUMS.txt`）。
 
 > 标签统一用 `v` 前缀（`v0.0.0`、`v1.2.3`）；二进制文件名里的 `<version>` 就是标签名，
-> 所以会是 `MyMusicWebsite-v0.0.0-amd64`。
+> 所以会是 `MyMusicWebsite-v0.0.0-linux-amd64` / `MyMusicWebsite-v0.0.0-windows-amd64.exe`。
 
 ---
 

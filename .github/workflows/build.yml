@@ -108,8 +108,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           EXT: ${{ matrix.ext }}
         run: |
-          # 命名规则：MyMusicWebsite-<version>-<architecture>[.exe]
-          OUT="${BINARY_NAME}-${VERSION}-${GOARCH}${EXT}"
+          # 命名规则：MyMusicWebsite-<version>-<platform>-<architecture>[.exe]
+          OUT="${BINARY_NAME}-${VERSION}-${GOOS}-${GOARCH}${EXT}"
           echo "输出文件：$OUT"
           CGO_ENABLED=0 go build -trimpath \
             -ldflags "-s -w -X main.version=${VERSION}" \
@@ -121,8 +121,8 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.BINARY_NAME }}-${{ steps.version.outputs.version }}-${{ matrix.goarch }}-${{ matrix.goos }}
-          path: ${{ env.BINARY_NAME }}-${{ steps.version.outputs.version }}-${{ matrix.goarch }}${{ matrix.ext }}
+          name: ${{ env.BINARY_NAME }}-${{ steps.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ env.BINARY_NAME }}-${{ steps.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
           if-no-files-found: error
           retention-days: 14
 
@@ -184,11 +184,11 @@ jobs:
             '把 Web 与 Admin 两个目录整体放到「启动二进制时的当前工作目录」下：' \
             '' \
             '  <你的目录>/' \
-            '  ├── MyMusicWebsite-vX.Y.Z-amd64' \
+            '  ├── MyMusicWebsite-vX.Y.Z-linux-amd64' \
             '  ├── Web/dist/...' \
             '  └── Admin/dist/...' \
             '' \
-            '然后在该目录执行：./MyMusicWebsite-vX.Y.Z-amd64' \
+            '然后在该目录执行：./MyMusicWebsite-vX.Y.Z-linux-amd64' \
             '' \
             '若想放到别处，用环境变量指定：' \
             '  WEB_DIST=/path/to/Web/dist ADMIN_DIST=/path/to/Admin/dist' \
@@ -353,9 +353,9 @@ jobs:
           set -euo pipefail
           rm -rf dist/docker && mkdir -p dist/docker/amd64 dist/docker/arm64
 
-          # 1) Linux 二进制（产物名形如 MyMusicWebsite-<version>-amd64，Windows 带 .exe）
+          # 1) Linux 二进制（产物名形如 MyMusicWebsite-<version>-linux-amd64，Windows 带 .exe）
           for arch in amd64 arm64; do
-            src=$(find _dl -type f -name "${BINARY_NAME}-*-${arch}" ! -name '*.exe' | head -1)
+            src=$(find _dl -type f -name "${BINARY_NAME}-*-linux-${arch}" ! -name '*.exe' | head -1)
             if [ -z "$src" ]; then
               echo "找不到 linux/${arch} 二进制，现有产物："
               find _dl -type f | sort
@@ -524,18 +524,18 @@ jobs:
 
             ```
             你的目录/
-            ├── MyMusicWebsite-${{ github.ref_name }}-amd64
+            ├── MyMusicWebsite-${{ github.ref_name }}-linux-amd64
             ├── Web/dist/...
             └── Admin/dist/...
             ```
 
-            然后在**该目录**执行 `./MyMusicWebsite-${{ github.ref_name }}-amd64`。
+            然后在**该目录**执行 `./MyMusicWebsite-${{ github.ref_name }}-linux-amd64`。
             程序按「当前工作目录」查找前端（`WEB_DIST` / `ADMIN_DIST` 可覆盖）。
 
             ```bash
             tar -xzf mymusicwebsite-web-${{ github.ref_name }}.tar.gz
-            chmod +x MyMusicWebsite-${{ github.ref_name }}-amd64
-            JWT_SECRET=$(openssl rand -hex 32) DEV_MODE=false ./MyMusicWebsite-${{ github.ref_name }}-amd64
+            chmod +x MyMusicWebsite-${{ github.ref_name }}-linux-amd64
+            JWT_SECRET=$(openssl rand -hex 32) DEV_MODE=false ./MyMusicWebsite-${{ github.ref_name }}-linux-amd64
             ```
 
             校验和见 `SHA256SUMS.txt`。

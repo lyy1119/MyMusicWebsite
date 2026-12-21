@@ -543,7 +543,7 @@ docker compose up -d --build   # 容器部署（Alpine + ffmpeg，非 root，/da
 | push tag（`v*`） | 同上，另外把多架构镜像推送到 GHCR，并把二进制与 `SHA256SUMS.txt` 发布到该 tag 的 GitHub Release |
 | 手动触发 | 同 `main` |
 
-- 产物命名：`MyMusicWebsite-<version>-<arch>[.exe]`
+- 产物命名：`MyMusicWebsite-<version>-<platform>-<arch>[.exe]`（如 `MyMusicWebsite-v1.0.0-linux-amd64`、`MyMusicWebsite-v1.0.0-windows-amd64.exe`）
   - tag 构建时 `version` 就是标签名（如 `v1.2.3`）
   - 普通提交时 `version` 为 `main-<7 位短 SHA>`
   - Windows 产物带 `.exe` 后缀
