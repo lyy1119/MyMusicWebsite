@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
+import { VersionFooter } from '../components/VersionFooter';
 import { ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { formatBytes, formatDateTime, formatPercent, roleLabel } from '../utils/format';
@@ -152,6 +153,7 @@ export function MePage() {
         </button>
       </article>
 
+      <VersionFooter />
     </section>
   );
 }

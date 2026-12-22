@@ -157,6 +157,8 @@ jobs:
           fi
 
       - name: 构建 Web
+        env:
+          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
         working-directory: Web
         run: |
           npm ci --no-audit --no-fund

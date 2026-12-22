@@ -1,0 +1,10 @@
+.version-footer {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.login__card .version-footer {
+  margin-top: 12px;
+}

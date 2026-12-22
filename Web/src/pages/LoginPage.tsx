@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { login as loginRequest, requestEmailCode } from '../api/auth';
 import { useAuth } from '../auth/useAuth';
+import { VersionFooter } from '../components/VersionFooter';
 import { getErrorMessage } from '../utils/problem';
 
 type Tab = 'code' | 'password';
@@ -241,6 +242,7 @@ export function LoginPage() {
           </Link>
           （提交后由管理员审核）。听众账号也可登录收听。
         </p>
+        <VersionFooter />
       </div>
     </div>
   );
