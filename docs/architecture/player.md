@@ -1,0 +1,73 @@
+# 播放器与桌面扩展
+
+[开发指南](../../DEVELOPMENT.md) · [源码组织与维护](../development/coding-standards.md)
+
+## 从播放意图到状态更新
+
+```mermaid
+flowchart TD
+  UI["媒体库、歌单、历史、详情"] --> Play["playTrack"]
+  Next["系统上下首、自动切歌、会话恢复"] --> Play
+  Play --> Item["toQueueItem"]
+  Item --> Check{"有可用的 PlayerTrack？"}
+  Check -->|有| Start["startTrack"]
+  Check -->|缺失| Detail["补查详情并映射"]
+  Detail -->|请求仍有效| Start
+  Start --> Audio["活动媒体元素与增益"]
+  Start --> Session["Media Session 元数据"]
+  Audio --> Events["媒体事件"]
+  Events --> State["状态快照和订阅"]
+  State --> View["页面与桌面歌词"]
+  Events --> History["进度上报与会话保存"]
+```
+
+从 [index.ts](../../Web/src/player/index.ts) 导入公开能力。常驻的 audio 和 video 由播放器拥有，React 页面只认领显示区域。不要在页面里重新创建媒体源或手写一个仅含 ID、标题、时长的播放对象。
+
+| 模块（均在 Web/src/player） | 修改入口 |
+| --- | --- |
+| player.ts | 统一起播、恢复、暂停、停止、上下首和队列操作的协调 |
+| types.ts、metadata.ts | 快照与音频参数类型、API 摘要到 PlayerTrack 的唯一映射、增益校验 |
+| queue.ts、playback.ts | 队列创建与移除策略、随机下标、默认档位、菜单及流地址 |
+| usePlayEntry.ts、intent.ts | 页面交互、显式播放意图、切歌从头播放标记 |
+| media.ts、mediaEvents.ts | 媒体元素、真实时钟、seek、加载完成、播放结束与错误 |
+| audioGraph.ts、controls.ts | Web Audio 节点复用、用户音量、音质和循环方式 |
+| state.ts、hooks.ts | 快照、订阅、切歌通知、useSyncExternalStore 与视频容器认领 |
+| video.ts、mediaSession.ts | 视频容器、全屏、系统元数据、进度和按键回调 |
+| history.ts、persistence.ts、preferences.ts | 进度上报、标签页恢复、音量与播放模式偏好 |
+
+## 调用与状态约定
+
+- 列表已带摘要时，`toPlayQueue` 与追加操作都调用 `toQueueItem`。队列只缓存播放字段。完整数据同步起播，避免在用户点击与 play 之间插入网络等待。MV 可先通过 `requestPlayIntent` 导航，浏览器前进后退不能无条件抢播。
+- 历史摘要和旧会话可能缺少 track 或 gain。缺失时查询详情，递增请求序号使过期响应失效。新曲、暂停、停止和切换账号后，旧请求不得再起播。有效的恢复快照先加载再后台校验。详情页拿到当前曲目时用 `refreshCurrentTrack` 更新参数，无需重载媒体。
+- 默认档位优先用户偏好，否则从可用且获准的档位中选择。切换音质保留时间与暂停状态。只有活动元素的事件可写状态，另一元素需停播并清除 src。
+- 初始化时注入系统控制回调。切歌先写 Media Session 元数据，再设置 src，加载和播放事件再次同步。队列长度决定上下首按键。系统 stop 回到开头并保留队列，站内 stop 清队列。
+- 单曲播放、顺序播放、列表循环、随机播放、单曲循环分别测试列表边界。切歌前上报旧曲完成，队列切歌从零开始。历史按用户和条目 UPSERT，页面隐藏时补报。切换账号的清理不能把旧历史写给新用户。
+- `sessionStorage` 的 `pmusic_playback_session_v1` 保存当前媒体、队列、下标、模式、音质、进度及播放状态。恢复时保留暂停语义。持久歌单由服务端管理。
+
+## 音频处理
+
+```mermaid
+flowchart LR
+  El["活动 audio / video"] --> Source["MediaElementSource"]
+  Source --> Gain["GainNode"]
+  Gain --> Output["destination"]
+  Param["曲目 gain"] --> Gain
+  Vol["用户音量"] --> El
+```
+
+[音频图](../../Web/src/player/audioGraph.ts) 按媒体元素复用节点。无法建立音频图时保留原始播放。服务端如何计算增益见[响度平衡](media.md#响度平衡)。
+
+### 增加一个音频参数
+
+1. 在 API 输出与 `MediaEntrySummary` 描述来源，明确缺失值及合法范围。需要新存储时一并处理迁移。
+2. 在 `AudioProcessingParams` 中声明归一化后的必填字段。在 `metadata.ts` 唯一构造点赋值。旧缓存不会由 TypeScript 自动升级，请同步更新缓存有效性判断和兼容测试。
+3. 在 `audioGraph.ts` 应用参数。每个媒体元素只创建一次 MediaElementSource，复用 AudioContext 与节点。用户音量由媒体元素维护，避免二次放大。
+4. 验证列表直接起播、追加、切歌、移除当前项、MV、旧会话与恢复。通过实际节点或输出振幅检查效果。只看媒体元素 volume 无法确认增益。
+
+**扩展示例。** 如果将来加入 EQ，可在音频图内部组合滤波节点，单独处理参数更新、旁路与释放。先确定参数属于曲目还是用户，再决定从媒体摘要或用户偏好读取。验证关闭效果后恢复原有输出，切歌、切 MV 和反复开关时不重复连接节点。
+
+## 歌词和桌面扩展
+
+`utils/lrc.ts` 排序后合并时间戳完全相同的歌词，忽略无时间戳续行。`LyricsPanel` 用 requestAnimationFrame 读取 `getCurrentTime()`，只在歌词索引变化时更新高亮。进度条可用 timeupdate。保留拖动预览和短句快速切换。
+
+`desktop/bridge.ts` 订阅 getSnapshot、subscribe、subscribeTrackChange 和真实时钟，自行加载歌词并发送快照、状态和心跳。网页本地设置与皮肤 Token 配对，默认连接 `ws://127.0.0.1:18765/ws`。DLL 在 Reload 读取配置后监听，使用单调时钟外推位置，断线或播放状态过期时冻结。检查端口、允许来源、密钥、认证与重连，区分心跳在线和播放状态新鲜度。详见 [Rainmeter 指南](../../Rainmeter/README.md)。
