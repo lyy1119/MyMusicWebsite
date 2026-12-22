@@ -76,3 +76,13 @@ export function planQueueRemoval(
   }
   return { kind: 'halt', queue: nextQueue, index: -1 };
 }
+
+/** 随机挑一个与当前不同的下标；队列只有一首时返回 0。 */
+export function pickShuffleIndex(currentIndex: number, length: number): number {
+  if (length <= 1) return 0;
+  let candidate = currentIndex;
+  while (candidate === currentIndex) {
+    candidate = Math.floor(Math.random() * length);
+  }
+  return candidate;
+}

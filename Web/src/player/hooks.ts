@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
-import {
-  claimVideoSlot,
-  getSnapshot,
-  releaseVideoSlot,
-  subscribe,
-  type PlayerSnapshot,
-} from './player';
+import { claimVideoSlot, releaseVideoSlot } from './video';
+import { getSnapshot, subscribe } from './state';
+import type { PlayerSnapshot } from './types';
 
 /** 订阅全局播放器状态（播放页 / MiniPlayer 共用）。 */
 export function usePlayer(): PlayerSnapshot {
