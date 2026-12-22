@@ -351,13 +351,9 @@ export interface RecordHistoryPayload {
 /* ------------------------------- 播放队列 ------------------------------- */
 
 /** 播放页队列项：从媒体库摘要或历史条目归一化而来。 */
-export interface PlayQueueItem {
-  id: string;
-  title: string;
-  artist: string | null;
-  kind: EntryKind;
-  cover_url: string | null;
-  duration_ms: number | null;
+export interface PlayQueueItem extends HistoryEntryRef {
+  /** 历史摘要、旧版会话可能没有完整播放数据。 */
+  track?: import('../player/types').PlayerTrack;
 }
 
 /** 播放页通过 location.state 接收的上下文（刷新后丢失，回退为单曲循环）。 */

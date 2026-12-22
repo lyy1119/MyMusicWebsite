@@ -3,26 +3,18 @@
  *
  * 队列是「临时歌单」：只存在于播放器内存里，不入库。
  */
-import type { EntryKind, PlayQueueItem } from '../api/types';
+import type { HistoryEntryRef, MediaEntrySummary, PlayQueueItem } from '../api/types';
+import { playerTrackFromEntry } from './metadata';
 
-/** 追加到队列所需的最小结构：PlayQueueItem 与 MediaEntrySummary 都能直接传。 */
-export type QueueTrackInput = {
-  id: string;
-  title: string;
-  artist: string | null;
-  kind: EntryKind;
-  duration_ms: number | null;
-  cover_url?: string | null;
-};
+export type QueueTrackInput = MediaEntrySummary | HistoryEntryRef | PlayQueueItem;
 
-export function toQueueItem(track: QueueTrackInput): PlayQueueItem {
+/** 只缓存播放器需要的数据，避免把详情中的文件关联等写入路由与会话。 */
+export function toQueueItem(item: QueueTrackInput): PlayQueueItem {
+  if (!('qualities' in item)) return item;
+  const { id, title, artist, kind, cover_url, duration_ms } = item;
   return {
-    id: track.id,
-    title: track.title,
-    artist: track.artist,
-    kind: track.kind,
-    cover_url: track.cover_url ?? null,
-    duration_ms: track.duration_ms,
+    id, title, artist, kind, cover_url, duration_ms,
+    track: playerTrackFromEntry(item),
   };
 }
 
@@ -75,4 +67,14 @@ export function planQueueRemoval(
     return { kind: 'play', queue: nextQueue, index: removeIndex };
   }
   return { kind: 'halt', queue: nextQueue, index: -1 };
+}
+
+/** 随机挑一个与当前不同的下标；队列只有一首时返回 0。 */
+export function pickShuffleIndex(currentIndex: number, length: number): number {
+  if (length <= 1) return 0;
+  let candidate = currentIndex;
+  while (candidate === currentIndex) {
+    candidate = Math.floor(Math.random() * length);
+  }
+  return candidate;
 }

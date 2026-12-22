@@ -1,0 +1,25 @@
+import type { MediaEntrySummary } from '../api/types';
+import type { PlayerTrack } from './types';
+
+export function playerTrackFromEntry(entry: MediaEntrySummary): PlayerTrack {
+  return {
+    id: entry.id,
+    title: entry.title,
+    artist: entry.artist,
+    album: entry.album,
+    kind: entry.kind,
+    durationMs: entry.duration_ms,
+    qualities: entry.qualities,
+    gain: validGain(entry.gain),
+    hasWebVideo: entry.has_web_video,
+    hasWebVideo720: entry.has_web_video_720,
+    hasWebVideoLow: entry.has_web_video_low,
+    hasOriginalVideo: entry.has_original_video,
+    originalVideoLabel: entry.original_video_label,
+    allowedQualities: entry.allowed_qualities ?? null,
+  };
+}
+
+export function validGain(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1;
+}

@@ -1,8 +1,8 @@
+import { toQueueItem } from './queue';
 import { useNavigate } from 'react-router-dom';
 import type { HistorySource, MediaEntrySummary, PlayQueueItem } from '../api/types';
 import {
   playTrack,
-  playerTrackFromQueueItem,
   requestPlayIntent,
   setContext,
   setQueue,
@@ -21,15 +21,9 @@ export function usePlayEntry(source: HistorySource = 'global') {
       navigate(`/play/${entry.id}`, { state: { queue, index, source } });
       return;
     }
-    const item = queue[index] ?? {
-      id: entry.id,
-      title: entry.title,
-      artist: entry.artist,
-      kind: entry.kind,
-      duration_ms: entry.duration_ms,
-    };
-    setQueue(queue.length > 0 ? queue : [item], queue.length > 0 ? index : 0);
+    const found = queue[index]?.id === entry.id ? index : queue.findIndex(item => item.id === entry.id);
+    setQueue(found >= 0 ? queue : [toQueueItem(entry)], Math.max(0, found));
     setContext({ source });
-    playTrack(playerTrackFromQueueItem(item));
+    playTrack(entry);
   };
 }
