@@ -175,6 +175,14 @@ Go 接口测试使用临时 SQLite、内存 KV 和真实路由。Web 构建包�
 
 [build.yml](.github/workflows/build.yml) 监听 main 推送、v* 标签和手动执行。当前没有 pull_request 触发器。普通 main 构建可下载二进制、双前端静态包、Rainmeter 和镜像归档。发布标签流程推送多架构 GHCR 镜像并生成 Release。Rainmeter 在 Windows 上分别生成 x86、x64 DLL，发布 ZIP 和 RMSKIN。
 
+### 发布前编写版本日志
+
+1. 确定版本号，在 [docs/release-notes/](docs/release-notes/) 下新增与标签同名的 Markdown 文件，保留前缀 `v`。例如，标签 `v1.1.1` 对应 [v1.1.1.md](docs/release-notes/v1.1.1.md)。
+2. 标题写成 `# MyMusicWebsite <标签名>`，按需列出功能、改动、修复和测试。涉及配置变更或数据迁移时，写清升级步骤。通用安装说明统一维护在 [template.md](docs/release-notes/template.md) 中。
+3. 将版本日志随代码合入 `main`，确认目标提交包含该文件后再打标签并推送。CI 从标签指向的提交读取文档。
+
+Release 正文依次包含版本日志、通用使用说明和 GitHub 自动生成的变更记录。CI 会把模板中的 `{{VERSION}}` 替换为完整标签名。如果版本日志缺失、为空或只有空白字符，CI 会发出警告并继续发布，正文从通用使用说明开始。
+
 ## 已知边界
 
 TOTP、自定义主题上传、定向分享码和接收型歌单仍有预留结构。站点没有完整离线曲库。不要从预留表或旧版本说明推断功能已开放。
