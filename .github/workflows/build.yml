@@ -568,3 +568,62 @@ jobs:
             artifacts/*
           generate_release_notes: true
           fail_on_unmatched_files: true
+
+  deploy-demo:
+    name: 部署 Demo（Linux amd64）
+    needs: release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: demo
+    permissions:
+      contents: read
+    concurrency:
+      group: mmw-demo
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MyMusicWebsite-${{ github.ref_name }}-linux-amd64
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist-${{ github.ref_name }}
+          path: artifacts
+      - name: 打包同一次构建的程序和静态资源
+        working-directory: artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[A-Za-z0-9._-]{1,100}$ ]]
+          mv "MyMusicWebsite-$tag-linux-amd64" MyMusicWebsite
+          tar -xzf "mymusicwebsite-web-$tag.tar.gz" ./Web ./Admin
+          test -s Web/dist/index.html && test -s Admin/dist/index.html || exit 1
+          tar --format=ustar -cf ../release.bundle MyMusicWebsite Web/dist Admin/dist
+      - name: 校验主机、上传、切换并检查版本
+        shell: bash
+        env:
+          HOST: ${{ secrets.DEMO_SSH_HOST }}
+          PORT: ${{ secrets.DEMO_SSH_PORT }}
+          USERNAME: ${{ secrets.DEMO_SSH_USER }}
+          KEY: ${{ secrets.DEMO_SSH_KEY }}
+          HOSTS: ${{ secrets.DEMO_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$USERNAME" == mmw-deploy && "$HOST" =~ ^[a-zA-Z0-9.:_-]+$ && "$PORT" =~ ^[0-9]{1,5}$ ]]
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          printf '%s\n' "$KEY" | tr -d '\r' > "$d/key"
+          printf '%s\n' "$HOSTS" | tr -d '\r' > "$d/known_hosts"
+          unset KEY HOSTS
+          remote=(ssh -F /dev/null -T -p "$PORT" -i "$d/key"
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=$d/known_hosts" -o ConnectTimeout=15
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$USERNAME@$HOST")
+          "${remote[@]}" check | grep -F 'arch=x86_64 staging=ready cd=enabled'
+          digest=$(sha256sum release.bundle | cut -d' ' -f1)
+          received=$("${remote[@]}" upload < release.bundle)
+          [[ "$received" == "$digest  release.bundle" ]]
+          "${remote[@]}" "deploy $GITHUB_REF_NAME $digest $GITHUB_RUN_NUMBER"
