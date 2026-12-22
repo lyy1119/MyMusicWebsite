@@ -6,7 +6,9 @@
 
 ## 试用
 
-[体验演示站](https://music.demo.lycarus.cn)
+[体验演示站](https://music.demo.lycarus.cn)  
+- 账号： demo
+- 密码： 0yrX40fb
 
 公开共享测试链接 https://music.demo.lycarus.cn/play/a61b77f1-f2f6-4432-b6ec-4afc096882d6
 
