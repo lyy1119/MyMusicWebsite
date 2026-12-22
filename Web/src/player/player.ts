@@ -1,88 +1,36 @@
-import type { PlayQueueItem } from '../api/types';
-import { REPEAT_MODES, type RepeatMode, type PlayerTrack, type PlayMode } from './types';
+import { getEntry } from '../api/entries';
+import type { PlayQueueItem, MediaEntrySummary } from '../api/types';
+import { type PlayerTrack, type PlayMode } from './types';
 import { snapshot, update, emitTrackChange } from './state';
 import { activeEl, inactiveEl, audioEl, videoEl, teardown, applyVolume, pending, seek } from './media';
 import { bindMediaEvents } from './mediaEvents';
-import { applyGain } from './audioGraph';
-import { VOLUME_STORAGE_KEY, persistRepeatMode } from './preferences';
+import { applyAudioParams } from './audioGraph';
+import { markStart } from './intent';
 import { readSavedSession, persistPlaybackSession } from './persistence';
 import { initMediaSession, setMediaPlaybackState, updateMediaSession } from './mediaSession';
 import { report, resetReport, flushProgress } from './history';
-import { buildSrc, defaultQualityFor, defaultMode, playerTrackFromQueueItem } from './playback';
-
-import { appendQueueItem, planQueueRemoval, type QueueTrackInput } from './queue';
+import { buildSrc, defaultQualityFor, defaultMode } from './playback';
+import { playerTrackFromEntry } from './metadata';
+import { toQueueItem, appendQueueItem, planQueueRemoval, type QueueTrackInput } from './queue';
 
 const REPORT_INTERVAL_MS = 15_000;
-
-/** 设置输出音量（0..1）：作用于音频与视频，并写入本地缓存。 */
-export function setVolume(next: number): void {
-  const volume = Math.min(1, Math.max(0, Number.isFinite(next) ? next : 1));
-  applyVolume(volume);
-  try {
-    localStorage.setItem(VOLUME_STORAGE_KEY, String(volume));
-  } catch {
-    // 忽略
-  }
-  update({ volume });
-}
-
-/**
- * 临时「播放意图」：点击「播放 / 看 MV / 继续播放」这类明确要播放的入口时，
- * 先记下目标条目，由播放页在加载该条目时消费掉。
- * 用模块变量而不是路由 state，是为了让浏览器前进/后退回到播放页时不再自动播放。
- */
-let playIntent: { entryId: string; at: number } | null = null;
-
-export function requestPlayIntent(entryId: string): void {
-  playIntent = { entryId, at: Date.now() };
-}
-
-export function consumePlayIntent(entryId: string): boolean {
-  const intent = playIntent;
-  playIntent = null;
-  if (!intent || intent.entryId !== entryId) return false;
-  // 超过 10 秒的意图视为过期（比如跳转被中途取消）
-  return Date.now() - intent.at < 10000;
-}
 
 /** 模块启动时恢复会话（只做一次）。没有保存的会话就什么都不做。 */
 function restorePlaybackSession(): void {
   const saved = readSavedSession();
   if (!saved || !saved.current) return;
-  const track = saved.current;
-  const mode = saved.mode;
-  const quality = saved.quality ?? defaultQualityFor(track, mode);
-  update({
-    current: track,
-    mode,
-    quality,
-    playing: false,
-    currentSec: saved.position,
-    duration: Math.max(0, (track.durationMs ?? 0) / 1000),
-    queue: saved.queue,
-    index: saved.index,
-    error: null,
-  });
-  // 先写元数据，再装载媒体；只有保存时正在播放才自动起播
-  updateMediaSession(track);
-  pending.seekSec = saved.position > 0.5 ? saved.position : null;
-  pending.autoPlay = saved.playing;
-  if (!saved.playing) setMediaPlaybackState('paused');
-  applyGain(track.gain);
-  const media = activeEl();
-  media.src = buildSrc(track, mode, quality);
-  media.load();
-  if (saved.playing) {
-    void media.play().catch((err: unknown) => {
-      // 自动播放策略可能拦截刷新后的续播：记录原因，保持暂停等用户点播放
-      console.warn('[player] 刷新后续播被拦截', { track: track.id, error: err });
-      update({ playing: false });
-    });
-  }
+  const { current, queue, index, mode, quality, position, playing } = saved;
+  update({ queue, index });
+  playTrack({
+    id: current.id, kind: current.kind, artist: current.artist,
+    title: current.title, duration_ms: current.durationMs, cover_url: null,
+    track: current,
+  }, { mode, quality: quality ?? undefined, seekTo: position, restore: { playing } });
 }
 
-/** 系统「停止」：暂停 + 回到开头，队形与当前曲目不丢。 */
+/** 系统「停止」：暂停 + 回到开头，队列与当前曲目不丢。 */
 function haltPlaybackKeepQueue(): void {
+  cancelPending();
   const media = activeEl();
   media.pause();
   try {
@@ -111,10 +59,74 @@ function haltPlaybackKeepQueue(): void {
  * mode 缺省按条目类型决定（MV 走视频）；opts.mode 用于老数据「听音频 / 看 MV」切换。
  * seekTo 传原始目标位置，真正落到元素上之前会用 clampSeekTarget 收敛。
  */
-export function playTrack(
-  track: PlayerTrack,
-  opts?: { seekTo?: number | null; mode?: PlayMode; quality?: string | null },
-): void {
+interface PlayOptions {
+  seekTo?: number | null;
+  mode?: PlayMode;
+  quality?: string | null;
+  restore?: { playing: boolean };
+}
+
+let requestId = 0;
+let resolving = false;
+
+function cancelPending(): void {
+  requestId++;
+  pending.autoPlay = false;
+  if (resolving) {
+    resolving = false;
+    update({ index: snapshot.queue.findIndex(row => row.id === snapshot.current?.id) });
+  }
+}
+
+// 列表摘要命中时同步启动，保留浏览器的用户手势。旧会话和历史队列才需要补查。
+export function playTrack(input: QueueTrackInput, opts?: PlayOptions): void {
+  const item = toQueueItem(input);
+  const id = ++requestId;
+  resolving = false;
+  const cached = item.track;
+  if (cached && cached.id === item.id && Array.isArray(cached.qualities)
+      && Number.isFinite(cached.gain) && cached.gain > 0) {
+    startTrack(cached, opts);
+    if (opts?.restore) {
+      void getEntry(item.id).then(entry => {
+        if (id === requestId) refreshCurrentTrack(entry);
+      }).catch(() => { /* 临时离线时保留会话快照 */ });
+    }
+    return;
+  }
+  resolving = true;
+  void getEntry(item.id).then(entry => {
+    if (id !== requestId) return;
+    if (entry.id !== item.id) throw new Error('曲目 ID 不匹配');
+    resolving = false;
+    startTrack(playerTrackFromEntry(entry), opts);
+  }).catch(() => {
+    if (id !== requestId) return;
+    resolving = false;
+    const index = snapshot.queue.findIndex(row => row.id === snapshot.current?.id);
+    update({ index, error: '无法获取播放信息，请重试' });
+  });
+}
+
+function cacheTrack(track: PlayerTrack): PlayQueueItem[] {
+  const { queue, index } = snapshot;
+  if (queue[index]?.id !== track.id || queue[index].track === track) return queue;
+  const next = queue.slice();
+  next[index] = { ...next[index], track };
+  return next;
+}
+
+/** 详情到达时只更新参数，不重载媒体、不重复触发切歌事件。 */
+export function refreshCurrentTrack(entry: MediaEntrySummary): void {
+  if (snapshot.current?.id !== entry.id) return;
+  const track = playerTrackFromEntry(entry);
+  update({ current: track, queue: cacheTrack(track) });
+  applyAudioParams(track);
+  updateMediaSession(track);
+  persistPlaybackSession();
+}
+
+function startTrack(track: PlayerTrack, opts?: PlayOptions): void {
   const previous = snapshot.current;
   // 换到另一首：上一首的续播点一并清掉（收听记录保留，但不再"继续播放"）
   if (previous && previous.id !== track.id) report({ force: true, completed: true });
@@ -129,9 +141,10 @@ export function playTrack(
 
   update({
     current: track,
+    queue: cacheTrack(track),
     mode,
     playing: false,
-    currentSec: 0,
+    currentSec: opts?.restore ? pending.seekSec ?? 0 : 0,
     duration: Math.max(0, (track.durationMs ?? 0) / 1000),
     error: null,
     miniVideoOpen: true,
@@ -139,7 +152,7 @@ export function playTrack(
   });
 
   // 声音平衡：按条目的 gain 设置 GainNode（切换媒体元素后重新接一次图）
-  applyGain(track.gain);
+  applyAudioParams(track);
 
   // 先让另一个元素彻底停下，避免两个元素同时出声
   teardown(inactiveEl());
@@ -149,10 +162,13 @@ export function playTrack(
   updateMediaSession(track);
 
   const media = activeEl();
-  pending.autoPlay = true;
+  pending.autoPlay = opts?.restore?.playing ?? true;
   media.src = buildSrc(track, mode, effectiveQuality);
   media.load();
+  if (!pending.autoPlay) return;
+  const started = requestId;
   void media.play().catch((err: unknown) => {
+    if (started !== requestId || media !== activeEl() || snapshot.quality !== effectiveQuality) return;
     // 播放被拒（自动播放策略、解码失败、会话被系统打断等）时把具体原因打出来，
     // 而不是只把状态改成「未播放」让问题无从排查
     console.warn('[player] play() 失败', {
@@ -163,56 +179,9 @@ export function playTrack(
     });
     update({ playing: false });
   });
-  if (opts?.seekTo == null) freshStartAt.set(track.id, Date.now());
-  else freshStartAt.delete(track.id);
+  if (opts?.restore) return;
+  markStart(track.id, opts?.seekTo == null);
   if (!previous || previous.id !== track.id) emitTrackChange(track);
-}
-
-/**
- * 切换码率/清晰度：保持当前位置重新起播。
- * 已取消「自动」档；传 null/undefined 直接忽略。
- */
-export function setQuality(quality: string | null): void {
-  const track = snapshot.current;
-  if (!track || !quality) return;
-  if (snapshot.quality === quality) return;
-
-  const media = activeEl();
-  const position = media.currentTime;
-  const wasPlaying = !media.paused;
-
-  update({ quality, error: null });
-  pending.autoPlay = true;
-  media.src = buildSrc(track, snapshot.mode, quality);
-  media.load();
-  pending.seekSec = position > 0.5 ? position : null;
-  if (wasPlaying) {
-    void media.play().catch((err: unknown) => {
-      // 同上：切档后的 play() 失败也要留下可排查的原因
-      console.warn('[player] 切档后 play() 失败', {
-        track: track.id,
-        mode: snapshot.mode,
-        quality,
-        error: err,
-      });
-      update({ playing: false });
-    });
-  }
-}
-
-/** 设置循环方式并持久化。 */
-export function setRepeatMode(mode: RepeatMode): void {
-  if (snapshot.repeatMode === mode) return;
-  persistRepeatMode(mode);
-  update({ repeatMode: mode });
-}
-
-/** 按 单曲播放 → 列表循环 → 随机 → 单曲循环 的顺序循环切换。 */
-export function cycleRepeatMode(): RepeatMode {
-  const current = snapshot.repeatMode;
-  const nextMode = REPEAT_MODES[(REPEAT_MODES.indexOf(current) + 1) % REPEAT_MODES.length];
-  setRepeatMode(nextMode);
-  return nextMode;
 }
 
 export function resume(): void {
@@ -220,12 +189,15 @@ export function resume(): void {
   // 视频模式下点播放：把小窗重新展开（用户可能刚把它关掉）
   if (snapshot.mode === 'video' && !snapshot.miniVideoOpen) update({ miniVideoOpen: true });
   const media = activeEl();
+  applyAudioParams(snapshot.current);
+  pending.autoPlay = true;
   if (media.paused) {
     void media.play().catch(() => update({ playing: false }));
   }
 }
 
 export function pause(): void {
+  cancelPending();
   const media = activeEl();
   if (!media.paused) media.pause();
 }
@@ -238,10 +210,8 @@ export function toggle(): void {
 export function goToIndex(nextIndex: number): void {
   const item = snapshot.queue[nextIndex];
   if (!item) return;
-  // 切歌时把「上一首」的续播点清掉（标记完成），否则下次打开会从半截接着放
-  report({ force: true, completed: true });
   update({ index: nextIndex });
-  playTrack(playerTrackFromQueueItem(item));
+  playTrack(item);
 }
 
 export function next(): void {
@@ -254,13 +224,6 @@ export function previous(): void {
   const { queue, index } = snapshot;
   if (queue.length < 2 || index < 0) return;
   goToIndex((index - 1 + queue.length) % queue.length);
-}
-
-/** 刚由队列切换到的曲目（10 秒内）——此时不该再拿历史续播点去 seek。 */
-const freshStartAt = new Map<string, number>();
-export function playerStartsTrackFresh(trackId: string): boolean {
-  const at = freshStartAt.get(trackId);
-  return at !== undefined && Date.now() - at < 10_000;
 }
 
 export function stop(): void {
@@ -283,6 +246,7 @@ export function resetForAccountSwitch(): void {
 
 /** 只停播放，保留队列（移除正在播放的最后一首时用）。 */
 function haltPlayback(opts?: { report?: boolean }): void {
+  cancelPending();
   if (opts?.report !== false) report({ force: true, completed: true });
   teardown(audioEl);
   teardown(videoEl);
@@ -296,6 +260,7 @@ function haltPlayback(opts?: { report?: boolean }): void {
     error: null,
     miniVideoOpen: true,
   });
+  persistPlaybackSession();
   if ('mediaSession' in navigator) {
     try {
       navigator.mediaSession.metadata = null;
@@ -304,14 +269,11 @@ function haltPlayback(opts?: { report?: boolean }): void {
     }
     setMediaPlaybackState('none');
   }
-
 }
 
 export function setQueue(items: PlayQueueItem[], index: number): void {
-  const same =
-    items.length === snapshot.queue.length &&
-    items.every((item, itemIndex) => item.id === snapshot.queue[itemIndex]?.id);
-  if (same && index === snapshot.index) return;
+  if (items === snapshot.queue && index === snapshot.index) return;
+  if (resolving && items[index]?.id !== snapshot.queue[snapshot.index]?.id) cancelPending();
   update({ queue: items, index });
 }
 
@@ -346,7 +308,7 @@ export function removeFromQueue(index: number): void {
       return;
     case 'play':
       update({ queue: plan.queue, index: plan.index });
-      playTrack(playerTrackFromQueueItem(plan.queue[plan.index]));
+      playTrack(plan.queue[plan.index]);
       return;
   }
 }

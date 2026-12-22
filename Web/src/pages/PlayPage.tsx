@@ -25,6 +25,7 @@ import {
   getSnapshot as getPlayerSnapshot,
   goToIndex,
   playTrack,
+  refreshCurrentTrack,
   playerTrackFromEntry,
   resume as resumePlayback,
   qualityOptions,
@@ -274,9 +275,10 @@ export function PlayPage() {
           }
         }
 
+        if (alreadyCurrent) refreshCurrentTrack(data);
         if (wantsPlay) {
           if (!alreadyCurrent) {
-            playTrack(playerTrackFromEntry(data), {
+            playTrack(data, {
               seekTo: explicitSeek ?? (resumeMs > 0 ? resumeMs / 1000 : null),
               mode: wantMode,
             });
@@ -451,7 +453,7 @@ export function PlayPage() {
     if (!entry) return;
     const target: PlayMode = mode === 'video' ? 'audio' : 'video';
     const position = getPlayerSnapshot().currentSec;
-    playTrack(playerTrackFromEntry(entry), {
+    playTrack(entry, {
       seekTo: position > 0.5 ? position : null,
       mode: target,
     });

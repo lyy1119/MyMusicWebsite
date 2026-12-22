@@ -23,7 +23,12 @@ export const REPEAT_LABELS: Record<RepeatMode, string> = {
   one: '单曲循环',
 };
 
-export interface PlayerTrack {
+export interface AudioProcessingParams {
+  /** 线性振幅增益。1 表示保持原始响度。 */
+  gain: number;
+}
+
+export interface PlayerTrack extends AudioProcessingParams {
   /** 上传者允许的画质白名单；undefined 表示不限制 */
   allowedQualities?: { audio?: string[]; video?: string[] } | null;
   id: string;
@@ -34,8 +39,6 @@ export interface PlayerTrack {
   kind: EntryKind;
   durationMs: number | null;
   qualities: Quality[];
-  /** 声音平衡增益（线性振幅）；Web Audio 的 GainNode 用它，缺省 1 */
-  gain?: number;
   /** 是否已有网页通用视频版本 / 低码率版本（MV 的清晰度切换依赖它） */
   hasWebVideo?: boolean;
   hasWebVideo720?: boolean;

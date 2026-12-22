@@ -1,3 +1,5 @@
+import type { AudioProcessingParams } from './types';
+import { validGain } from './metadata';
 import { activeEl } from './media';
 
 /* ------------------------------ 声音平衡（Web Audio GainNode） ------------------------------ */
@@ -37,8 +39,8 @@ function ensureGainGraph(el: HTMLMediaElement): GainNode | null {
 }
 
 /** 应用声音平衡增益（线性振幅，缺省 1）：作用于当前正在使用的媒体元素。 */
-export function applyGain(gain: number | undefined | null): void {
-  const value = typeof gain === 'number' && Number.isFinite(gain) && gain > 0 ? gain : 1;
+export function applyAudioParams({ gain }: AudioProcessingParams): void {
+  const value = validGain(gain);
   const node = ensureGainGraph(activeEl());
   if (node) node.gain.value = value;
 }

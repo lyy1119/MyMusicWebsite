@@ -1,9 +1,6 @@
 import { recordHistory, recordHistoryKeepalive } from '../api/history';
-
 import type { HistorySource, RecordHistoryPayload } from '../api/types';
-
 import { activeEl } from './media';
-
 import { snapshot } from './state';
 
 const REPORT_DEDUPE_MS = 5_000;

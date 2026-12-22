@@ -1,9 +1,6 @@
 import type { PlayerTrack, PlayMode } from './types';
-
-import type { EntryKind, MediaEntry, PlayQueueItem, Quality } from '../api/types';
-
+import type { EntryKind, Quality } from '../api/types';
 import { streamUrl } from '../utils/media';
-
 import {
   availableAudioQualities,
   availableVideoQualities,
@@ -12,36 +9,6 @@ import {
   videoQualityOptions,
   type QualityOption,
 } from '../utils/qualities';
-
-export function playerTrackFromEntry(entry: MediaEntry): PlayerTrack {
-  return {
-    id: entry.id,
-    title: entry.title,
-    artist: entry.artist,
-    album: entry.album,
-    kind: entry.kind,
-    durationMs: entry.duration_ms,
-    qualities: entry.qualities,
-    gain: entry.gain,
-    hasWebVideo: entry.has_web_video,
-    hasWebVideo720: entry.has_web_video_720,
-    hasWebVideoLow: entry.has_web_video_low,
-    hasOriginalVideo: entry.has_original_video,
-    originalVideoLabel: entry.original_video_label,
-    allowedQualities: entry.allowed_qualities ?? null,
-  };
-}
-
-export function playerTrackFromQueueItem(item: PlayQueueItem): PlayerTrack {
-  return {
-    id: item.id,
-    title: item.title,
-    artist: item.artist,
-    kind: item.kind,
-    durationMs: item.duration_ms,
-    qualities: [],
-  };
-}
 
 /** 条目默认播放模式：MV 放视频，歌曲放音频。 */
 export function defaultMode(kind: EntryKind): PlayMode {

@@ -1,7 +1,6 @@
 import type { PlayerTrack } from './types';
 import { coverUrl } from '../utils/media';
 import { snapshot, onQueueUpdate } from './state';
-
 import { activeEl } from './media';
 
 /* ------------------------------ Media Session ------------------------------ */

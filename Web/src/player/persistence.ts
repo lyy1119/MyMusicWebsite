@@ -1,9 +1,6 @@
 import type { PlayerTrack, PlayMode } from './types';
-
 import type { PlayQueueItem } from '../api/types';
-
-import { activeEl } from './media';
-
+import { activeEl, pending } from './media';
 import { snapshot } from './state';
 
 /* ------------------------------ 播放会话（刷新续播） ------------------------------ */
@@ -50,7 +47,7 @@ export function readSavedSession(): SavedPlaybackSession | null {
 export function persistPlaybackSession(): void {
   try {
     const media = activeEl();
-    const position = snapshot.current && Number.isFinite(media.currentTime) ? media.currentTime : 0;
+    const position = snapshot.current ? pending.seekSec ?? (Number.isFinite(media.currentTime) ? media.currentTime : 0) : 0;
     const payload: SavedPlaybackSession = {
       current: snapshot.current,
       mode: snapshot.mode,

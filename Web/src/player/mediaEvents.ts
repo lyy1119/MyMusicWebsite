@@ -1,12 +1,11 @@
 import type { PlayMode } from './types';
 import { pending, clampSeekTarget } from './media';
 import { applyVideoAspect } from './video';
-import { applyGain } from './audioGraph';
+import { applyAudioParams } from './audioGraph';
 import { report } from './history';
 import { persistPlaybackSession } from './persistence';
 import { setMediaPlaybackState, updateMediaSession, syncPositionState } from './mediaSession';
 import { pickShuffleIndex } from './queue';
-
 import { snapshot, update } from './state';
 
 /** ended 兜底：离结尾还差 1 秒以上的 ended 视为误触发。 */
@@ -70,7 +69,7 @@ export function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode, goToInd
   media.addEventListener('play', () => {
     if (!isActive()) return;
     // 用户手势后恢复 AudioContext 并确保增益仍生效
-    applyGain(snapshot.current?.gain);
+    if (snapshot.current) applyAudioParams(snapshot.current);
     update({ playing: true });
     setMediaPlaybackState('playing');
     persistPlaybackSession();
