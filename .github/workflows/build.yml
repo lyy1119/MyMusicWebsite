@@ -24,8 +24,34 @@ env:
   IMAGE_NAME: ghcr.io/lyy1119/mymusicwebsite
 
 jobs:
+  # 标签没有所属分支，构建前检查提交是否已进入 main 的历史。
+  check-ref:
+    name: 检查发布来源
+    if: "!github.event.deleted && (github.ref_type != 'tag' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        if: github.ref_type == 'tag'
+        with:
+          fetch-depth: 0
+      - name: 确认标签指向 main 上的提交
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::标签指向的提交尚未进入 main，停止构建和发布"
+            exit 1
+          fi
+      - name: 普通分支构建
+        if: github.ref_type != 'tag'
+        run: echo "分支构建不发布版本"
+
   # ---------------------------------------------------------------- 单测
   test:
+    needs: check-ref
     name: 单元测试
     runs-on: ubuntu-latest
     steps:
@@ -215,6 +241,7 @@ jobs:
   # ---------------------------------------------------------------- Rainmeter 桌面歌词插件
   # Windows 平台的插件 DLL + 皮肤：与二进制/前端一样作为产物上传，并进入 Release
   rainmeter:
+    needs: check-ref
     name: 构建 Rainmeter 插件与皮肤
     runs-on: windows-latest
     steps:
