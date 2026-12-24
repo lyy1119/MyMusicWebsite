@@ -23,10 +23,12 @@ const relationTableDDL = `CREATE TABLE media_relations (
     CHECK (role =  'audio' OR quality IS NULL)
 )`
 
+const singleRelationIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)
+		WHERE role IN ('video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_medium', 'cover_small')`
+
 var relationIndexDDL = []string{
 	`CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality) WHERE role = 'audio'`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)
-		WHERE role IN ('video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_medium', 'cover_small')`,
+	singleRelationIndex,
 	`CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_primary ON media_relations(entry_id) WHERE is_primary = 1`,
 	`CREATE INDEX IF NOT EXISTS ix_relations_file ON media_relations(file_id)`,
 }

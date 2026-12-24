@@ -282,9 +282,9 @@ CREATE TABLE IF NOT EXISTS media_relations (
 -- 同一实体每种音质（按 source 区分）仅一条：
 -- Hi-Res 源会同时存在「原声（upload）」与「1500kbps 转码（transcoded）」两条 hires
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality, source) WHERE role = 'audio';
--- 视频/歌词/大封面/小封面各仅一条
+-- 视频各版本、歌词、封面各尺寸分别仅一条
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)
-    WHERE role IN ('video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_small');
+    WHERE role IN ('video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_medium', 'cover_small');
 -- 每个实体只有一个主音轨
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_primary ON media_relations(entry_id) WHERE is_primary = 1;
 CREATE INDEX IF NOT EXISTS ix_relations_file ON media_relations(file_id);

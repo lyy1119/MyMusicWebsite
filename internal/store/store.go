@@ -64,6 +64,10 @@ func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 // 建表语句全是 CREATE TABLE IF NOT EXISTS，因此旧库缺失的表/索引/触发器会被自动补齐，
 // 之后再跑列级（ALTER）与约束级（重建表）的增量迁移。
 func (s *Store) Migrate(ctx context.Context, schema string) error {
+	// 旧库可能已有重复中图且索引缺失，先修复再执行含唯一索引的 schema。
+	if err := s.repairRelationIndexes(ctx); err != nil {
+		return fmt.Errorf("repair relation indexes: %w", err)
+	}
 	if _, err := s.db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("apply schema: %w", err)
 	}

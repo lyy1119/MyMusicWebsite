@@ -7,7 +7,9 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -163,5 +165,101 @@ func TestCoverDownloadDisposition(t *testing.T) {
 	rec = env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/cover?size=large", nil, tok)
 	if got := rec.Header().Get("Content-Disposition"); got != "" {
 		t.Fatalf("普通封面请求不应带 Content-Disposition，实际 %q", got)
+	}
+}
+
+func TestInvalidCoverKeepsOldSet(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.mkUser("keep", "keeper", "keep@example.com", "user", "pass12345")
+	tok := env.login("keeper", "pass12345")
+	good := env.mkFile("good", "sha-good", "image", "image/png")
+	bad := env.mkFile("broken", "sha-broken", "image", "image/png")
+	if err := writeMediaFile(env, bad.StoragePath, 64); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(env.srv.cfg.MediaRoot, good.StoragePath), makePNG(t, 600), 0644); err != nil {
+		t.Fatal(err)
+	}
+	e := env.mkEntry("keep-entry", owner.ID, "keep", "global")
+	for _, id := range []string{good.ID, bad.ID} {
+		rec := env.do(http.MethodPatch, "/api/media/entries/"+e.ID, map[string]any{"cover_file_id": id}, tok)
+		if (id == good.ID && rec.Code != 200) || (id == bad.ID && rec.Code != 422) {
+			t.Fatalf("%s: %d %s", id, rec.Code, rec.Body.String())
+		}
+	}
+	e, err := env.st.GetEntry(t.Context(), e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"cover_large", "cover_medium", "cover_small"} {
+		if !hasCoverRole(e, role) {
+			t.Errorf("lost %s", role)
+		}
+	}
+}
+
+// 与真实音频转码测试共用 MMW_TEST_FFMPEG 开关。
+func TestRegenerateMVCover(t *testing.T) {
+	if os.Getenv("MMW_TEST_FFMPEG") != "1" {
+		t.Skip("set MMW_TEST_FFMPEG=1 for real video frames")
+	}
+	env := newTestEnv(t)
+	owner := env.mkUser("mv", "mvowner", "mv@example.com", "user", "pass12345")
+	tok := env.login("mvowner", "pass12345")
+	video := env.mkFile("clip.mp4", "sha-clip", "video", "video/mp4")
+	path := filepath.Join(env.srv.cfg.MediaRoot, video.StoragePath)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=320x240:d=1", "-c:v", "mpeg4", path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	e, err := env.st.CreateEntry(t.Context(), store.Entry{ID: "mv-test", Kind: "mv", Title: "test", OwnerID: owner.ID, Visibility: "global", Status: "ready"},
+		[]store.NewRelation{{FileID: video.ID, Role: "video", Source: "upload", IsPrimary: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := env.srv.coverRelationsFromRaw(t.Context(), owner.ID, makePNG(t, 600), "upload")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.st.ReplaceCoverRelations(t.Context(), e.ID, old); err != nil {
+		t.Fatal(err)
+	}
+	url := "/api/media/entries/" + e.ID + "/cover"
+	etag := env.do("GET", url+"?size=medium", nil, "").Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("missing ETag")
+	}
+	for _, action := range []string{"regenerate", "regenerate", "extract"} {
+		rec := env.do("POST", url+"/"+action, nil, tok)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", action, rec.Code, rec.Body.String())
+		}
+		updated, err := env.st.GetEntry(t.Context(), e.ID)
+		if err != nil || len(updated.Relations) != 4 {
+			t.Fatalf("expected video and three covers: %v %+v", err, updated.Relations)
+		}
+		for size, px := range map[string]int{"large": 512, "medium": 128, "small": 64} {
+			rec = env.do("GET", url+"?size="+size, nil, "")
+			w, h := pngBounds(t, rec.Body.Bytes())
+			if w != px || h != px {
+				t.Fatalf("%s: %dx%d", size, w, h)
+			}
+		}
+		req := httptest.NewRequest("GET", url+"?size=medium", nil)
+		req.Header.Set("If-None-Match", etag)
+		rec = httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		if rec.Code != 200 || rec.Header().Get("ETag") == etag {
+			t.Fatal("old medium still cached")
+		}
+	}
+	for _, r := range old {
+		f, err := env.st.GetFile(t.Context(), r.FileID)
+		if err != nil || f.RefCount != 0 {
+			t.Fatalf("stale %s: refs=%d %v", r.Role, f.RefCount, err)
+		}
 	}
 }

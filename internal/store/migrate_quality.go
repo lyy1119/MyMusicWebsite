@@ -25,12 +25,13 @@ const relationTableDDLv5 = `CREATE TABLE media_relations (
     CHECK (role =  'audio' OR quality IS NULL)
 )`
 
+const audioRelationIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality, source) WHERE role = 'audio'`
+
 // relationIndexDDLv5：同一档位允许「原声 + 转码产物」并存（Hi-Res 源会再转一个 1500kbps 的 Hi-Res），
 // 因此唯一键加上 source。
 var relationIndexDDLv5 = []string{
-	`CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality, source) WHERE role = 'audio'`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)
-		WHERE role IN ('video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_medium', 'cover_small')`,
+	audioRelationIndex,
+	singleRelationIndex,
 	`CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_primary ON media_relations(entry_id) WHERE is_primary = 1`,
 	`CREATE INDEX IF NOT EXISTS ix_relations_file ON media_relations(file_id)`,
 }
@@ -48,9 +49,7 @@ func (s *Store) migrateQualityTiers(ctx context.Context) error {
 		return err
 	}
 	if strings.Contains(ddl.String, "'standard'") && strings.Contains(ddl.String, "original_quality") {
-		// 已是新结构；唯一索引可能还是旧的，幂等重建一次
-		_, err := s.db.ExecContext(ctx, relationIndexDDLv5[0])
-		return err
+		return nil // 索引在执行 schema 前单独核对
 	}
 
 	hasOriginal, err := s.hasColumn(ctx, "media_relations", "original_quality")
