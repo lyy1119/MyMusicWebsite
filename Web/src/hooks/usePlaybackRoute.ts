@@ -21,7 +21,7 @@ import { hasVideoRelation } from '../utils/media';
 import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 
-export function usePlayEntry(id: string) {
+export function usePlaybackRoute(id: string) {
   // 'POP' = 浏览器前进/后退（含直接打开页面）；用来判断这次进入是不是历史导航
   const navigationType = useNavigationType();
   const location = useLocation();

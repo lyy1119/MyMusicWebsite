@@ -28,7 +28,7 @@ flowchart TD
 | player.ts | 统一起播、恢复、暂停、停止、上下首和队列操作的协调 |
 | types.ts、metadata.ts | 快照与音频参数类型、API 摘要到 PlayerTrack 的唯一映射、增益校验 |
 | queue.ts、playback.ts | 队列创建与移除策略、随机下标、默认档位、菜单及流地址 |
-| usePlayEntry.ts、intent.ts | 页面交互、显式播放意图、切歌从头播放标记 |
+| usePlaybackRoute.ts、intent.ts | 页面交互、显式播放意图、切歌从头播放标记 |
 | media.ts、mediaEvents.ts | 媒体元素、真实时钟、seek、加载完成、播放结束与错误 |
 | audioGraph.ts、controls.ts | Web Audio 节点复用、用户音量、音质和循环方式 |
 | state.ts、hooks.ts | 快照、订阅、切歌通知、useSyncExternalStore 与视频容器认领 |
@@ -76,6 +76,6 @@ flowchart LR
 
 最近核实于 2026-12-24
 
-[播放页](../../Web/src/pages/PlayPage.tsx) 负责组合界面与绑定操作。修改进入页面时的续播和换曲导航看 [usePlayEntry](../../Web/src/hooks/usePlayEntry.ts)，修改歌词加载和切歌取消看 [usePlayLyrics](../../Web/src/hooks/usePlayLyrics.ts)，修改布局与全屏看 [usePlayLayout](../../Web/src/hooks/usePlayLayout.ts)。页面仍通过播放器公共接口控制播放。
+[播放页](../../Web/src/pages/PlayPage.tsx) 负责组合界面与绑定操作。修改进入页面时的续播和换曲导航看 [usePlaybackRoute](../../Web/src/hooks/usePlaybackRoute.ts)，修改歌词加载和切歌取消看 [usePlayLyrics](../../Web/src/hooks/usePlayLyrics.ts)，修改布局与全屏看 [usePlayLayout](../../Web/src/hooks/usePlayLayout.ts)。媒体库点击播放时使用 [usePlayEntry](../../Web/src/player/usePlayEntry.ts)。页面仍通过播放器公共接口控制播放。
 
 Rainmeter 的导出函数留在 `MyMusicLyrics.cpp`，连接生命周期由 `BridgeService.cpp` 管理，帧收发与握手见 `WebSocket.cpp` 和 `WebSocketHandshake.h`，歌词状态与时间外推见 `PlaybackState.cpp`。构建时使用 [CMake 工程](../../Rainmeter/dll/CMakeLists.txt) 编译所有源文件。

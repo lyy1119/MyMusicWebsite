@@ -44,7 +44,7 @@ import { useGoBack } from '../utils/navigation';
 import { usePageMeta } from '../utils/meta';
 import { usePlayFit } from '../utils/usePlayFit';
 
-import { usePlayEntry } from '../hooks/usePlayEntry';
+import { usePlaybackRoute } from '../hooks/usePlaybackRoute';
 import { usePlayLyrics } from '../hooks/usePlayLyrics';
 import { usePlayLayout } from '../hooks/usePlayLayout';
 
@@ -71,7 +71,7 @@ export function PlayPage() {
   const navigate = useNavigate();
   const player = usePlayer();
 
-  const { entry, loading, error, seekDraft, setSeekDraft, autoAdvanceRef, contextRef } = usePlayEntry(id);
+  const { entry, loading, error, seekDraft, setSeekDraft, autoAdvanceRef, contextRef } = usePlaybackRoute(id);
   const playRef = useRef<HTMLDivElement | null>(null);
   const [addingToPlaylist, setAddingToPlaylist] = useState(false);
   const [downloading, setDownloading] = useState(false);
