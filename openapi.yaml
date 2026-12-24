@@ -1072,7 +1072,7 @@ paths:
       summary: 创建媒资条目（歌曲或 MV）
       description: |
         基于已上传的文件创建逻辑实体。可要求后台异步执行：视频分离音频（默认开启）、
-        多档音质转码、封面抽取与双尺寸生成、meta 解析；返回时条目状态为 processing，
+        多档音质转码、封面抽取与三尺寸生成、meta 解析；返回时条目状态为 processing，
         进度通过任务接口查询。
       operationId: createMediaEntry
       x-roles: [admin, user]
@@ -1099,7 +1099,7 @@ paths:
     get:
       tags: [Media]
       summary: 媒资条目详情
-      description: 含全部音质、MV、歌词与双尺寸封面的关联信息。
+      description: 含全部音质、MV、歌词与三尺寸封面的关联信息。
       operationId: getMediaEntry
       responses:
         '200':
@@ -1314,6 +1314,46 @@ paths:
         '404': {description: 条目、档位或文件不存在}
         '422': {description: 指定的 kind 不合法}
 
+  /api/media/entries/{entryId}/cover/regenerate:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    post:
+      tags: [Media]
+      summary: 从视频首帧重新生成封面
+      operationId: regenerateEntryCover
+      description: 仅所有者或管理员可操作。替换大、中、小三档封面关联，失败时保留原关联。
+      responses:
+        '200':
+          description: 更新后的条目
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaEntry'}
+        '401': {description: 需要登录}
+        '403': {description: 无权限}
+        '404': {description: 条目不存在}
+        '422': {description: 无法生成封面}
+        '500': {description: 读取或写入失败}
+
+  /api/media/entries/{entryId}/cover/extract:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    post:
+      tags: [Media]
+      summary: 重新提取源文件封面
+      operationId: extractEntryCover
+      description: 仅所有者或管理员可操作。替换大、中、小三档封面关联，失败时保留原关联。
+      responses:
+        '200':
+          description: 更新后的条目
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MediaEntry'}
+        '401': {description: 需要登录}
+        '403': {description: 无权限}
+        '404': {description: 条目不存在}
+        '422': {description: 无法生成封面}
+        '500': {description: 读取或写入失败}
+
   /api/media/entries/{entryId}/cover:
     parameters:
       - $ref: '#/components/parameters/EntryIdParam'
@@ -1325,8 +1365,8 @@ paths:
       parameters:
         - name: size
           in: query
-          schema: {type: string, enum: [large, small], default: large}
-          description: large = 512x512，small = 64x64
+          schema: {type: string, enum: [large, medium, small], default: large}
+          description: large = 512x512，medium = 128x128，small = 64x64
         - name: download
           in: query
           schema: {type: string, enum: ['1']}
@@ -1336,12 +1376,15 @@ paths:
           description: 图片
           headers:
             Cache-Control:
-              schema: {type: string, example: public, max-age=31536000, immutable}
+              schema: {type: string, example: 'public, no-cache'}
+            ETag:
+              schema: {type: string}
           content:
             image/png:
               schema: {type: string, format: binary}
             image/jpeg:
               schema: {type: string, format: binary}
+        '304': {description: 封面内容未变}
         '404': {$ref: '#/components/responses/NotFound'}
 
   /api/media/entries/{entryId}/lyrics:
@@ -2450,7 +2493,7 @@ components:
         duration_ms: {type: [integer, 'null']}
         bitrate_kbps: {type: [integer, 'null']}
         codec: {type: [string, 'null']}
-        has_cover: {type: boolean, description: 是否有内嵌封面可自动生成两种尺寸}
+        has_cover: {type: boolean, description: 是否有内嵌封面可自动生成三种尺寸}
         source:
           type: string
           enum: [tag, filename, none]
@@ -2601,7 +2644,7 @@ components:
         parse_cover:
           type: boolean
           default: true
-          description: 自动解析封面并生成 512/64 两种尺寸
+          description: 自动解析封面并生成 512/128/64 三种尺寸
 
     UpdateMediaEntryRequest:
       type: object
@@ -2619,8 +2662,8 @@ components:
         cover_file_id:
           type: string
           description: |
-            封面：传已上传图片的 file id 表示替换（会重新渲染大图/小图并按 sha256 去重入库）；
-            传空串表示移除封面
+            传已上传图片的 file id 替换封面，重新渲染大、中、小图并按 SHA-256 去重。
+            传空串表示移除封面。不能同时指定 cover_from_entry_id。
         cover_from_entry_id:
           type: string
           description: |

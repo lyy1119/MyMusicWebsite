@@ -321,7 +321,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
-// resolveCover 生成两种尺寸的封面文件并返回关联。
+// resolveCover 生成三种尺寸的封面文件并返回关联。
 func (s *Server) resolveCover(r *http.Request, ownerID, coverFileID string, audio store.File, hasEmbedded bool) ([]store.NewRelation, error) {
 	var raw []byte
 
@@ -349,40 +349,7 @@ func (s *Server) resolveCover(r *http.Request, ownerID, coverFileID string, audi
 		return nil, nil
 	}
 
-	img, _, err := media.DecodeImage(raw)
-	if err != nil {
-		return nil, fmt.Errorf("封面解码失败: %w", err)
-	}
-	large, err := media.RenderCover(img, media.CoverLargeSize)
-	if err != nil {
-		return nil, err
-	}
-	medium, err := media.RenderCover(img, media.CoverMediumSize)
-	if err != nil {
-		return nil, err
-	}
-	small, err := media.RenderCover(img, media.CoverSmallSize)
-	if err != nil {
-		return nil, err
-	}
-
-	largeFile, err := s.registerGeneratedBytes(r, ownerID, "cover_large"+large.Ext, large.Data, large.MIME)
-	if err != nil {
-		return nil, err
-	}
-	mediumFile, err := s.registerGeneratedBytes(r, ownerID, "cover_medium"+medium.Ext, medium.Data, medium.MIME)
-	if err != nil {
-		return nil, err
-	}
-	smallFile, err := s.registerGeneratedBytes(r, ownerID, "cover_small"+small.Ext, small.Data, small.MIME)
-	if err != nil {
-		return nil, err
-	}
-	return []store.NewRelation{
-		{FileID: largeFile.ID, Role: "cover_large", Source: "extracted"},
-		{FileID: mediumFile.ID, Role: "cover_medium", Source: "extracted"},
-		{FileID: smallFile.ID, Role: "cover_small", Source: "extracted"},
-	}, nil
+	return s.coverRelationsFromRaw(r.Context(), ownerID, raw, "extracted")
 }
 
 // extractAudioFromVideo 用 ffmpeg 抽出音频，落盘并入库。
@@ -403,29 +370,6 @@ func (s *Server) extractAudioFromVideo(r *http.Request, video store.File, ownerI
 		return store.File{}, err
 	}
 	return s.registerGeneratedPath(r, ownerID, "audio.m4a", tmpPath, "audio/mp4", "audio")
-}
-
-// registerGeneratedBytes 把内存中的生成物（封面）落成物理文件并入库。
-func (s *Server) registerGeneratedBytes(r *http.Request, ownerID, name string, data []byte, mimeType string) (store.File, error) {
-	if int64(len(data)) > maxEntryFileBytes {
-		return store.File{}, fmt.Errorf("生成文件过大")
-	}
-	sum := sha256.Sum256(data)
-	sha := hex.EncodeToString(sum[:])
-
-	if existing, err := s.store.GetFileBySHA(r.Context(), sha); err == nil {
-		return existing, nil
-	}
-	ext := strings.ToLower(filepath.Ext(name))
-	rel := media.ContentPath(sha, ext)
-	dest := filepath.Join(s.cfg.MediaRoot, rel)
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return store.File{}, err
-	}
-	if err := os.WriteFile(dest, data, 0o644); err != nil {
-		return store.File{}, err
-	}
-	return s.insertGeneratedFile(r, ownerID, name, mimeType, media.KindFor(name, mimeType), rel, int64(len(data)), sha)
 }
 
 // registerGeneratedPath 把磁盘上的生成物（抽出的音轨）落成物理文件并入库。
@@ -592,6 +536,10 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		allowedQualitiesJSON = &encoded
 	}
 
+	if body.CoverFromEntryID != nil && body.CoverFileID != nil {
+		writeProblem(w, http.StatusUnprocessableEntity, "封面设置失败", "请只指定一种封面来源")
+		return
+	}
 	// 封面：取用另一个可见条目的封面（不复制文件，直接复用同一份，引用计数 +1）
 	if body.CoverFromEntryID != nil {
 		if err := s.adoptCoverFromEntry(r, id, *body.CoverFromEntryID, userFrom(r)); err != nil {
@@ -600,7 +548,7 @@ func (s *Server) handleUpdateEntry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 封面：替换成指定图片（空字符串表示移除）。大图/小图都按 sha256 去重入库。
+	// 封面：替换成指定图片（空字符串表示移除）。大、中、小图都按 sha256 去重入库。
 	if body.CoverFileID != nil {
 		if err := s.replaceCover(r, id, current.OwnerID, *body.CoverFileID); err != nil {
 			writeProblem(w, http.StatusUnprocessableEntity, "封面更新失败", err.Error())
@@ -796,7 +744,9 @@ func (s *Server) handleEntryCover(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "封面路径异常", err.Error())
 		return
 	}
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	// 同一条目 URL 可更换封面，按内容校验缓存。
+	w.Header().Set("Cache-Control", "public, no-cache")
+	w.Header().Set("ETag", `"`+target.SHA256+`"`)
 	w.Header().Set("Content-Type", target.MimeType)
 	// ?download=1：作为附件下载（文件名「标题 - 封面.ext」）
 	if r.URL.Query().Get("download") == "1" {
@@ -1209,7 +1159,7 @@ func (s *Server) insertGeneratedFileCtx(ctx context.Context, ownerID, name, mime
 	return s.store.CreateFile(ctx, f)
 }
 
-// registerGeneratedBytesCtx 与 registerGeneratedBytes 相同，但接受 context（后台任务用）。
+// registerGeneratedBytesCtx 按内容去重并登记封面文件。
 func (s *Server) registerGeneratedBytesCtx(ctx context.Context, ownerID, name string, data []byte, mimeType string) (store.File, error) {
 	if int64(len(data)) > maxEntryFileBytes {
 		return store.File{}, fmt.Errorf("生成文件过大")
@@ -1229,223 +1179,11 @@ func (s *Server) registerGeneratedBytesCtx(ctx context.Context, ownerID, name st
 	if err := os.WriteFile(dest, data, 0o644); err != nil {
 		return store.File{}, err
 	}
-	return s.insertGeneratedFileCtx(ctx, ownerID, name, mimeType, media.KindFor(name, mimeType), rel, int64(len(data)), sha)
-}
-
-// videoCoverRelations 用视频首帧生成 1:1 封面（大图 + 小图），都按 sha256 去重入库。
-func (s *Server) videoCoverRelations(ctx context.Context, ownerID string, video store.File) ([]store.NewRelation, error) {
-	if !media.FFmpegAvailable() {
-		return nil, media.ErrFFmpegUnavailable
+	file, err := s.insertGeneratedFileCtx(ctx, ownerID, name, mimeType, media.KindFor(name, mimeType), rel, int64(len(data)), sha)
+	if errors.Is(err, store.ErrConflict) {
+		return s.store.GetFileBySHA(ctx, sha)
 	}
-	src, err := s.absMediaPath(video.StoragePath)
-	if err != nil {
-		return nil, err
-	}
-	tmp, err := os.CreateTemp(s.uploadTmp, "coverframe-*.jpg")
-	if err != nil {
-		return nil, err
-	}
-	tmpPath := tmp.Name()
-	_ = tmp.Close()
-	defer os.Remove(tmpPath)
-
-	if err := media.GenerateCoverFromVideo(ctx, src, tmpPath, media.CoverLargeSize); err != nil {
-		return nil, err
-	}
-	raw, err := os.ReadFile(tmpPath)
-	if err != nil {
-		return nil, err
-	}
-	img, _, err := media.DecodeImage(raw)
-	if err != nil {
-		return nil, err
-	}
-	large, err := media.RenderCover(img, media.CoverLargeSize)
-	if err != nil {
-		return nil, err
-	}
-	medium, err := media.RenderCover(img, media.CoverMediumSize)
-	if err != nil {
-		return nil, err
-	}
-	small, err := media.RenderCover(img, media.CoverSmallSize)
-	if err != nil {
-		return nil, err
-	}
-
-	largeFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_large"+large.Ext, large.Data, large.MIME)
-	if err != nil {
-		return nil, err
-	}
-	mediumFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_medium"+medium.Ext, medium.Data, medium.MIME)
-	if err != nil {
-		return nil, err
-	}
-	smallFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_small"+small.Ext, small.Data, small.MIME)
-	if err != nil {
-		return nil, err
-	}
-	// source 用 extracted：表示由源视频派生出来的（CHECK 约束里已有的取值）
-	return []store.NewRelation{
-		{FileID: largeFile.ID, Role: "cover_large", Source: "extracted"},
-		{FileID: mediumFile.ID, Role: "cover_medium", Source: "extracted"},
-		{FileID: smallFile.ID, Role: "cover_small", Source: "extracted"},
-	}, nil
-}
-
-// replaceCover 把条目的封面替换为指定图片文件（空字符串表示移除）。
-// 会重新渲染大图/小图两份，并按 sha256 去重入库——封面和其它资源一样都走 files 表。
-func (s *Server) replaceCover(r *http.Request, entryID, ownerID, imageFileID string) error {
-	for _, role := range []string{"cover_large", "cover_medium", "cover_small"} {
-		if err := s.store.DeleteEntryRelationsByRole(r.Context(), entryID, role); err != nil {
-			return err
-		}
-	}
-	if imageFileID == "" {
-		return nil
-	}
-
-	img, err := s.store.GetFile(r.Context(), imageFileID)
-	if err != nil {
-		return fmt.Errorf("封面文件不存在")
-	}
-	if img.Kind != "image" {
-		return fmt.Errorf("只能使用图片作为封面")
-	}
-	abs, err := s.absMediaPath(img.StoragePath)
-	if err != nil {
-		return err
-	}
-	raw, err := os.ReadFile(abs)
-	if err != nil {
-		return err
-	}
-	decoded, _, err := media.DecodeImage(raw)
-	if err != nil {
-		return fmt.Errorf("封面解码失败")
-	}
-	large, err := media.RenderCover(decoded, media.CoverLargeSize)
-	if err != nil {
-		return err
-	}
-	medium, err := media.RenderCover(decoded, media.CoverMediumSize)
-	if err != nil {
-		return err
-	}
-	small, err := media.RenderCover(decoded, media.CoverSmallSize)
-	if err != nil {
-		return err
-	}
-	largeFile, err := s.registerGeneratedBytes(r, ownerID, "cover_large"+large.Ext, large.Data, large.MIME)
-	if err != nil {
-		return err
-	}
-	mediumFile, err := s.registerGeneratedBytes(r, ownerID, "cover_medium"+medium.Ext, medium.Data, medium.MIME)
-	if err != nil {
-		return err
-	}
-	smallFile, err := s.registerGeneratedBytes(r, ownerID, "cover_small"+small.Ext, small.Data, small.MIME)
-	if err != nil {
-		return err
-	}
-	for _, rel := range []store.NewRelation{
-		{FileID: largeFile.ID, Role: "cover_large", Source: "upload"},
-		{FileID: mediumFile.ID, Role: "cover_medium", Source: "upload"},
-		{FileID: smallFile.ID, Role: "cover_small", Source: "upload"},
-	} {
-		if err := s.store.AddRelation(r.Context(), entryID, rel); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// adoptCoverFromEntry 把「某个用户可见的条目」的封面设为当前条目的封面。
-// 权限标准就是「看得见」：能访问到对方条目（自己 / 管理员 / shared / global）即可取用。
-// 不复制图片文件，直接复用同一份 files 记录，引用计数 +1，所以不会额外占用空间。
-func (s *Server) adoptCoverFromEntry(r *http.Request, targetID, sourceID string, user *store.User) error {
-	source, err := s.store.GetEntry(r.Context(), sourceID)
-	if err != nil {
-		return fmt.Errorf("来源作品不存在")
-	}
-	if err := s.canSeeEntry(user, source); err != nil {
-		return fmt.Errorf("看不到该作品的封面")
-	}
-
-	var large, medium, small *store.Relation
-	for i := range source.Relations {
-		switch source.Relations[i].Role {
-		case "cover_large":
-			large = &source.Relations[i]
-		case "cover_medium":
-			medium = &source.Relations[i]
-		case "cover_small":
-			small = &source.Relations[i]
-		}
-	}
-	if large == nil {
-		return fmt.Errorf("来源作品没有封面")
-	}
-
-	for _, role := range []string{"cover_large", "cover_medium", "cover_small"} {
-		if err := s.store.DeleteEntryRelationsByRole(r.Context(), targetID, role); err != nil {
-			return err
-		}
-	}
-	if err := s.store.AddRelation(r.Context(), targetID, store.NewRelation{
-		FileID: large.File.ID, Role: "cover_large", Source: "replaced",
-	}); err != nil {
-		return err
-	}
-	if medium != nil {
-		if err := s.store.AddRelation(r.Context(), targetID, store.NewRelation{
-			FileID: medium.File.ID, Role: "cover_medium", Source: "replaced",
-		}); err != nil {
-			return err
-		}
-	}
-	if small != nil {
-		if err := s.store.AddRelation(r.Context(), targetID, store.NewRelation{
-			FileID: small.File.ID, Role: "cover_small", Source: "replaced",
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// regenerateVideoCover 用条目对应视频的首帧重新生成封面（手动触发 / 批量补齐共用）。
-func (s *Server) regenerateVideoCover(ctx context.Context, entryID, ownerID string) error {
-	entry, err := s.store.GetEntry(ctx, entryID)
-	if err != nil {
-		return err
-	}
-	var video *store.File
-	for i := range entry.Relations {
-		if entry.Relations[i].Role == "video" {
-			video = &entry.Relations[i].File
-			break
-		}
-	}
-	if video == nil {
-		return fmt.Errorf("该条目没有视频，无法生成首帧封面")
-	}
-	rels, err := s.videoCoverRelations(ctx, ownerID, *video)
-	if err != nil {
-		return err
-	}
-	if err := s.store.DeleteEntryRelationsByRole(ctx, entryID, "cover_large"); err != nil {
-		return err
-	}
-	if err := s.store.DeleteEntryRelationsByRole(ctx, entryID, "cover_small"); err != nil {
-		return err
-	}
-	for _, rel := range rels {
-		if err := s.store.AddRelation(ctx, entryID, rel); err != nil {
-			return err
-		}
-	}
-	return nil
+	return file, err
 }
 
 // handleRegenerateCover 手动触发：用视频首帧重新生成封面。
@@ -1792,9 +1530,8 @@ func (s *Server) ensureCoverMedium(r *http.Request, e store.Entry) (*store.Relat
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.AddRelation(r.Context(), e.ID, store.NewRelation{
-		FileID: file.ID, Role: "cover_medium", Source: "replaced",
-	}); err != nil {
+	added, err := s.store.AddMediumForLarge(r.Context(), e.ID, large.ID, file.ID)
+	if err != nil || !added {
 		return nil, err
 	}
 	rel := store.Relation{File: file, Role: "cover_medium"}

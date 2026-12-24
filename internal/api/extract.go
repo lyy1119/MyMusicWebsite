@@ -40,58 +40,6 @@ func sourceFileOf(entry store.Entry) (store.File, bool) {
 	return store.File{}, false
 }
 
-// coverRelationsFromRaw 把一张原始图片渲染成大/中/小三份封面并入库。
-func (s *Server) coverRelationsFromRaw(ctx context.Context, ownerID string, raw []byte) ([]store.NewRelation, error) {
-	img, _, err := media.DecodeImage(raw)
-	if err != nil {
-		return nil, fmt.Errorf("封面解码失败: %w", err)
-	}
-	large, err := media.RenderCover(img, media.CoverLargeSize)
-	if err != nil {
-		return nil, err
-	}
-	medium, err := media.RenderCover(img, media.CoverMediumSize)
-	if err != nil {
-		return nil, err
-	}
-	small, err := media.RenderCover(img, media.CoverSmallSize)
-	if err != nil {
-		return nil, err
-	}
-	largeFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_large"+large.Ext, large.Data, large.MIME)
-	if err != nil {
-		return nil, err
-	}
-	mediumFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_medium"+medium.Ext, medium.Data, medium.MIME)
-	if err != nil {
-		return nil, err
-	}
-	smallFile, err := s.registerGeneratedBytesCtx(ctx, ownerID, "cover_small"+small.Ext, small.Data, small.MIME)
-	if err != nil {
-		return nil, err
-	}
-	return []store.NewRelation{
-		{FileID: largeFile.ID, Role: "cover_large", Source: "extracted"},
-		{FileID: mediumFile.ID, Role: "cover_medium", Source: "extracted"},
-		{FileID: smallFile.ID, Role: "cover_small", Source: "extracted"},
-	}, nil
-}
-
-// replaceCoverRelations 用给定的关系替换条目现有的全部封面关联。
-func (s *Server) replaceCoverRelations(ctx context.Context, entryID string, rels []store.NewRelation) error {
-	for _, role := range []string{"cover_large", "cover_medium", "cover_small"} {
-		if err := s.store.DeleteEntryRelationsByRole(ctx, entryID, role); err != nil {
-			return err
-		}
-	}
-	for _, rel := range rels {
-		if err := s.store.AddRelation(ctx, entryID, rel); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // extractCoverFromSource 从源文件提取封面：
 // 歌曲 → 音频文件内嵌封面；MV → 视频首帧（没有内嵌封面时也走首帧）。
 func (s *Server) extractCoverFromSource(ctx context.Context, entry store.Entry) ([]store.NewRelation, error) {
@@ -108,7 +56,7 @@ func (s *Server) extractCoverFromSource(ctx context.Context, entry store.Entry) 
 		if !ok || len(tags.Picture) == 0 {
 			return nil, fmt.Errorf("源音频里没有内嵌封面")
 		}
-		return s.coverRelationsFromRaw(ctx, entry.OwnerID, tags.Picture)
+		return s.coverRelationsFromRaw(ctx, entry.OwnerID, tags.Picture, "extracted")
 	}
 	return s.videoCoverRelations(ctx, entry.OwnerID, src)
 }
@@ -134,7 +82,7 @@ func (s *Server) handleExtractCover(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusUnprocessableEntity, "提取封面失败", err.Error())
 		return
 	}
-	if err := s.replaceCoverRelations(r.Context(), entry.ID, rels); err != nil {
+	if err := s.store.ReplaceCoverRelations(r.Context(), entry.ID, rels); err != nil {
 		writeProblem(w, http.StatusInternalServerError, "保存封面失败", err.Error())
 		return
 	}

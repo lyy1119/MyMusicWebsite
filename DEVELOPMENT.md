@@ -22,7 +22,7 @@ flowchart TD
 | --- | --- |
 | 查路由、权限或前后端边界 | [系统架构与源码索引](docs/architecture/overview.md) |
 | 改音质档位、FLAC 副本、播放或下载选档 | [音质判定、播放与下载](docs/architecture/audio-quality.md) |
-| 改上传、响度、迁移或排查代理问题 | [媒体数据与处理](docs/architecture/media.md) |
+| 改上传、封面替换、响度、索引迁移或排查代理问题 | [媒体数据与处理](docs/architecture/media.md) |
 | 改队列、音效、系统控制或歌词 | [播放器与桌面扩展](docs/architecture/player.md) |
 | 改构建、发布、Demo 部署或回滚 | [发布与部署](docs/architecture/deployment.md) |
 | 决定是否抽象、拆分或引入依赖 | [设计原则](docs/development/principles.md) |
