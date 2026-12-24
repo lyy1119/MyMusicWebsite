@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useTablePage } from '../hooks/useTablePage';
+import { useCallback, useState } from 'react';
 import {
-  App,
   Button,
   Card,
   Empty,
@@ -17,7 +17,6 @@ import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { listAuditLogs } from '../api/admin';
 import type { AuditLog } from '../api/types';
 import { formatDateTime } from '../utils/format';
-import { getErrorMessage } from '../utils/problem';
 
 interface AuditFilters {
   action?: string;
@@ -46,41 +45,21 @@ function formatJson(value: unknown): string {
 }
 
 export function AuditLogsPage() {
-  const { message } = App.useApp();
 
-  const [items, setItems] = useState<AuditLog[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [actionInput, setActionInput] = useState('');
   const [targetInput, setTargetInput] = useState('');
   const [filters, setFilters] = useState<AuditFilters>({});
 
-  const fetchLogs = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await listAuditLogs({
-        page,
-        page_size: pageSize,
-        action: filters.action,
-        target_type: filters.target_type,
-      });
-      setItems(data.items);
-      setTotal(data.total);
-    } catch (err) {
-      setItems([]);
-      setTotal(0);
-      message.error(getErrorMessage(err, '审计日志加载失败'));
-    } finally {
-      setLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, filters]);
-
-  useEffect(() => {
-    void fetchLogs();
-  }, [fetchLogs]);
+  const readPage = useCallback(() => listAuditLogs({
+      page,
+      page_size: pageSize,
+      action: filters.action,
+      target_type: filters.target_type,
+    }), [page, pageSize, filters]);
+  const { items, total, loading, refresh: fetchLogs } =
+    useTablePage(readPage, '审计日志加载失败');
 
   const applyFilters = () => {
     setPage(1);

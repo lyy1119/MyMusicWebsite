@@ -1,28 +1,29 @@
+import { useTablePage } from '../hooks/useTablePage';
 import { useCallback, useEffect, useState } from 'react';
 import {
   App,
   Button,
   Card,
-  Col,
-  Descriptions,
-  Drawer,
   Empty,
   Flex,
   Form,
   Input,
-  InputNumber,
-  Modal,
   Popconfirm,
-  Row,
   Select,
   Space,
-  Spin,
   Table,
   Tag,
   Typography,
   type TableProps,
 } from 'antd';
-import { CustomerServiceOutlined, DeleteOutlined, PictureOutlined, PlusOutlined, ReloadOutlined, SyncOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import {
+  DeleteOutlined,
+  PictureOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SyncOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
 import {
   batchDeleteEntries,
   deleteEntry,
@@ -38,7 +39,6 @@ import type {
   MediaEntry,
   MediaEntrySummary,
   MediaKind,
-  MediaRelation,
   MediaVisibility,
   UpdateMediaEntryRequest,
 } from '../api/types';
@@ -46,69 +46,25 @@ import { useAuth } from '../auth/useAuth';
 import { EntryCreateModal } from '../components/EntryCreateModal';
 import {
   KIND_FILTER_OPTIONS,
-  RELATION_ROLE_LABELS,
-  RELATION_SOURCE_LABELS,
   EntryKindTag,
   EntryStatusTag,
-  QualityTag,
   QualityTags,
   VISIBILITY_OPTIONS,
   VisibilityTag,
 } from '../components/mediaTags';
-import { useCoverUrl } from '../hooks/useCoverUrl';
-import { formatBytes, formatDateTime, formatDuration } from '../utils/format';
+import { formatDateTime, formatDuration } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
+import { LibraryDetails, CoverThumb } from '../components/LibraryDetails';
+import { LibraryEditModal, type EditFormValues } from '../components/LibraryEditModal';
 
 const DEFAULT_PAGE_SIZE = 20;
 const SORT = '-created_at';
-
-/** 带 Authorization 的封面缩略图（axios → blob → objectURL），无封面时显示占位图标。 */
-function CoverThumb({
-  entryId,
-  coverPath,
-  size = 'small',
-  dimension = 64,
-}: {
-  entryId: string;
-  coverPath: string | null;
-  size?: 'large' | 'small';
-  dimension?: number;
-}) {
-  const url = useCoverUrl(entryId, coverPath, size);
-  const style = { width: dimension, height: dimension };
-
-  if (!url) {
-    return (
-      <div className="cover-thumb cover-thumb-empty" style={style}>
-        <CustomerServiceOutlined />
-      </div>
-    );
-  }
-
-  return <img className="cover-thumb" style={style} src={url} alt="封面" />;
-}
-
-interface EditFormValues {
-  owner_id?: string;
-  title: string;
-  artist?: string;
-  album?: string;
-  genre?: string;
-  release_year?: number | null;
-  track_no?: number | null;
-  description?: string;
-  visibility: MediaVisibility;
-  admin_note?: string;
-}
 
 export function LibraryPage() {
   const { message } = App.useApp();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
 
-  const [entries, setEntries] = useState<MediaEntrySummary[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [keyword, setKeyword] = useState('');
@@ -141,32 +97,16 @@ export function LibraryPage() {
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [editForm] = Form.useForm<EditFormValues>();
 
-  const fetchEntries = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await listEntries({
-        page,
-        page_size: pageSize,
-        q: query || undefined,
-        kind,
-        visibility,
-        sort: SORT,
-      });
-      setEntries(Array.isArray(data.items) ? data.items : []);
-      setTotal(typeof data.total === 'number' ? data.total : 0);
-    } catch (err) {
-      setEntries([]);
-      setTotal(0);
-      message.error(getErrorMessage(err, '媒资库加载失败'));
-    } finally {
-      setLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, query, kind, visibility]);
-
-  useEffect(() => {
-    void fetchEntries();
-  }, [fetchEntries]);
+  const readPage = useCallback(() => listEntries({
+      page,
+      page_size: pageSize,
+      q: query || undefined,
+      kind,
+      visibility,
+      sort: SORT,
+    }), [page, pageSize, query, kind, visibility]);
+  const { items: entries, total, loading, refresh: fetchEntries } =
+    useTablePage(readPage, '媒资库加载失败');
 
   const refreshList = useCallback(async () => {
     if (entries.length === 1 && page > 1) {
@@ -551,70 +491,6 @@ export function LibraryPage() {
     },
   ];
 
-  const relationColumns: TableProps<MediaRelation>['columns'] = [
-    {
-      title: '角色',
-      dataIndex: 'role',
-      key: 'role',
-      width: 130,
-      render: (_, record) => (
-        <Space size={4} wrap>
-          <Tag>{RELATION_ROLE_LABELS[record.role] ?? record.role}</Tag>
-          {record.is_primary && <Tag color="gold">主轨</Tag>}
-        </Space>
-      ),
-    },
-    {
-      title: '音质',
-      dataIndex: 'quality',
-      key: 'quality',
-      width: 90,
-      render: (value: MediaRelation['quality']) =>
-        value ? (
-          <QualityTag quality={value} />
-        ) : (
-          <Typography.Text type="secondary">—</Typography.Text>
-        ),
-    },
-    {
-      title: '大小',
-      key: 'size',
-      width: 100,
-      render: (_, record) => formatBytes(record.file.size_bytes),
-    },
-    {
-      title: 'codec',
-      dataIndex: ['file', 'codec'],
-      key: 'codec',
-      width: 100,
-      render: (value: string | null) => value ?? '—',
-    },
-    {
-      title: 'bitrate',
-      dataIndex: ['file', 'bitrate_kbps'],
-      key: 'bitrate',
-      width: 110,
-      render: (value: number | null) => (value ? `${value} kbps` : '—'),
-    },
-    {
-      title: '时长',
-      key: 'duration',
-      width: 90,
-      render: (_, record) => formatDuration(record.file.duration_ms),
-    },
-    {
-      title: '来源',
-      dataIndex: 'source',
-      key: 'source',
-      width: 90,
-      render: (value: MediaRelation['source']) => (
-        <Typography.Text type="secondary">
-          {RELATION_SOURCE_LABELS[value] ?? value}
-        </Typography.Text>
-      ),
-    },
-  ];
-
   return (
     <Card>
       <Flex justify="space-between" align="center" wrap="wrap" gap={12} className="table-toolbar">
@@ -778,221 +654,27 @@ export function LibraryPage() {
         }}
       />
 
-      <Drawer
-        title={detail ? `条目详情：${detail.title}` : '条目详情'}
-        width={760}
-        open={detailId !== null}
-        onClose={closeDetail}
-        extra={
-          detail ? (
-            <Space wrap>
-              <Button
-                icon={<PictureOutlined />}
-                loading={extractingCover}
-                onClick={() => void handleExtractCover()}
-              >
-                提取封面
-              </Button>
-              <Button
-                icon={<SyncOutlined />}
-                loading={extractingMeta}
-                onClick={() => void handleExtractMeta()}
-              >
-                提取 meta
-              </Button>
-              <Button onClick={openEditFromDetail}>编辑</Button>
-            </Space>
-          ) : null
-        }
-      >
-        {detailLoading || !detail ? (
-          <Flex justify="center" style={{ padding: '48px 0' }}>
-            <Spin />
-          </Flex>
-        ) : (
-          <>
-            <Flex gap={20} wrap="wrap" align="flex-start" style={{ marginBottom: 20 }}>
-              <CoverThumb
-                entryId={detail.id}
-                coverPath={detail.cover_url}
-                size="large"
-                dimension={128}
-              />
-              <Space direction="vertical" size={6}>
-                <Typography.Title level={4} style={{ margin: 0 }}>
-                  {detail.title}
-                </Typography.Title>
-                <Space wrap size={6}>
-                  <EntryKindTag kind={detail.kind} />
-                  <EntryStatusTag status={detail.status} />
-                  <VisibilityTag visibility={detail.visibility} />
-                  {detail.has_mv && <Tag color="geekblue">含 MV</Tag>}
-                </Space>
-                <Typography.Text type="secondary">
-                  {[detail.artist, detail.album].filter(Boolean).join(' · ') || '未知艺术家'}
-                </Typography.Text>
-              </Space>
-            </Flex>
-
-            <Descriptions size="small" bordered column={2}>
-              <Descriptions.Item label="艺术家">{detail.artist ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="专辑">{detail.album ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="流派">{detail.genre ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="发行年份">{detail.release_year ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="音轨号">{detail.track_no ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="声音平衡增益">
-                {typeof detail.gain === 'number' ? `${detail.gain} ×` : '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="时长">{formatDuration(detail.duration_ms)}</Descriptions.Item>
-              <Descriptions.Item label="可用音质">
-                <QualityTags qualities={detail.qualities} />
-              </Descriptions.Item>
-              <Descriptions.Item label="播放次数">{detail.play_count ?? 0}</Descriptions.Item>
-              <Descriptions.Item label="所有者">
-                <Typography.Text className="mono">{detail.owner_id}</Typography.Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="条目 ID">
-                <Typography.Text className="mono">{detail.id}</Typography.Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="创建时间">
-                {formatDateTime(detail.created_at)}
-              </Descriptions.Item>
-              <Descriptions.Item label="更新时间">
-                {formatDateTime(detail.updated_at)}
-              </Descriptions.Item>
-              <Descriptions.Item label="简介" span={2}>
-                {detail.description || '—'}
-              </Descriptions.Item>
-              <Descriptions.Item label="管理备注" span={2}>
-                {detail.admin_note || '—'}
-              </Descriptions.Item>
-            </Descriptions>
-
-            <Typography.Title level={5} style={{ marginTop: 24 }}>
-              关联文件（{detail.relations.length}）
-            </Typography.Title>
-            <Table<MediaRelation>
-              rowKey="id"
-              size="small"
-              columns={relationColumns}
-              dataSource={detail.relations}
-              pagination={false}
-              scroll={{ x: 760 }}
-              locale={{
-                emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无关联文件" />,
-              }}
-            />
-          </>
-        )}
-      </Drawer>
-
-      <Modal
-        title={editing ? `编辑条目：${editing.title}` : '编辑条目'}
-        open={editing !== null}
-        width={680}
-        okText="保存"
-        cancelText="取消"
-        confirmLoading={editSubmitting}
-        maskClosable={!editSubmitting}
-        keyboard={!editSubmitting}
-        onCancel={() => {
-          if (!editSubmitting) setEditing(null);
-        }}
-        onOk={() => editForm.submit()}
-      >
-        <Form<EditFormValues>
-          form={editForm}
-          layout="vertical"
-          preserve={false}
-          requiredMark={false}
-          onFinish={(values) => {
-            void handleEditSubmit(values);
-          }}
-        >
-          <Form.Item
-            name="title"
-            label="标题"
-            rules={[
-              { required: true, message: '请输入标题' },
-              { whitespace: true, message: '标题不能为空白' },
-            ]}
-          >
-            <Input maxLength={200} />
-          </Form.Item>
-
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item name="artist" label="艺术家">
-                <Input maxLength={120} />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="album" label="专辑">
-                <Input maxLength={120} />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item name="genre" label="流派">
-                <Input maxLength={64} />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="visibility"
-                label="可见性"
-                rules={[{ required: true, message: '请选择可见性' }]}
-              >
-                <Select<MediaVisibility> options={VISIBILITY_OPTIONS} />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item name="release_year" label="发行年份">
-                <InputNumber min={1900} max={2100} precision={0} style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item name="track_no" label="音轨号">
-                <InputNumber min={1} max={999} precision={0} style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          {isAdmin && (
-            <Form.Item
-              name="owner_id"
-              label="归属用户"
-              extra="私有条目只有归属人（和管理员）可见；转移后原归属人将看不到该条目。"
-            >
-              <Select
-                allowClear={false}
-                showSearch
-                loading={ownerLoading}
-                options={ownerOptions}
-                optionFilterProp="label"
-                placeholder="选择条目归属的用户"
-              />
-            </Form.Item>
-          )}
-
-          <Form.Item name="description" label="简介">
-            <Input.TextArea rows={2} maxLength={2000} showCount />
-          </Form.Item>
-
-          <Form.Item
-            name="admin_note"
-            label="管理备注（admin_note）"
-            extra={isAdmin ? '仅管理员可写，用于内容安全备注。' : '仅管理员可编辑，当前账号请勿修改。'}
-          >
-            <Input.TextArea rows={2} maxLength={500} disabled={!isAdmin} />
-          </Form.Item>
-        </Form>
-      </Modal>
+      <LibraryDetails
+        detail={detail}
+        detailId={detailId}
+        detailLoading={detailLoading}
+        closeDetail={closeDetail}
+        extractingCover={extractingCover}
+        extractingMeta={extractingMeta}
+        handleExtractCover={handleExtractCover}
+        handleExtractMeta={handleExtractMeta}
+        openEditFromDetail={openEditFromDetail}
+      />
+      <LibraryEditModal
+        editing={editing}
+        editForm={editForm}
+        editSubmitting={editSubmitting}
+        setEditing={setEditing}
+        handleEditSubmit={handleEditSubmit}
+        ownerOptions={ownerOptions}
+        ownerLoading={ownerLoading}
+        isAdmin={isAdmin}
+      />
     </Card>
   );
 }

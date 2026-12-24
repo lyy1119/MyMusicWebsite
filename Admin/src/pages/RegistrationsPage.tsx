@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useTablePage } from '../hooks/useTablePage';
+import { useCallback, useState } from 'react';
 import {
   App,
   Button,
@@ -37,31 +38,13 @@ const STATUS_TAG: Record<RegistrationRequest['status'], { color: string; label: 
 export function RegistrationsPage() {
   const { message, modal } = App.useApp();
   const [status, setStatus] = useState<StatusFilter>('pending');
-  const [items, setItems] = useState<RegistrationRequest[]>([]);
-  const [total, setTotal] = useState(0);
-  const [pending, setPending] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const fetchList = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await listRegistrations({ status, page, page_size: pageSize });
-      setItems(data.items);
-      setTotal(data.total);
-      setPending(data.pending);
-    } catch (err) {
-      message.error(getErrorMessage(err, '加载注册申请失败'));
-    } finally {
-      setLoading(false);
-    }
-  }, [status, page, pageSize, message]);
-
-  useEffect(() => {
-    void fetchList();
-  }, [fetchList]);
+  const readPage = useCallback(() => listRegistrations({ status, page, page_size: pageSize }), [status, page, pageSize]);
+  const { items, total, pending, loading, refresh: fetchList } =
+    useTablePage(readPage, '加载注册申请失败');
 
   const handleApprove = async (record: RegistrationRequest) => {
     setBusyId(record.id);

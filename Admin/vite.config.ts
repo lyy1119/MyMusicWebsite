@@ -16,6 +16,7 @@ export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/admin/' : '/',
   plugins: [react()],
   server: {
+    fs: { allow: ['.', '../Shared'] },
     port: 5174,
     strictPort: true,
     proxy: apiProxy,

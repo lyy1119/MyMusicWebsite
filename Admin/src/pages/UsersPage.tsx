@@ -1,3 +1,4 @@
+import { useTablePage } from '../hooks/useTablePage';
 import { useCallback, useEffect, useState } from 'react';
 import {
   App,
@@ -64,9 +65,6 @@ export function UsersPage() {
   const { message } = App.useApp();
   const { user: currentUser } = useAuth();
 
-  const [users, setUsers] = useState<User[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [keyword, setKeyword] = useState('');
@@ -81,32 +79,15 @@ export function UsersPage() {
   const [form] = Form.useForm<UserFormValues>();
   const selectedRole = Form.useWatch('role', form);
 
-  const fetchUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await listUsers({
-        page,
-        page_size: pageSize,
-        q: query || undefined,
-        role,
-        status,
-      });
-      setUsers(data.items);
-      setTotal(data.total);
-    } catch (err) {
-      setUsers([]);
-      setTotal(0);
-      message.error(getErrorMessage(err, '用户列表加载失败'));
-    } finally {
-      setLoading(false);
-    }
-    // message 来自 antd App context，生命周期内稳定，不放进依赖避免多余请求
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, query, role, status]);
-
-  useEffect(() => {
-    void fetchUsers();
-  }, [fetchUsers]);
+  const readPage = useCallback(() => listUsers({
+      page,
+      page_size: pageSize,
+      q: query || undefined,
+      role,
+      status,
+    }), [page, pageSize, query, role, status]);
+  const { items: users, total, loading, refresh: fetchUsers } =
+    useTablePage(readPage, '用户列表加载失败');
 
   // Modal 中的表单在首次打开时才挂载，打开后再填充值。
   useEffect(() => {
