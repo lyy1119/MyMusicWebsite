@@ -21,8 +21,14 @@ services:
 
 ### 二进制
 
-二进制本身**不含前端**，需要配套的静态资源包
-`mymusicwebsite-web-{{VERSION}}.tar.gz`（Windows 用 `.zip`）。
+请将同版本的**程序包和前端包**解压到同一目录。以下以 amd64 为例，arm64 设备将程序包名中的 `amd64` 换成 `arm64`。
+
+| 系统 | 程序包 | 前端包 |
+| --- | --- | --- |
+| Linux | `MyMusicWebsite-{{VERSION}}-linux-amd64.tar.gz` | `mymusicwebsite-web-{{VERSION}}.tar.gz` |
+| Windows | `MyMusicWebsite-{{VERSION}}-windows-amd64.zip` | `mymusicwebsite-web-{{VERSION}}.zip` |
+
+Linux 程序包保留执行权限。Windows 解压后运行对应的 `.exe`。
 
 解压后目录结构（二进制与两个 dist 目录同级）：
 
@@ -37,8 +43,8 @@ services:
 程序按「当前工作目录」查找前端（`WEB_DIST` / `ADMIN_DIST` 可覆盖）。
 
 ```bash
+tar -xzf MyMusicWebsite-{{VERSION}}-linux-amd64.tar.gz
 tar -xzf mymusicwebsite-web-{{VERSION}}.tar.gz
-chmod +x MyMusicWebsite-{{VERSION}}-linux-amd64
 JWT_SECRET=$(openssl rand -hex 32) DEV_MODE=false ./MyMusicWebsite-{{VERSION}}-linux-amd64
 ```
 
