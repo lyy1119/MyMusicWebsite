@@ -12,7 +12,7 @@ import {
   type TableProps,
 } from 'antd';
 import { CustomerServiceOutlined, PictureOutlined, SyncOutlined } from '@ant-design/icons';
-import type { MediaEntry, MediaRelation } from '../api/types';
+import type { MediaEntry, MediaEntrySummary, MediaRelation } from '../api/types';
 import {
   RELATION_ROLE_LABELS,
   RELATION_SOURCE_LABELS,
@@ -27,17 +27,15 @@ import { formatBytes, formatDateTime, formatDuration } from '../utils/format';
 
 /** 带 Authorization 的封面缩略图（axios → blob → objectURL），无封面时显示占位图标。 */
 export function CoverThumb({
-  entryId,
-  coverPath,
+  entry,
   size = 'small',
   dimension = 64,
 }: {
-  entryId: string;
-  coverPath: string | null;
+  entry: MediaEntrySummary;
   size?: 'large' | 'small';
   dimension?: number;
 }) {
-  const url = useCoverUrl(entryId, coverPath, size);
+  const url = useCoverUrl(entry, size);
   const style = { width: dimension, height: dimension };
 
   if (!url) {
@@ -164,8 +162,7 @@ export function LibraryDetails({ detail, detailId, detailLoading, closeDetail, e
         <>
           <Flex gap={20} wrap="wrap" align="flex-start" style={{ marginBottom: 20 }}>
             <CoverThumb
-              entryId={detail.id}
-              coverPath={detail.cover_url}
+              entry={detail}
               size="large"
               dimension={128}
             />

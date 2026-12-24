@@ -1,3 +1,5 @@
+import type { MediaEntrySummary } from '../api/types';
+import { tokenStore } from '../auth/token';
 import { useEffect, useState } from 'react';
 import { fetchEntryCover, type CoverSize } from '../api/entries';
 
@@ -51,9 +53,10 @@ function acquireCover(key: string, entryId: string, size: CoverSize): Promise<st
   return entry.promise;
 }
 
-function releaseCover(key: string): void {
+function releaseCover(key: string, promise: Promise<string>): void {
   const entry = coverCache.get(key);
-  if (!entry) return;
+  // 旧请求失败后，同键可能已创建新的缓存项。
+  if (entry?.promise !== promise) return;
 
   entry.refs = Math.max(0, entry.refs - 1);
   if (entry.refs > 0) return;
@@ -65,42 +68,33 @@ function releaseCover(key: string): void {
   }
 }
 
-/**
- * 返回可直接用于 <img src> 的封面 objectURL；没有封面或加载失败时为 null。
- *
- * `coverPath` 取 MediaEntrySummary.cover_url：为空表示无封面，不发请求；
- * 同时充当缓存键，封面被替换后路径变化会重新加载。
- */
-export function useCoverUrl(
-  entryId: string | null | undefined,
-  coverPath: string | null | undefined,
-  size: CoverSize = 'small',
-): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+// cover_url 在换图后不变。文件标识决定本次应复用哪一张图。
+export function useCoverUrl(entry: MediaEntrySummary, size: CoverSize = 'small'): string | null {
+  const { id, cover_url, relations } = entry;
+  const version = relations?.find((row) => row.role === 'cover_' + size)?.file.id
+    ?? relations?.find((row) => row.role === 'cover_large')?.file.id;
+  const key = cover_url ? [tokenStore.generation(), id, size, version].join('|') : null;
+  const [image, setImage] = useState<{ key: string; url: string } | null>(null);
 
   useEffect(() => {
-    if (!entryId || !coverPath) {
-      setUrl(null);
-      return;
-    }
-
-    const key = `${coverPath}|${size}`;
+    if (!key) return;
     let active = true;
-    setUrl(null);
+    setImage(null);
 
-    acquireCover(key, entryId, size)
+    const pending = acquireCover(key, id, size);
+    pending
       .then((objectUrl) => {
-        if (active) setUrl(objectUrl);
+        if (active) setImage({ key, url: objectUrl });
       })
       .catch(() => {
-        if (active) setUrl(null);
+        if (active) setImage(null);
       });
 
     return () => {
       active = false;
-      releaseCover(key);
+      releaseCover(key, pending);
     };
-  }, [entryId, coverPath, size]);
+  }, [id, key, size]);
 
-  return url;
+  return image?.key === key ? image.url : null;
 }

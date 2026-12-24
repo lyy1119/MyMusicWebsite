@@ -1,3 +1,5 @@
+import { formatDuration as displayDuration } from '../../../Shared/duration';
+
 /** Unix 秒 → 本地时区 YYYY-MM-DD HH:mm。 */
 export function formatDateTime(value: number | null | undefined): string {
   if (value === null || value === undefined || value <= 0) return '—';
@@ -36,15 +38,6 @@ export function formatQuota(value: number | null | undefined): string {
   return value < 0 ? '无限制' : formatBytes(value);
 }
 
-/** 毫秒 → mm:ss（超过 1 小时显示 h:mm:ss）；空值显示“—”。 */
 export function formatDuration(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined || Number.isNaN(ms) || ms < 0) return '—';
-
-  const totalSeconds = Math.round(ms / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const pad = (input: number) => String(input).padStart(2, '0');
-
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
+  return displayDuration(ms, '—');
 }
