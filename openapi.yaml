@@ -1251,18 +1251,14 @@ paths:
       tags: [Media]
       summary: 流式播放音视频
       description: |
-        支持 Range 请求以便拖动与边下边播。`quality` 缺省时取主音轨；
-        请求不可用的音质档位会自动向下回退并在 `X-Quality-Used` 响应头说明。
-        `<audio>` / `<video>` 无法自定义请求头，因此除 Authorization 外也接受
-        `?access_token=<访问令牌>` 查询参数；两者有一个有效即可。
-        音频未指定 `quality` 时优先返回转码后的 AAC 兜底版本（Chrome 对 24bit/96k FLAC 支持不稳），
-        显式传 `quality` 才按档位返回原文件；视频 `quality=fluent` 返回低码率网页版本。
-        所有转码都在上传后由后台任务队列完成，播放端不需要等待。
+        支持 Range。未指定音质时优先网页转码副本。指定音质时同档优先转码副本，
+        缺档时回退到允许的最高音质。original 仅手动指定，音频取源音轨，视频取原画。
+        X-Quality-Used 为实际音频关联的档位。支持 Authorization 或 access_token 查询参数。
       operationId: streamMedia
       parameters:
         - name: quality
           in: query
-          schema: {type: string, enum: [fluent, hq, lossless, hires]}
+          schema: {type: string, enum: [fluent, standard, hq, lossless, hires, lossless_ogg, original, medium, high]}
         - name: kind
           in: query
           description: 取音频还是 MV
@@ -1287,6 +1283,36 @@ paths:
             application/octet-stream:
               schema: {type: string, format: binary}
         '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/media/entries/{entryId}/download:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    get:
+      tags: [Media]
+      summary: 按类型和档位下载文件
+      operationId: downloadMediaEntry
+      description: |
+        使用 download_options 中同一项的 kind 和 quality。省略 kind 的历史链接优先视频。
+        同档优先转码副本，original 只取源文件。指定档位不存在时不回退。
+        条目可见性、下载开关和分类型白名单由服务端校验，所有者和管理员不受后两项限制。
+      parameters:
+        - name: kind
+          in: query
+          schema: {type: string, enum: [audio, video]}
+        - name: quality
+          in: query
+          schema: {type: string, enum: [fluent, standard, hq, lossless, hires, lossless_ogg, original, medium, high, low]}
+      responses:
+        '200':
+          description: 以附件形式下载
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '206': {description: 分段内容}
+        '401': {description: 需要登录}
+        '403': {description: 无下载权限或档位已关闭}
+        '404': {description: 条目、档位或文件不存在}
+        '422': {description: 指定的 kind 不合法}
 
   /api/media/entries/{entryId}/cover:
     parameters:
@@ -2307,7 +2333,7 @@ components:
                   description: 背景模糊强度（px）
                 default_audio_quality:
                   type: string
-                  enum: [hires, lossless, lossless_ogg, hq, standard, fluent, original]
+                  enum: [hires, lossless, hq, standard, fluent]
                   description: 默认音质，默认 hq（高品质）；不存在时前端取可用最高档
                 default_video_quality:
                   type: string
@@ -2336,7 +2362,7 @@ components:
         cover_background_songs: {type: boolean}
         cover_background_mv: {type: boolean}
         cover_background_blur: {type: integer, minimum: 0, maximum: 80}
-        default_audio_quality: {type: string, enum: [hires, lossless, lossless_ogg, hq, standard, fluent, original]}
+        default_audio_quality: {type: string, enum: [hires, lossless, hq, standard, fluent]}
         default_video_quality: {type: string, enum: [high, medium, fluent, original]}
         volume:
           type: integer
@@ -2420,7 +2446,7 @@ components:
         release_year: {type: [integer, 'null']}
         track_no: {type: [integer, 'null']}
         genre: {type: [string, 'null']}
-        quality: {type: string, enum: [fluent, hq, lossless, hires]}
+        quality: {type: string, enum: [fluent, standard, hq, lossless, hires]}
         duration_ms: {type: [integer, 'null']}
         bitrate_kbps: {type: [integer, 'null']}
         codec: {type: [string, 'null']}
@@ -2437,7 +2463,7 @@ components:
         id: {type: string, format: uuid}
         role:
           type: string
-          enum: [audio, video, video_web, video_web_low, lyrics, cover_large, cover_small]
+          enum: [audio, video, video_web, video_web_720, video_web_low, lyrics, cover_large, cover_medium, cover_small]
           description: |
             video_web（1080p ≤2.2Mbps）、video_web_720（720p ≤1.3Mbps）、video_web_low（480p ≤0.7Mbps）
             都是转码后的浏览器通用版本（H.264/AAC MP4）；播放 kind=video 时
@@ -2445,7 +2471,7 @@ components:
             quality=original 直接返回原始文件（不经转码），适合局域网/大屏
         quality:
           type: [string, 'null']
-          enum: [fluent, hq, lossless, hires, null]
+          enum: [fluent, standard, hq, lossless, hires, lossless_ogg, null]
           description: 仅 role=audio 时非空
         is_primary: {type: boolean}
         source: {type: string, enum: [upload, transcoded, extracted, replaced]}
@@ -2473,6 +2499,21 @@ components:
           type: array
           items: {type: string, enum: [fluent, standard, hq, lossless, hires, lossless_ogg, original]}
           description: 当前可用的音质档位
+        downloadable: {type: boolean}
+        download_options:
+          type: array
+          description: 文件候选列表，展示时还需判断权限
+          items:
+            type: object
+            required: [kind, quality, label, mime_type, size_bytes, ext, original]
+            properties:
+              kind: {type: string, enum: [audio, video]}
+              quality: {type: string}
+              label: {type: string}
+              mime_type: {type: string}
+              size_bytes: {type: integer}
+              ext: {type: string}
+              original: {type: boolean, description: 是否为原声或原画选项}
         has_mv: {type: boolean}
         has_web_video:
           type: boolean
@@ -2538,7 +2579,7 @@ components:
         title: {type: string, description: 留空则用内嵌标签或文件名}
         quality:
           type: string
-          enum: [fluent, hq, lossless, hires, lossless_ogg]
+          enum: [fluent, standard, hq, lossless, hires]
           description: 留空则按编码/码率/位深自动推断
         cover_file_id: {type: string, format: uuid, description: 自定义封面（先上传图片）；缺省用内嵌封面}
         lyrics_file_id: {type: string, format: uuid, description: 可选，同时挂歌词}
@@ -2602,7 +2643,7 @@ components:
         file_id: {type: string, format: uuid}
         role:
           type: string
-          enum: [audio, video, video_web, video_web_low, lyrics, cover_large, cover_small]
+          enum: [audio, video, video_web, video_web_720, video_web_low, lyrics, cover_large, cover_medium, cover_small]
           description: |
             video_web（1080p ≤2.2Mbps）、video_web_720（720p ≤1.3Mbps）、video_web_low（480p ≤0.7Mbps）
             都是转码后的浏览器通用版本（H.264/AAC MP4）；播放 kind=video 时
@@ -2610,7 +2651,7 @@ components:
             quality=original 直接返回原始文件（不经转码），适合局域网/大屏
         quality:
           type: string
-          enum: [fluent, hq, lossless, hires, lossless_ogg]
+          enum: [fluent, standard, hq, lossless, hires, lossless_ogg]
           description: role=audio 时必填
         is_primary: {type: boolean, default: false}
         source: {type: string, enum: [upload, transcoded, extracted, replaced], default: upload}

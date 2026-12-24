@@ -196,8 +196,16 @@ func TestDefaultQualityPreferencesHTTP(t *testing.T) {
 		t.Fatalf("默认码率未持久化: %v", prefs)
 	}
 
+	for _, q := range []string{"fluent", "standard", "hq", "lossless", "hires"} {
+		rec := env.do(http.MethodPatch, "/api/me", map[string]any{"default_audio_quality": q}, tok)
+		if rec.Code != 200 || decodeJSONBody(t, rec.Body.Bytes())["preferences"].(map[string]any)["default_audio_quality"] != q {
+			t.Fatalf("保存 %s 失败: %s", q, rec.Body.String())
+		}
+	}
 	// 非法值应 422
 	for _, body := range []map[string]any{
+		{"default_audio_quality": "original"},
+		{"default_audio_quality": "lossless_ogg"},
 		{"default_audio_quality": "auto"},
 		{"default_audio_quality": "320k"},
 		{"default_video_quality": "1080"},

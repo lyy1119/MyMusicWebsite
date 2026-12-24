@@ -73,7 +73,7 @@ export function DownloadDialog({
   }
 
   function startDownload(option: DownloadOption) {
-    void runDownload(option.quality, () => downloadUrl(entryId, option.quality));
+    void runDownload(`${option.kind}:${option.quality}`, () => downloadUrl(entryId, option.quality, option.kind));
   }
 
   return (
@@ -100,7 +100,7 @@ export function DownloadDialog({
                 <button
                   type="button"
                   className="download-list__item"
-                  disabled={busy === option.quality}
+                  disabled={busy === `${option.kind}:${option.quality}`}
                   onClick={() => startDownload(option)}
                 >
                   <Icon name="download" size={16} />
@@ -124,7 +124,7 @@ export function DownloadDialog({
                 <button
                   type="button"
                   className="download-list__item"
-                  disabled={busy === option.quality}
+                  disabled={busy === `${option.kind}:${option.quality}`}
                   onClick={() => startDownload(option)}
                 >
                   <Icon name="download" size={16} />

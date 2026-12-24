@@ -10,6 +10,7 @@ import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
+import { availableDownloads } from '../utils/qualities';
 import { DownloadDialog } from '../components/DownloadDialog';
 import { LinkedMvPicker } from '../components/LinkedMvPicker';
 import { LyricsPanel } from '../components/LyricsPanel';
@@ -78,7 +79,7 @@ export function PlayPage() {
   const { id = '' } = useParams();
   // 'POP' = 浏览器前进/后退（含直接打开页面）；用来判断这次进入是不是历史导航
   const navigationType = useNavigationType();
-  const { status: authStatus, uiPrefs } = useAuth();
+  const { status: authStatus, uiPrefs, me } = useAuth();
   const goBack = useGoBack('/songs');
   const isGuest = authStatus === 'anonymous';
   const location = useLocation();
@@ -572,6 +573,7 @@ export function PlayPage() {
     );
   }
 
+  const downloads = availableDownloads(entry, me);
   const rangeStyle = { '--progress': `${progressPercent}%` } as CSSProperties;
 
   // ---- 控制区节点：分栏布局与单列布局共用，只是排布不同 ----
@@ -655,7 +657,7 @@ export function PlayPage() {
 
   const extraButtons = (
     <>
-      {entry.downloadable && (entry.download_options?.length ?? 0) > 0 && (
+      {downloads.length > 0 && (
         <button type="button" className="link-btn" onClick={() => setDownloading(true)}>
           <Icon name="download" size={15} /> 下载
         </button>
@@ -930,12 +932,12 @@ export function PlayPage() {
         />
       )}
 
-      {downloading && entry.download_options && (
+      {downloading && downloads.length > 0 && (
         <DownloadDialog
           entryId={entry.id}
           title={entry.title}
           artist={entry.artist}
-          options={entry.download_options}
+          options={downloads}
           hasCover={entry.has_cover !== false}
           lyricsId={entry.lyrics?.id ?? null}
           onClose={() => setDownloading(false)}

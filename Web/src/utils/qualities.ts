@@ -3,6 +3,8 @@
  * 抽成独立模块是为了能被单元测试直接引用（player.ts 会创建 Audio 元素，node 里跑不了）。
  */
 
+import type { MediaEntry, User } from '../api/types';
+
 export type QualityKind = 'audio' | 'video';
 
 /** 音频档位（从高到低） */
@@ -15,6 +17,15 @@ export const AUDIO_QUALITY_ORDER = [
   'fluent',
   'original',
 ] as const;
+export const DEFAULT_AUDIO_TIERS = AUDIO_QUALITY_ORDER.filter(
+  (q) => q !== 'original' && q !== 'lossless_ogg',
+);
+
+export function normalizeAudioPreference(q: string): string {
+  if (q === 'lossless_ogg') return 'lossless';
+  return DEFAULT_AUDIO_TIERS.find((tier) => tier === q) ?? 'hq';
+}
+
 /** 视频档位（从高到低） */
 export const VIDEO_QUALITY_ORDER = ['high', 'medium', 'fluent', 'original'] as const;
 
@@ -156,4 +167,16 @@ export function pickDefaultQuality(
 ): string {
   if (available.includes(preferred)) return preferred;
   return available.length > 0 ? available[0] : preferred;
+}
+
+/** 下载白名单按媒体类型区分。所有者与管理员仍由服务端核实身份。 */
+export function availableDownloads(
+  entry: Pick<MediaEntry, 'downloadable' | 'download_options' | 'allowed_qualities' | 'owner_id'>,
+  user: User | null,
+) {
+  const owner = user && (user.role === 'admin' || user.id === entry.owner_id);
+  const options = entry.download_options ?? [];
+  if (owner) return options;
+  if (!entry.downloadable) return [];
+  return options.filter(({ kind, quality }) => isQualityAllowed(entry.allowed_qualities, kind, quality));
 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   audioQualityOptions,
+  availableDownloads,
+  normalizeAudioPreference,
+  DEFAULT_AUDIO_TIERS,
   availableAudioQualities,
   availableVideoQualities,
   filterQualities,
@@ -139,4 +142,20 @@ describe('原声档位', () => {
     const track: QualitySource = { qualities: ['original'] };
     expect(availableAudioQualities(track)).toEqual([]);
   });
+});
+
+it('五档默认音质不包含原声，旧偏好安全回退', () => {
+  expect(DEFAULT_AUDIO_TIERS).toEqual(['hires', 'lossless', 'hq', 'standard', 'fluent']);
+  expect(normalizeAudioPreference('original')).toBe('hq');
+  expect(normalizeAudioPreference('standard')).toBe('standard');
+  expect(normalizeAudioPreference('lossless_ogg')).toBe('lossless');
+});
+
+it('下载白名单区分原声和原画', () => {
+  const meta = { label: '原始', mime_type: '', size_bytes: 100, ext: '' };
+  const entry: Parameters<typeof availableDownloads>[0] = {
+    owner_id: 'owner', downloadable: true, allowed_qualities: { audio: [], video: ['original'] },
+    download_options: [{ ...meta, kind: 'audio', quality: 'original' }, { ...meta, kind: 'video', quality: 'original' }],
+  };
+  expect(availableDownloads(entry, null).map((o) => o.kind)).toEqual(['video']);
 });

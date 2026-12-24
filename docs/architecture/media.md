@@ -34,6 +34,8 @@ flowchart TD
 
 ## 上传与处理
 
+音质区间、FLAC 的 Ogg 副本、默认选档和旧文件补齐见[音质判定、播放与下载](audio-quality.md)。
+
 ```mermaid
 flowchart TD
   Input{"文件大于 32 MiB？"} -->|否| Direct["普通上传"]

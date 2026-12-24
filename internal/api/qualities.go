@@ -2,9 +2,11 @@ package api
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/lyy1119/MyMusicWebsite/internal/media"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
@@ -17,12 +19,10 @@ import (
 //
 // 注意 audio 的 fluent 与 video 的 fluent 同名但含义不同，所以必须按 kind 分组。
 var (
-	// 从高到低；standard（标准 128-192kbps）是新增档位，lossless_ogg 为历史档位
-	audioTierQualities = []string{"hires", "lossless", "lossless_ogg", "hq", "standard", "fluent"}
-	// audioQualities 在档位之外还包含 original（原声 = 上传的源文件）：
-	// 原声可手动选、可被白名单限制，但不参与默认音质判断
-	audioQualities = []string{"hires", "lossless", "lossless_ogg", "hq", "standard", "fluent", "original"}
-	videoQualities = []string{"fluent", "medium", "high", "original"}
+	// 播放兼容历史 Ogg 文件，创建和默认偏好只接受五个正式档位。
+	audioTierQualities = playbackAudioTiers()
+	audioQualities     = append(slices.Clone(audioTierQualities), "original")
+	videoQualities     = []string{"fluent", "medium", "high", "original"}
 )
 
 // qualityAliases 把历史上/别处可能出现的取值归一成客户端取值。
@@ -185,4 +185,47 @@ func validateAllowedQualities(body map[string][]string) (string, string) {
 		return "", "画质白名单序列化失败"
 	}
 	return string(encoded), ""
+}
+
+func playbackAudioTiers() []string {
+	tiers := slices.Clone(media.AudioTierOrder)
+	slices.Reverse(tiers)
+	return slices.Insert(tiers, slices.Index(tiers, "lossless")+1, "lossless_ogg")
+}
+
+// exactAudioRelation 供播放和下载共用。原声只指向源文件，普通档位优先同档转码。
+func exactAudioRelation(e store.Entry, q string) *store.Relation {
+	if q == "original" {
+		return findSourceAudioRelation(e)
+	}
+	var source *store.Relation
+	for i := range e.Relations {
+		r := &e.Relations[i]
+		if r.Role != "audio" || r.Quality == nil || *r.Quality != q {
+			continue
+		}
+		if r.Source == "transcoded" {
+			return r
+		}
+		if source == nil || r.IsPrimary {
+			source = r
+		}
+	}
+	return source
+}
+
+// 仅播放允许在请求档位缺失时回退，调用方已检查请求档位的白名单。
+func pickAudioRelation(e store.Entry, want string, restricted bool) *store.Relation {
+	if r := exactAudioRelation(e, want); r != nil || want == "original" {
+		return r
+	}
+	for _, q := range audioTierQualities {
+		if restricted && !entryAllowsQuality(e, "audio", q) {
+			continue
+		}
+		if r := exactAudioRelation(e, q); r != nil {
+			return r
+		}
+	}
+	return nil
 }

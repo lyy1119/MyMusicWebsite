@@ -22,9 +22,9 @@ export function streamUrl(entryId: string, kind: 'audio' | 'video', quality?: Qu
   return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/stream`, { kind, quality });
 }
 
-/** 按码率下载：/media/entries/{id}/download?quality=...（会带上 access_token） */
-export function downloadUrl(entryId: string, quality: string): string {
-  return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/download`, { quality });
+/** 按码率下载：/media/entries/{id}/download?kind=…&quality=...（会带上 access_token） */
+export function downloadUrl(entryId: string, quality: string, kind: 'audio' | 'video'): string {
+  return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/download`, { kind, quality });
 }
 
 /** 下载歌词原始文件（保留原文件名；带 access_token，浏览器可直接导航）。 */

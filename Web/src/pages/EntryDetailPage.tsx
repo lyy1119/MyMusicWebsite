@@ -4,6 +4,7 @@ import { getEntry } from '../api/entries';
 import type { MediaEntry, PlayLocationState } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
+import { availableDownloads } from '../utils/qualities';
 import { DownloadDialog } from '../components/DownloadDialog';
 import { LinkedMvPicker } from '../components/LinkedMvPicker';
 import { Cover } from '../components/Cover';
@@ -125,6 +126,7 @@ export function EntryDetailPage() {
     );
   }
 
+  const downloads = availableDownloads(entry, me);
   const canEdit = me != null && (me.role === 'admin' || me.id === entry.owner_id);
   const lyricsLabel = entry.lyrics
     ? `已挂载《${entry.lyrics.name}》`
@@ -201,7 +203,7 @@ export function EntryDetailPage() {
         <button type="button" className="btn btn--ghost" onClick={() => setAdding(true)}>
           <Icon name="plus" size={16} /> 加入歌单
         </button>
-        {entry.downloadable && (entry.download_options?.length ?? 0) > 0 && (
+        {downloads.length > 0 && (
           <button type="button" className="btn btn--ghost" onClick={() => setDownloading(true)}>
             <Icon name="download" size={16} /> 下载
           </button>
@@ -338,12 +340,12 @@ export function EntryDetailPage() {
         />
       )}
 
-      {downloading && entry.download_options && (
+      {downloading && downloads.length > 0 && (
         <DownloadDialog
           entryId={entry.id}
           title={entry.title}
           artist={entry.artist}
-          options={entry.download_options}
+          options={downloads}
           hasCover={entry.has_cover !== false}
           lyricsId={entry.lyrics?.id ?? null}
           onClose={() => setDownloading(false)}

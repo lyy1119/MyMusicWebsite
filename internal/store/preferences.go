@@ -32,17 +32,14 @@ type Preferences struct {
 	CoverBackgroundMV    bool `json:"cover_background_mv"`
 	// CoverBackgroundBlur 背景模糊强度（px，0 表示不模糊）
 	CoverBackgroundBlur int `json:"cover_background_blur"`
-	// DefaultAudioQuality 默认音质：hires / lossless / lossless_ogg / hq / fluent（默认 hq）
+	// DefaultAudioQuality 默认音质：hires / lossless / hq / standard / fluent（默认 hq）
 	DefaultAudioQuality string `json:"default_audio_quality"`
 	// DefaultVideoQuality 默认画质：high / medium / fluent / original（默认 high）
 	DefaultVideoQuality string `json:"default_video_quality"`
 }
 
-// 默认音质/画质的合法取值（与前端菜单一致）。
-var (
-	DefaultAudioQualities = []string{"hires", "lossless", "lossless_ogg", "hq", "fluent"}
-	DefaultVideoQualities = []string{"high", "medium", "fluent", "original"}
-)
+// 默认画质的合法取值。音质由 API 按 media.AudioTierOrder 校验。
+var DefaultVideoQualities = []string{"high", "medium", "fluent", "original"}
 
 // 默认音质：高品质（hq）；默认画质：1080p（high）。
 const (

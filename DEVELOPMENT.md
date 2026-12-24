@@ -21,7 +21,8 @@ flowchart TD
 | 开发任务 | 先读 |
 | --- | --- |
 | 查路由、权限或前后端边界 | [系统架构与源码索引](docs/architecture/overview.md) |
-| 改上传、音质、响度、迁移或排查代理问题 | [媒体数据与处理](docs/architecture/media.md) |
+| 改音质档位、FLAC 副本、播放或下载选档 | [音质判定、播放与下载](docs/architecture/audio-quality.md) |
+| 改上传、响度、迁移或排查代理问题 | [媒体数据与处理](docs/architecture/media.md) |
 | 改队列、音效、系统控制或歌词 | [播放器与桌面扩展](docs/architecture/player.md) |
 | 改构建、发布、Demo 部署或回滚 | [发布与部署](docs/architecture/deployment.md) |
 | 决定是否抽象、拆分或引入依赖 | [设计原则](docs/development/principles.md) |
@@ -32,7 +33,7 @@ flowchart TD
 - 先找业务规则的维护位置和全部调用入口。播放统一经 `Web/src/player/index.ts`，文件删除遵守引用计数与回收流程。
 - 按变化原因拆分模块。页面表达操作意图，业务模块处理规则，数据访问层维护事务。新抽象应解决具体的重复或耦合问题。
 - 接口变化要核对权限、序列化、前端类型和旧客户端。持久化变化要验证升级、重启和回滚边界。
-- 修复缺陷时补上能复现原问题的测试。同步修改对应专题，保持本页作为导航和操作入口。
+- 修复缺陷时补上能复现原问题的测试。同步修改对应专题，保持本页作为导航和操作入口。实现细节按功能分节，每节标注最近核实日期（YYYY-MM-DD），只更新本次核对的部分。
 
 ## 从源码运行
 

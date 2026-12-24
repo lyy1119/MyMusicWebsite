@@ -106,3 +106,77 @@ func TestIsFlacSource(t *testing.T) {
 		t.Fatal("AAC 源不应判定为 FLAC 源")
 	}
 }
+
+func TestDownloadAudioAndVideoOptions(t *testing.T) {
+	env := newTestEnv(t)
+	owner := env.mkUser("u-mix", "mixuser", "mix@example.com", "user", "pass12345")
+	var rels []store.NewRelation
+	for _, v := range []struct {
+		role, q, source, kind, mime string
+		size                        int
+	}{
+		{"audio", "lossless", "upload", "audio", "audio/flac", 301},
+		{"audio", "lossless", "transcoded", "audio", "audio/ogg", 201},
+		{"audio", "fluent", "transcoded", "audio", "audio/ogg", 101},
+		{"video", "", "upload", "video", "video/mp4", 501},
+		{"video_web_low", "", "transcoded", "video", "video/mp4", 401},
+	} {
+		id := v.role + v.q + v.source
+		f := env.mkFile(id, "sha-"+id, v.kind, v.mime)
+		if err := writeMediaFile(env, f.StoragePath, v.size); err != nil {
+			t.Fatal(err)
+		}
+		rels = append(rels, store.NewRelation{FileID: id, Role: v.role, Quality: v.q, Source: v.source, IsPrimary: v.role == "video"})
+	}
+	e, err := env.st.CreateEntry(t.Context(), store.Entry{ID: "mix", Kind: "mv", Title: "mix", OwnerID: owner.ID, Visibility: "global", Status: "ready", Downloadable: true}, rels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(downloadOptions(e)); got != 5 {
+		t.Fatalf("expected five options, got %d", got)
+	}
+	const base = "/api/media/entries/mix/"
+	for path, size := range map[string]int{
+		"download?kind=audio&quality=original": 301, "download?kind=video&quality=original": 501,
+		"download?kind=audio&quality=fluent": 101, "download?kind=video&quality=fluent": 401,
+		"download?quality=original": 501, "download?quality=lossless": 201, "download?kind=audio": 201,
+		"stream?kind=audio&quality=hq": 201, "stream?kind=audio&quality=lossless": 201,
+	} {
+		rec := env.do(http.MethodGet, base+path, nil, "")
+		if rec.Code != 200 || rec.Body.Len() != size {
+			t.Errorf("%s: got %d / %d, want %d", path, rec.Code, rec.Body.Len(), size)
+		}
+	}
+	for path, status := range map[string]int{"download?kind=audio&quality=hq": 404, "download?kind=video&quality=lossless": 404, "download?kind=invalid": 422} {
+		if rec := env.do(http.MethodGet, base+path, nil, ""); rec.Code != status {
+			t.Errorf("%s: got %d", path, rec.Code)
+		}
+	}
+	tok := env.login("mixuser", "pass12345")
+	rec := env.do(http.MethodPatch, "/api/media/entries/mix", map[string]any{"allowed_qualities": map[string][]string{"audio": {"lossless"}}}, tok)
+	if rec.Code != 200 {
+		t.Fatal(rec.Body.String())
+	}
+	if rec := env.do(http.MethodGet, base+"download?kind=audio&quality=original", nil, ""); rec.Code != 403 {
+		t.Fatalf("原声应被拒绝: %d", rec.Code)
+	}
+}
+
+func TestStandardEntryCreation(t *testing.T) {
+	env := newTestEnv(t)
+	env.mkUser("u-standard", "stduser", "std@example.com", "user", "pass12345")
+	token := env.login("stduser", "pass12345")
+	kbps := int64(192)
+	f, err := env.st.CreateFile(t.Context(), store.File{ID: "std", SHA256: "sha-std", SizeBytes: 1024, Kind: "audio", MimeType: "audio/mpeg", StoragePath: "ab/std", BitrateKbps: &kbps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := env.do(http.MethodPost, "/api/media/entries", map[string]any{"file_id": f.ID, "quality": "original"}, token)
+	if rec.Code != 422 {
+		t.Fatalf("original: %d", rec.Code)
+	}
+	rec = env.do(http.MethodPost, "/api/media/entries", map[string]any{"file_id": f.ID}, token)
+	if rec.Code != 201 || decodeJSONBody(t, rec.Body.Bytes())["qualities"].([]any)[0] != "standard" {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}

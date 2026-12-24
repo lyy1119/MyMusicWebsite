@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/lyy1119/MyMusicWebsite/internal/auth"
+	"github.com/lyy1119/MyMusicWebsite/internal/media"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
@@ -253,6 +254,13 @@ type meQuota struct {
 }
 
 func newMeResponse(u store.User, prefs store.Preferences) meResponse {
+	// 历史 Ogg 偏好归入无损。旧数据中的原声或未知值不应触发自动选源。
+	if prefs.DefaultAudioQuality == "lossless_ogg" {
+		prefs.DefaultAudioQuality = "lossless"
+	}
+	if media.TierIndex(prefs.DefaultAudioQuality) < 0 {
+		prefs.DefaultAudioQuality = store.DefaultAudioQualityDefault
+	}
 	return meResponse{
 		User: u,
 		Preferences: mePreferences{
@@ -405,9 +413,9 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.DefaultAudioQuality != nil {
 		value := strings.TrimSpace(*body.DefaultAudioQuality)
-		if !slices.Contains(store.DefaultAudioQualities, value) {
+		if media.TierIndex(value) < 0 {
 			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败",
-				"默认音质只能是 "+strings.Join(store.DefaultAudioQualities, "/"),
+				"默认音质只能是 "+strings.Join(media.AudioTierOrder, "/"),
 				[]fieldErr{{Field: "default_audio_quality", Code: "invalid", Message: "取值不合法"}})
 			return
 		}

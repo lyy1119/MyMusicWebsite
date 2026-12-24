@@ -186,7 +186,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	quality := firstNonEmpty(body.Quality, detected.Quality)
-	if !validQuality(quality) {
+	if media.TierIndex(quality) < 0 {
 		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "quality 取值不合法")
 		return
 	}
@@ -268,12 +268,12 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusInternalServerError, "创建失败", err.Error())
 		return
 	}
-	// 上传即入队转码：无损/Hi-Res 生成 AAC 两档，视频生成两档清晰度。
+	// 上传后按音质阶梯或视频清晰度入队。
 	// 全部在后台 worker 里跑，播放端不需要等待、也不做「正在转码」提示。
 	// 管理后台的「自动转码」开关关掉后就不再自动入队（可手动重新转码）。
 	autoTranscode := s.autoTranscodeEnabled(r)
 	if autoTranscode && kind == "song" && rels[0].Role == "audio" {
-		// 只转码严格更低的档位；Hi-Res 源再转一个 1500kbps 的 Hi-Res
+		// FLAC 和 Hi-Res 源还会安排同档副本。
 		s.enqueueAudioLadder(r.Context(), created.ID, file.ID, quality, false, isFlacSource(file))
 	}
 	if autoTranscode && kind == "mv" {
@@ -810,7 +810,7 @@ func (s *Server) handleEntryCover(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, path)
 }
 
-// handleEntryStream 支持 Range 的音视频播放；quality 缺省取主音轨。
+// handleEntryStream 支持 Range 的音视频播放；quality 缺省优先网页兼容副本。
 func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	e, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -881,8 +881,8 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	// 音频：没指定音质时优先返回转码后的网页兜底版本（Chrome 对 24bit/96k FLAC 支持不稳），
 	// 指定了 quality 才按用户要求取对应档位（比如 Firefox 想要原始无损）。
 	if wantKind == "audio" && wantQuality == "" {
-		// 默认优先 AAC 高品质（兼容性最好），其次 Ogg 无损、流畅，最后任意转码产物
-		preferred := []string{"hq", "lossless_ogg", "fluent"}
+		// 默认优先 AAC 高品质（兼容性最好），其次 Ogg 无损、标准、流畅，最后任意转码产物
+		preferred := []string{"hq", "lossless_ogg", "standard", "fluent"}
 		var webFallback *store.Relation
 		for _, want := range preferred {
 			// 被上传者关掉的档位不能作为「自动」的兜底
@@ -922,7 +922,7 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	var chosen *store.Relation
 	if wantKind == "audio" && wantQuality != "" {
 		// 音频指定档位：精确匹配优先（同档既有原声又有转码产物时给转码产物）；
-		// 没有该档位则回退到可用最高档，「原声」不参与默认选路（除非只有原声文件）。
+		// 没有该档位则回退到可用最高档，「原声」不参与默认选路。
 		chosen = pickAudioRelation(e, wantQuality, restricted)
 	} else {
 		var fallback *store.Relation
@@ -1022,14 +1022,6 @@ func (s *Server) absMediaPath(rel string) (string, error) {
 		return "", fmt.Errorf("路径越界: %s", rel)
 	}
 	return full, nil
-}
-
-func validQuality(q string) bool {
-	switch q {
-	case "fluent", "hq", "lossless", "hires":
-		return true
-	}
-	return false
 }
 
 func strOrNil(s string) *string {
@@ -1883,20 +1875,6 @@ func (s *Server) autoTranscodeEnabled(r *http.Request) bool {
 	return true
 }
 
-// tierRankOf 返回音频关联的档位排名（hires=0；越小越高）。
-func tierRankOf(rel *store.Relation) int {
-	rank := len(audioTierQualities)
-	if rel == nil || rel.Quality == nil {
-		return rank
-	}
-	for i, q := range audioTierQualities {
-		if q == *rel.Quality {
-			return i
-		}
-	}
-	return rank
-}
-
 // findSourceAudioRelation 找出条目的原始音频关联（上传或从视频抽出的音轨）。
 func findSourceAudioRelation(e store.Entry) *store.Relation {
 	for i := range e.Relations {
@@ -1906,54 +1884,4 @@ func findSourceAudioRelation(e store.Entry) *store.Relation {
 		}
 	}
 	return nil
-}
-
-// pickAudioRelation 选一条音频关联：先精确匹配请求档位（同档优先转码产物），
-// 否则回退到可用的最高档；「原声」不参与默认选路，只有在没有其它可用时才用它。
-func pickAudioRelation(e store.Entry, wantQuality string, restricted bool) *store.Relation {
-	// 原声：永远是上传/抽出的源文件
-	if wantQuality == "original" {
-		for i := range e.Relations {
-			rel := &e.Relations[i]
-			if rel.Role == "audio" && rel.Source != "transcoded" {
-				return rel
-			}
-		}
-		return nil
-	}
-	var exact, exactSource *store.Relation
-	bestRank := len(audioTierQualities)
-	var best *store.Relation
-	for i := range e.Relations {
-		rel := &e.Relations[i]
-		if rel.Role != "audio" {
-			continue
-		}
-		if restricted && !entryAllowsQuality(e, "audio", relationQualityKey(rel)) {
-			continue
-		}
-		if rel.Quality != nil && *rel.Quality == wantQuality {
-			// 同档位既有转码产物又有源文件时优先给转码产物（源文件走 quality=original）
-			if rel.Source == "transcoded" {
-				if exact == nil {
-					exact = rel
-				}
-			} else if exactSource == nil {
-				exactSource = rel
-			}
-			continue
-		}
-		// 回退候选：只看档位，原声不参与默认选路
-		if rank := tierRankOf(rel); rank < bestRank {
-			bestRank = rank
-			best = rel
-		}
-	}
-	if exact != nil {
-		return exact
-	}
-	if exactSource != nil {
-		return exactSource
-	}
-	return best
 }
