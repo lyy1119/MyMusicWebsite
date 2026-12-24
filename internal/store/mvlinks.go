@@ -22,35 +22,46 @@ func (s *Store) linkedMVsFor(ctx context.Context, songIDs []string) (map[string]
 	for _, id := range songIDs {
 		args = append(args, id)
 	}
-	rows2, err := s.db.QueryContext(ctx, `SELECT l.song_entry_id, e.id, e.title, e.artist,
-	COALESCE((SELECT MAX(f.duration_ms) FROM media_relations r3 JOIN files f ON f.id = r3.file_id
-	          WHERE r3.entry_id = e.id AND r3.role IN ('video_web','video_web_720','video_web_low','video')), 0),
-	EXISTS(SELECT 1 FROM media_relations r WHERE r.entry_id = e.id AND r.role = 'cover_large'),
-	COALESCE((SELECT MAX(f.height) FROM media_relations r2 JOIN files f ON f.id = r2.file_id
-	          WHERE r2.entry_id = e.id AND r2.role IN ('video_web','video_web_720','video_web_low','video')), 0)
-	FROM entry_mv_links l JOIN media_entries e ON e.id = l.mv_entry_id
-	WHERE e.deleted_at IS NULL AND l.song_entry_id IN (`+placeholders+`)
-	ORDER BY l.created_at ASC, e.created_at ASC`, args...)
+	// 只读取展示字段。按挂载分组，保留无文件的 MV，避免逐条查详情。
+	rows, err := s.db.QueryContext(ctx, `SELECT l.song_entry_id, e.id, e.title, e.artist,
+        COALESCE(r.role, ''), COALESCE(r.source, ''), COALESCE(r.is_primary, 0),
+        f.duration_ms, f.height
+        FROM entry_mv_links l JOIN media_entries e ON e.id = l.mv_entry_id
+        LEFT JOIN media_relations r ON r.entry_id = e.id AND r.role <> 'lyrics'
+        LEFT JOIN files f ON f.id = r.file_id
+        WHERE e.deleted_at IS NULL AND l.song_entry_id IN (`+placeholders+`)
+        ORDER BY l.created_at ASC, e.created_at ASC, l.rowid`, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows2.Close()
-	for rows2.Next() {
-		var songID string
+	defer rows.Close()
+	var lastSong string
+	var current *LinkedMV
+	var best durationChoice
+	for rows.Next() {
+		var songID, role, source string
 		var mv LinkedMV
-		var artist sql.NullString
-		var duration int64
-		if err := rows2.Scan(&songID, &mv.ID, &mv.Title, &artist, &duration, &mv.HasCover, &mv.MaxVideoHeight); err != nil {
+		var primary bool
+		var duration, height sql.NullInt64
+		if err := rows.Scan(&songID, &mv.ID, &mv.Title, &mv.Artist, &role, &source, &primary, &duration, &height); err != nil {
 			return nil, err
 		}
-		mv.Artist = strPtr(artist)
-		if duration > 0 {
-			d := duration
-			mv.DurationMS = &d
+		if current == nil || lastSong != songID || current.ID != mv.ID {
+			out[songID] = append(out[songID], mv)
+			current = &out[songID][len(out[songID])-1]
+			lastSong = songID
+			best = durationChoice{}
 		}
-		out[songID] = append(out[songID], mv)
+		switch role {
+		case "cover_large":
+			current.HasCover = true
+		case "video", "video_web", "video_web_720", "video_web_low":
+			current.MaxVideoHeight = max(current.MaxVideoHeight, height.Int64)
+		}
+		best.consider("mv", role, source, primary, intPtr(duration))
+		current.DurationMS = best.ms
 	}
-	return out, rows2.Err()
+	return out, rows.Err()
 }
 
 // LinkEntryMV 把 MV 挂到歌曲下（已存在则忽略）。

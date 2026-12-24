@@ -154,26 +154,3 @@ func (s *Server) managedSongForMVs(w http.ResponseWriter, r *http.Request) (stor
 	}
 	return song, true
 }
-
-// linkedMVIDs 取挂载的 MV id 列表。
-func linkedMVIDs(e store.Entry) []string {
-	out := make([]string, 0, len(e.LinkedMVs))
-	for _, mv := range e.LinkedMVs {
-		out = append(out, mv.ID)
-	}
-	return out
-}
-
-// linkedMVsPayload 生成挂载列表的前端视图（与 entryView 里的 linked_mvs 保持一致）。
-func linkedMVsPayload(e store.Entry) []map[string]any {
-	out := make([]map[string]any, 0, len(e.LinkedMVs))
-	for _, mv := range e.LinkedMVs {
-		out = append(out, map[string]any{
-			"id": mv.ID, "title": mv.Title, "artist": mv.Artist,
-			"duration_ms": mv.DurationMS, "has_cover": mv.HasCover,
-			"video_label": videoQualityLabel(mv.MaxVideoHeight),
-			"cover_url":   "/api/media/entries/" + mv.ID + "/cover?size=medium",
-		})
-	}
-	return out
-}

@@ -9,8 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
 // 单页应用在服务端渲染出来的元数据：爬虫（不执行 JS）只能看到 index.html 里的内容，
@@ -85,41 +83,7 @@ func (s *Server) metadataForPath(r *http.Request, urlPath string) (seoMetadata, 
 		return seoMetadata{}, false
 	}
 
-	base := absoluteBaseURL(r)
-	meta := seoMetadata{
-		Title:       entry.Title,
-		Kind:        entry.Kind,
-		Canonical:   base + urlPath,
-		ImageURL:    base + "/api/media/entries/" + entry.ID + "/cover?size=large",
-		ImageSmall:  base + "/api/media/entries/" + entry.ID + "/cover?size=small",
-		DurationSec: durationSeconds(entry),
-	}
-	if entry.Artist != nil {
-		meta.Artist = *entry.Artist
-	}
-	if entry.Album != nil {
-		meta.Album = *entry.Album
-	}
-
-	parts := make([]string, 0, 5)
-	if meta.Artist != "" {
-		parts = append(parts, meta.Artist)
-	}
-	if meta.Album != "" {
-		parts = append(parts, "专辑《"+meta.Album+"》")
-	}
-	if meta.Kind == "mv" {
-		parts = append(parts, "MV")
-	}
-	if meta.DurationSec > 0 {
-		parts = append(parts, formatDurationCN(meta.DurationSec))
-	}
-	meta.Description = entry.Title
-	if len(parts) > 0 {
-		meta.Description += " - " + strings.Join(parts, " · ")
-	}
-	meta.Description += "｜个人音乐站"
-	return meta, true
+	return newEntryMetadata(entry).seo(absoluteBaseURL(r), urlPath), true
 }
 
 // injectMetadata 把标题、描述与社交卡片标签写进 index.html。
@@ -263,15 +227,6 @@ func firstHeaderValue(v string) string {
 		return ""
 	}
 	return strings.Trim(strings.TrimSpace(strings.Split(v, ",")[0]), `"`)
-}
-
-func durationSeconds(entry store.Entry) int64 {
-	for i := range entry.Relations {
-		if d := entry.Relations[i].File.DurationMS; d != nil && *d > 0 {
-			return *d / 1000
-		}
-	}
-	return 0
 }
 
 // formatDurationCN 输出「3:37」风格的时长文案。

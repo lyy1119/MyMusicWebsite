@@ -2454,14 +2454,14 @@ components:
 
     MediaEntrySummary:
       type: object
-      required: [id, kind, title, status, visibility]
+      required: [id, kind, title, status, visibility, duration_ms]
       properties:
         id: {type: string, format: uuid}
         kind: {type: string, enum: [song, mv]}
         title: {type: string}
         artist: {type: [string, 'null']}
         album: {type: [string, 'null']}
-        duration_ms: {type: [integer, 'null']}
+        duration_ms: {type: [integer, 'null'], description: '展示时长（毫秒），无有效记录时为 null。歌曲优先主音源，MV 优先原视频。'}
         status: {type: string, enum: [processing, ready, failed, deleted]}
         visibility: {type: string, enum: [private, shared, global]}
         owner_id: {type: string, format: uuid}
