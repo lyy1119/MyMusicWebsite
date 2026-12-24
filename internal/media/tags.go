@@ -167,7 +167,7 @@ func TierIndex(tier string) int {
 
 // TranscodeTiersForSourceWithFlac 在 TranscodeTiersForSource 的基础上处理 FLAC 源：
 // FLAC 的转码产物统一用 Ogg 容器，所以 FLAC 源还需要把「自身档位」也转一份 OGG
-// （无损/Hi-Res → Ogg FLAC，码率不变；有损档 → 该档码率的 Ogg Vorbis），作为对应音质。
+// （无损/Hi-Res → Ogg FLAC；有损档 → 该档码率的 Ogg Vorbis），作为对应音质。
 // 如果 FLAC 的码率没落在任何区间（返回的档位是相邻更低档、标记为「原声」），
 // 同样按这个更低档向下转成 OGG。
 func TranscodeTiersForSourceWithFlac(sourceTier string, flacSource bool) []string {
@@ -184,7 +184,7 @@ func TranscodeTiersForSourceWithFlac(sourceTier string, flacSource bool) []strin
 	}
 	for _, t := range tiers {
 		if t == own {
-			return tiers // 已经在列表里（Hi-Res 源会转同档 1500kbps）
+			return tiers // 已经在列表里（Hi-Res 源已包含同档副本）
 		}
 	}
 	return append([]string{own}, tiers...)
@@ -193,7 +193,7 @@ func TranscodeTiersForSourceWithFlac(sourceTier string, flacSource bool) []strin
 // TranscodeTiersForSource 返回某个源档位需要转码生成的下级档位（从高到低）。
 //
 // 规则：只转码严格更低的档位；Hi-Res 例外 —— 源本身就是 Hi-Res 时，
-// 也再转一个目标码率 1500kbps 的 Hi-Res（见 Readme 音质阶梯）。
+// 也生成同档播放副本。输出规格见 docs/architecture/audio-quality.md。
 func TranscodeTiersForSource(sourceTier string) []string {
 	idx := TierIndex(sourceTier)
 	if idx < 0 {

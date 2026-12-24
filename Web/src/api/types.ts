@@ -88,7 +88,7 @@ export interface Preferences {
   cover_background_mv: boolean;
   /** 背景模糊强度（px） */
   cover_background_blur: number;
-  /** 默认音质（hires/lossless/lossless_ogg/hq/fluent） */
+  /** 默认音质（hires/lossless/hq/standard/fluent） */
   default_audio_quality: string;
   /** 默认画质（high/medium/fluent/original） */
   default_video_quality: string;
@@ -132,7 +132,7 @@ export interface QualitySet {
 /** 封面尺寸：large=512、medium=128（媒体库卡片）、small=64（列表小图） */
 export type CoverSize = 'large' | 'medium' | 'small';
 
-/** 可下载的码率档位（GET /api/media/entries/{id}/download?quality=） */
+/** 可下载的码率档位（GET /api/media/entries/{id}/download?kind=…&quality=） */
 export interface DownloadOption {
   quality: string;
   label: string;

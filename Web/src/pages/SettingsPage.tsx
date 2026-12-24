@@ -8,6 +8,8 @@ import { ACCENT_PRESETS } from '../theme/theme';
 import { DesktopLyricsSettingsPanel } from '../desktop/DesktopLyricsSettings';
 import { getErrorMessage } from '../utils/problem';
 
+import { AUDIO_MENU_LABELS, DEFAULT_AUDIO_TIERS } from '../utils/qualities';
+
 type TabID = 'account' | 'appearance' | 'play' | 'layout' | 'desktop';
 
 const TABS: { id: TabID; label: string; icon: IconName }[] = [
@@ -24,14 +26,9 @@ const THEME_OPTIONS: { value: ColorScheme; label: string }[] = [
   { value: 'auto', label: '跟随系统' },
 ];
 
-const DEFAULT_AUDIO_QUALITY_OPTIONS: { value: string; label: string }[] = [
-  { value: 'hires', label: 'Hi-Res' },
-  { value: 'lossless', label: '无损' },
-  { value: 'lossless_ogg', label: '无损 Ogg' },
-  { value: 'hq', label: '高品质' },
-  { value: 'standard', label: '标准' },
-  { value: 'fluent', label: '流畅' },
-];
+const DEFAULT_AUDIO_QUALITY_OPTIONS = DEFAULT_AUDIO_TIERS.map((value) => ({
+  value, label: AUDIO_MENU_LABELS[value],
+}));
 
 const DEFAULT_VIDEO_QUALITY_OPTIONS: { value: string; label: string }[] = [
   { value: 'high', label: '1080p' },

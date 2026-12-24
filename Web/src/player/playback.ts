@@ -5,6 +5,7 @@ import {
   availableAudioQualities,
   availableVideoQualities,
   audioQualityOptions,
+  normalizeAudioPreference,
   pickDefaultQuality,
   videoQualityOptions,
   type QualityOption,
@@ -25,7 +26,7 @@ let defaultVideoQuality = 'high';
 
 /** 用户设置变化时由 AuthProvider 调用（播放器不依赖 React 上下文）。 */
 export function setDefaultQualities(audio: string, video: string): void {
-  defaultAudioQuality = audio || 'hq';
+  defaultAudioQuality = normalizeAudioPreference(audio);
   defaultVideoQuality = video || 'high';
 }
 

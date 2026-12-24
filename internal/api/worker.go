@@ -28,8 +28,8 @@ type transcodeTarget struct {
 	role    string
 	quality string
 	bitrate string
-	// flacBits > 0 表示输出 FLAC（无损/Hi-Res 档）：16 → 16bit/44.1k（约 1411kbps），
-	// 24 → 24bit/48k（Hi-Res 档，目标约 1500kbps）
+	// flacBits > 0 表示输出 FLAC（无损/Hi-Res 档）：16 → 16bit/44.1k，
+	// 24 → 24bit/48k（Hi-Res 档）。压缩码率随内容变化。
 	flacBits int
 	flacRate int
 	crf      int
@@ -147,6 +147,10 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 	if !payload.Force {
 		if entry, err := s.store.GetEntry(ctx, payload.EntryID); err == nil {
 			for _, rel := range entry.Relations {
+				// 同档源音频不代表已有播放副本，尤其是 FLAC 源的 Ogg 任务。
+				if target.kind == "audio" && rel.Source != "transcoded" {
+					continue
+				}
 				if rel.Role == target.role && (target.quality == "" || derefStr(rel.Quality) == target.quality) {
 					_ = s.store.FinishJob(ctx, job.ID, "succeeded", "已存在同类版本")
 					return
@@ -334,8 +338,8 @@ var tierVariant = map[string]string{
 }
 
 // transcodeVariantsForSourceTier 返回某个源音质需要转码生成的变体（从高到低）。
-// 规则见 media.TranscodeTiersForSourceWithFlac：只转更低档；Hi-Res 源也再转一个 1500kbps Hi-Res；
-// FLAC 源额外把自身档位转一份 OGG（无损/Hi-Res → Ogg FLAC，码率不变；有损档 → Ogg Vorbis）。
+// 规则见 media.TranscodeTiersForSourceWithFlac：除低档副本外，Hi-Res 源还生成同档副本。
+// FLAC 源额外把自身档位转一份 OGG（无损/Hi-Res → Ogg FLAC；有损档 → Ogg Vorbis）。
 func transcodeVariantsForSourceTier(sourceTier string, flacSource bool) []string {
 	tiers := media.TranscodeTiersForSourceWithFlac(sourceTier, flacSource)
 	out := make([]string, 0, len(tiers))

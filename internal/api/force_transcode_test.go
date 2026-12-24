@@ -4,16 +4,25 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
-	"github.com/lyy1119/MyMusicWebsite/internal/media"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
 // 用假的 ffmpeg/ffprobe 验证：管理员「强制重转」后，歌曲确实会生成下级音质关联。
-// （真 ffmpeg 不在测试环境里，这里替换成只做文件拷贝与学生报告的脚本）
+// （真 ffmpeg 不在测试环境里，这里替换成只做文件拷贝与模拟探测的脚本）
 func TestForceTranscodeCreatesAudioRelations(t *testing.T) {
+	// 在独立进程运行，避免其他测试已缓存系统 FFmpeg 路径，或保留已删除的临时路径。
+	if os.Getenv("MMW_FORCE_TEST_CHILD") != "1" {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestForceTranscodeCreatesAudioRelations$")
+		cmd.Env = append(os.Environ(), "MMW_FORCE_TEST_CHILD=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
 	dir := t.TempDir()
 	ffmpeg := filepath.Join(dir, "ffmpeg")
 	if err := os.WriteFile(ffmpeg, []byte(`#!/bin/sh
@@ -36,11 +45,6 @@ JSON
 	}
 	t.Setenv("FFMPEG_PATH", ffmpeg)
 	t.Setenv("FFPROBE_PATH", ffprobe)
-	// media 包会在进程内缓存第一次探测到的路径；全量测试里可能已经被别处缓存成空路径
-	if !media.FFmpegAvailable() {
-		t.Skip("ffmpeg 路径已在本进程被缓存，跳过（单独 -run 该测试时可执行）")
-	}
-
 	env := newTestEnv(t)
 	owner := env.mkUser("u-force", "forceuser", "force@example.com", "user", "pass12345")
 	_ = env.mkUser("u-force-admin", "forceadmin", "forceadmin@example.com", "admin", "pass12345")
@@ -68,7 +72,7 @@ JSON
 		t.Fatalf("create entry: %v", err)
 	}
 
-	rec := env.do(http.MethodPost, "/api/admin/maintenance/transcode?force=1", nil, tok)
+	rec := env.do(http.MethodPost, "/api/admin/maintenance/transcode?force=1", map[string]any{"ids": []string{entry.ID}}, tok)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("force transcode: %d %s", rec.Code, rec.Body.String())
 	}
