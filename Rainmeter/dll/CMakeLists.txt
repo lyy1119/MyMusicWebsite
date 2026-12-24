@@ -2,7 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 project(MyMusicLyrics LANGUAGES CXX)
 
 # Rainmeter 桌面歌词插件（x64 DLL，与 Rainmeter 进程架构一致）
-add_library(MyMusicLyrics SHARED MyMusicLyrics.cpp)
+add_library(MyMusicLyrics SHARED
+  MyMusicLyrics.cpp
+  BridgeService.cpp
+  WebSocket.cpp
+  PlaybackState.cpp
+)
 target_compile_features(MyMusicLyrics PRIVATE cxx_std_17)
 target_compile_definitions(MyMusicLyrics PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 # 源码文件是 UTF-8：MSVC 默认按系统代码页解释（CI 上是 CP1252），
