@@ -76,6 +76,7 @@ export function uploadWithTus(
   onProgress?: (progress: UploadProgress) => void,
 ): UploadHandle {
   const controller = new AbortController();
+  const session = tokenStore.generation();
   let aborted = false;
   let settled = false;
   let current: TusUpload | null = null;
@@ -86,6 +87,11 @@ export function uploadWithTus(
     controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
     const start = () => {
       if (aborted || settled) return;
+      if (tokenStore.generation() !== session) {
+        settled = true;
+        reject(new Error('登录状态已改变，请重新上传'));
+        return;
+      }
       const uploader = new TusUpload(file, {
         endpoint: absoluteApiUrl('/media/uploads'),
         chunkSize: TUS_CHUNK_SIZE,
@@ -110,7 +116,11 @@ export function uploadWithTus(
           });
         },
         onSuccess: () => {
-          if (aborted || settled) return;
+          if (aborted || settled || current !== uploader) return;
+          if (tokenStore.generation() !== session) {
+            controller.abort();
+            return;
+          }
           onProgress?.({ phase: 'finalizing', percent: 99, bytesSent: file.size, bytesTotal: file.size });
           const url = uploader.url;
           const uploadId = url ? uploadIdFromUrl(url) : '';
@@ -139,13 +149,14 @@ export function uploadWithTus(
           );
         },
         onError: (error) => {
-          if (aborted || settled) return;
+          if (aborted || settled || current !== uploader) return;
           const message = error.message || '分片上传失败';
           // 网络级失败（连接被代理/中间设备切断、续传探测失败等）不直接报错：
           // 换一个新上传会话从零重传一次，避免用户被一条 Failed to fetch 卡死。
           const networkish = /resume|HEAD|network|Failed to fetch|ProgressEvent/i.test(message);
           if (networkish && !restarted) {
             restarted = true;
+            current = null;
             void uploader.abort().then(
               () => start(),
               () => start(),

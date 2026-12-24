@@ -1,3 +1,5 @@
+import { tokenExpiresAt } from './auth';
+
 // 两个应用分别持有凭据、Axios 客户端和 tus 实例，共享线上的协议与状态判断。
 export const DIRECT_UPLOAD_LIMIT = 32 * 1024 * 1024;
 
@@ -21,24 +23,14 @@ export function uploadForm(file: File) {
   return form;
 }
 
-export function tokenExpiresAt(token: string | null): number {
-  const parts = token?.split('.');
-  if (!parts || parts.length !== 3) return 0;
-  try {
-    const raw = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const payload = JSON.parse(atob(raw.padEnd(Math.ceil(raw.length / 4) * 4, '=')));
-    return typeof payload.exp === 'number' ? payload.exp : 0;
-  } catch {
-    return 0;
-  }
-}
-
 interface Session {
+  generation(): number;
   getAccessToken(): string | null;
   getRefreshToken(): string | null;
 }
 
 export function tusOptions(file: File, session: Session, refresh: () => Promise<string>, skewSeconds: number) {
+  const id = session.generation();
   const metadata: Record<string, string> = { filename: file.name };
   const kind = kindHint(file);
   if (kind) metadata.kind_hint = kind;
@@ -56,6 +48,7 @@ export function tusOptions(file: File, session: Session, refresh: () => Promise<
           token = session.getAccessToken();
         }
       }
+      if (session.generation() !== id) throw new Error('SESSION_CHANGED');
       if (token) request.setHeader('Authorization', `Bearer ${token}`);
     },
   };

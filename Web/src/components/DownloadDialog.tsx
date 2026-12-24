@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { refreshSession } from '../api/client';
 import type { DownloadOption } from '../api/types';
-import { tokenExpiresAt, tokenStore } from '../auth/token';
+import { tokenExpiresAt } from '../../../Shared/auth';
+import { tokenStore } from '../auth/token';
 import { formatBytes, qualityLabel } from '../utils/format';
 import { coverDownloadUrl, downloadUrl, lyricDownloadUrl } from '../utils/media';
 import { Icon } from './Icon';
@@ -63,9 +64,11 @@ export function DownloadDialog({
 
   async function runDownload(key: string, href: () => string) {
     if (busy) return;
+    const session = tokenStore.generation();
     setBusy(key);
     try {
       await ensureFreshToken();
+      if (session !== tokenStore.generation()) return;
       triggerDownload(href());
     } finally {
       setBusy(null);

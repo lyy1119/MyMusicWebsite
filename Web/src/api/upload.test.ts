@@ -17,6 +17,7 @@ const options = { interval: 1, timeout: 1000 };
 describe('两端上传协议', () => {
   it('直传与分片类型一致，刷新后只写一次鉴权头', async () => {
     const session = {
+      generation: () => 0,
       getAccessToken: () => 'a.' + btoa('{"exp":1}') + '.c',
       getRefreshToken: () => 'refresh',
     };
@@ -60,4 +61,19 @@ describe('两端上传协议', () => {
     await expect(handle.promise).rejects.toMatchObject({ name: 'AbortError' });
     expect(tus.abort).toHaveBeenCalledTimes(1);
   });
+});
+
+it('旧分片请求等待刷新期间换号，不再携带新账号凭据发送', async () => {
+  let generation = 1;
+  const config = tusOptions(file, {
+    generation: () => generation,
+    getAccessToken: () => 'a.' + btoa('{"exp":1}') + '.c',
+    getRefreshToken: () => 'refresh',
+  }, async () => {
+    generation++;
+    return 'other';
+  }, 60);
+  const setHeader = vi.fn();
+  await expect(config.onBeforeRequest({ setHeader })).rejects.toThrow('SESSION_CHANGED');
+  expect(setHeader).not.toHaveBeenCalled();
 });
