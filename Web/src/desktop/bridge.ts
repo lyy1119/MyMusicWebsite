@@ -20,7 +20,7 @@ import type {
  * 桌面歌词桥接（Web 侧）；
  *
  * - 模块级单例，与路由 / 页面生命周期解耦：任何页面（包括不在播放详情页）都保持同步
- * - 播放状态全部来自现有播放器（`player.ts` 的 getSnapshot / subscribe / getCurrentTime），
+ * - 播放状态全部来自现有播放器（`player/index.ts` 的 getSnapshot / subscribe / getCurrentTime），
  *   不新建 audio 元素、不改动播放器的核心逻辑
  * - 歌词独立拉取（GET /media/entries/{id}/lyrics + 同样的 parseLrc 解析），
  *   不依赖播放页面的 React 状态

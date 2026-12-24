@@ -10,14 +10,13 @@ import type { PlaylistDetail } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
-import { requestPlayIntent } from '../player';
+import { requestPlayIntent, toPlayQueue } from '../player';
 import { Icon } from '../components/Icon';
 import { ConfirmDialog } from '../components/Modal';
 import { PlaylistFormDialog } from '../components/PlaylistFormDialog';
 import { formatDuration, formatRelative, kindLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
 import { useGoBack } from '../utils/navigation';
-import { toPlayQueue } from '../utils/queue';
 
 /** 歌单详情：条目顺序调整、移除、播放全部、重命名 / 删除歌单。 */
 export function PlaylistDetailPage() {

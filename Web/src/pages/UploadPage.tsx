@@ -81,6 +81,10 @@ export function UploadPage() {
 
   useEffect(() => {
     document.title = '上传 · 个人音乐站';
+    return () => {
+      canceledRef.current = true;
+      handleRef.current?.abort();
+    };
   }, []);
 
   // 兜底：整页禁止「把文件拖进来就打开文件」的默认行为

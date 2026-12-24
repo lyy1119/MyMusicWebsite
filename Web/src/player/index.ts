@@ -19,3 +19,5 @@ export type { QueueTrackInput, QueueRemovalPlan } from './queue';
 export { setVolume, setQuality, setRepeatMode, cycleRepeatMode } from './controls';
 export { requestPlayIntent, consumePlayIntent, playerStartsTrackFresh } from './intent';
 export { playerTrackFromEntry } from './metadata';
+export { toPlayQueue } from './queue';
+export { usePlayEntry } from './usePlayEntry';

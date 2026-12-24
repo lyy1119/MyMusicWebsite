@@ -5,7 +5,7 @@ import { formatDuration, pickQuality, qualityLabel } from '../utils/format';
 import { AddToPlaylistDialog } from './AddToPlaylistDialog';
 import { Icon } from './Icon';
 import { ShareButton } from './ShareButton';
-import { usePlayEntry } from '../player/usePlayEntry';
+import { usePlayEntry } from '../player';
 
 interface EntryRowProps {
   entry: MediaEntrySummary;

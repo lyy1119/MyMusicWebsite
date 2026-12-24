@@ -9,13 +9,12 @@ import { DownloadDialog } from '../components/DownloadDialog';
 import { LinkedMvPicker } from '../components/LinkedMvPicker';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
-import { requestPlayIntent } from '../player';
+import { requestPlayIntent, toPlayQueue } from '../player';
 import { Icon } from '../components/Icon';
 import { ShareButton } from '../components/ShareButton';
 import { formatDuration, kindLabel, qualityLabel } from '../utils/format';
 import { coverUrl } from '../utils/media';
 import { getErrorMessage } from '../utils/problem';
-import { toPlayQueue } from '../utils/queue';
 import { useGoBack } from '../utils/navigation';
 import { usePageMeta } from '../utils/meta';
 

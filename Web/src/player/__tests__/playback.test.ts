@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaEntry, MediaEntrySummary } from '../../api/types';
-import { toPlayQueue } from '../../utils/queue';
-import { appendQueueItem, toQueueItem } from '../queue';
+import { appendQueueItem, toPlayQueue, toQueueItem } from '../queue';
 import { playerTrackFromEntry } from '../metadata';
 
 const getEntry = vi.hoisted(() => vi.fn<(id: string) => Promise<MediaEntry>>());

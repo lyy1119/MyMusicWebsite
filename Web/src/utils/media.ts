@@ -5,8 +5,8 @@ import type { CoverSize, EntryKind, MediaRelation, Quality } from '../api/types'
  * 封面：?size=large(512) | medium(128) | small(64) + access_token
  * 媒体库卡片用 medium，列表小图用 small，详情/播放用 large。
  */
-export function coverUrl(entryId: string, size: CoverSize = 'large'): string {
-  return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/cover`, { size });
+export function coverUrl(entryId: string, size: CoverSize = 'large', version?: number): string {
+  return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/cover`, { size, v: version });
 }
 
 /** 下载封面（512×512，后端按附件返回，文件名「标题 - 封面.ext」）。 */

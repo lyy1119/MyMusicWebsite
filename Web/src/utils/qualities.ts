@@ -1,25 +1,13 @@
 /**
  * 画质（音质/清晰度）相关纯逻辑：选项生成、白名单判定、标签。
- * 抽成独立模块是为了能被单元测试直接引用（player.ts 会创建 Audio 元素，node 里跑不了）。
+ * 抽成独立模块是为了能被单元测试直接引用（不依赖浏览器的媒体元素）。
  */
 
 import type { MediaEntry, User } from '../api/types';
 
+import { AUDIO_QUALITY_ORDER, DEFAULT_AUDIO_TIERS, AUDIO_MENU_LABELS } from '../../../Shared/quality';
 export type QualityKind = 'audio' | 'video';
-
-/** 音频档位（从高到低） */
-export const AUDIO_QUALITY_ORDER = [
-  'hires',
-  'lossless',
-  'lossless_ogg',
-  'hq',
-  'standard',
-  'fluent',
-  'original',
-] as const;
-export const DEFAULT_AUDIO_TIERS = AUDIO_QUALITY_ORDER.filter(
-  (q) => q !== 'original' && q !== 'lossless_ogg',
-);
+export { AUDIO_QUALITY_ORDER, DEFAULT_AUDIO_TIERS, AUDIO_MENU_LABELS };
 
 export function normalizeAudioPreference(q: string): string {
   if (q === 'lossless_ogg') return 'lossless';
@@ -30,13 +18,10 @@ export function normalizeAudioPreference(q: string): string {
 export const VIDEO_QUALITY_ORDER = ['high', 'medium', 'fluent', 'original'] as const;
 
 export const AUDIO_QUALITY_LABELS: Record<string, string> = {
-  hires: 'Hi-Res',
-  lossless: '无损',
-  lossless_ogg: '无损 Ogg',
+  ...AUDIO_MENU_LABELS,
   hq: '高品质 320k',
   standard: '标准 192k',
   fluent: '流畅 98k',
-  original: '原声',
 };
 
 export const VIDEO_QUALITY_LABELS: Record<string, string> = {
@@ -51,16 +36,6 @@ export const VIDEO_MENU_LABELS: Record<string, string> = {
   fluent: '流畅 480p',
   medium: '标清 720p',
   high: '高清 1080p',
-};
-
-export const AUDIO_MENU_LABELS: Record<string, string> = {
-  hires: 'Hi-Res',
-  lossless: '无损',
-  lossless_ogg: '无损 Ogg',
-  hq: '高品质',
-  standard: '标准',
-  fluent: '流畅',
-  original: '原声',
 };
 
 /** 上传者设置的白名单；null/undefined 表示不限制 */

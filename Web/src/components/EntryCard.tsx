@@ -6,7 +6,7 @@ import { AddToPlaylistDialog } from './AddToPlaylistDialog';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
 import { ShareButton } from './ShareButton';
-import { usePlayEntry } from '../player/usePlayEntry';
+import { usePlayEntry } from '../player';
 
 interface EntryCardProps {
   entry: MediaEntrySummary;
