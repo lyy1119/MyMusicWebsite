@@ -71,3 +71,11 @@ flowchart LR
 `utils/lrc.ts` 排序后合并时间戳完全相同的歌词，忽略无时间戳续行。`LyricsPanel` 用 requestAnimationFrame 读取 `getCurrentTime()`，只在歌词索引变化时更新高亮。进度条可用 timeupdate。保留拖动预览和短句快速切换。
 
 `desktop/bridge.ts` 订阅 getSnapshot、subscribe、subscribeTrackChange 和真实时钟，自行加载歌词并发送快照、状态和心跳。网页本地设置与皮肤 Token 配对，默认连接 `ws://127.0.0.1:18765/ws`。DLL 在 Reload 读取配置后监听，使用单调时钟外推位置，断线或播放状态过期时冻结。检查端口、允许来源、密钥、认证与重连，区分心跳在线和播放状态新鲜度。详见 [Rainmeter 指南](../../Rainmeter/README.md)。
+
+## 播放页与插件源码
+
+最近核实于 2026-12-24
+
+[播放页](../../Web/src/pages/PlayPage.tsx) 负责组合界面与绑定操作。修改进入页面时的续播和换曲导航看 [usePlayEntry](../../Web/src/hooks/usePlayEntry.ts)，修改歌词加载和切歌取消看 [usePlayLyrics](../../Web/src/hooks/usePlayLyrics.ts)，修改布局与全屏看 [usePlayLayout](../../Web/src/hooks/usePlayLayout.ts)。页面仍通过播放器公共接口控制播放。
+
+Rainmeter 的导出函数留在 `MyMusicLyrics.cpp`，连接生命周期由 `BridgeService.cpp` 管理，帧收发与握手见 `WebSocket.cpp` 和 `WebSocketHandshake.h`，歌词状态与时间外推见 `PlaybackState.cpp`。构建时使用 [CMake 工程](../../Rainmeter/dll/CMakeLists.txt) 编译所有源文件。

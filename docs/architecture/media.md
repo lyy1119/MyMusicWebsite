@@ -52,78 +52,18 @@ flowchart TD
 - 音频按作品、音质、来源唯一，允许同档源文件和转码副本并存。其它角色如出现无法自动处理的冲突，修复事务回滚并报告错误，不自动删除其他媒体。
 - 迁移不重新渲染图片。若历史中图只有一条但内容已经过期，需为相应 MV 重新生成封面。
 
-回归验证使用 `go test ./internal/store -run 'Test(CoverIndexUpgrade|RepairIndexRollback|ReplaceCoverSetRollbackAndBackfill)'`。已安装 FFmpeg 时，单独运行 `MMW_TEST_FFMPEG=1 go test ./internal/api -run '^TestRegenerateMVCover
-
-音质区间、FLAC 的 Ogg 副本、默认选档和旧文件补齐见[音质判定、播放与下载](audio-quality.md)。
-
-```mermaid
-flowchart TD
-  Input{"文件大于 32 MiB？"} -->|否| Direct["普通上传"]
-  Input -->|是| Tus["tus 断点续传"]
-  Direct --> File["校验、去重、探测与文件登记"]
-  Tus --> File
-  File --> Entry["提交作品并挂载文件"]
-  Entry -->|按策略| Queue["转码队列"]
-  Queue --> Worker["串行处理档位"] --> Link["关联可播放文件"]
-  Entry -->|适用时| Loud["独立异步响度分析"] --> Gain["更新条目 gain"]
-```
-
-1. 主站 [upload.ts](../../Web/src/api/upload.ts) 以 32 MiB 为直传阈值。大文件使用内嵌 tusd 和 4 MiB 分片，创建会话后用 HEAD 查偏移、PATCH 续传，最后读取上传结果。
-2. 服务端计算摘要、检查去重与配额，探测元数据并建立文件记录。提交作品时挂载文件，可提取封面、拆分音轨并建立关联。一个歌曲可通过 `entry_mv_links` 挂载多个 MV。
-3. 后台转码任务串行执行。检查 `transcodeTargets`、`isFlacSource` 和 `TranscodeTiersForSourceWithFlac` 决定实际档位。自动转码开关与管理员手动补齐、强制重转是不同入口。换源保留旧派生关联，必要时重转并检查实际播放文件。
-4. 播放与下载按角色、档位及来源选文件。媒体通过 HTTP Range 读取。更新音质逻辑时同时检查后端选择、主站菜单、下载选项和用户默认值。
-
-| 档位 | 输出或用途 |
-| --- | --- |
-| fluent / standard / hq | 98 / 192 / 320 kbps，通常 AAC，FLAC 源走 Ogg Vorbis |
-| lossless / hires | FLAC 16 bit / 44.1 kHz 与 24 bit / 48 kHz，FLAC 源使用 Ogg FLAC |
-| lossless_ogg / original | 兼容历史档位 / 直接选择源文件 |
-| video_web / video_web_720 / video_web_low | 1080p / 720p / 480p，原画使用 video 关联 |
-
-### 响度平衡
-
-`internal/media/loudness.go` 用 FFmpeg loudnorm 读取 input_i。导入、换源按源文件异步分析，手动维护按最低可播放档位逐个分析。此任务独立于转码 worker。管理接口返回 queued 代表已安排，完成情况看日志和条目增益。
-
-```text
-gain = clamp(10 ^ ((targetLUFS - inputLUFS) / 20), 0.1, 10)
-```
-
-结果保留三位小数，默认目标为 -16 LUFS。`media_entries.gain` 是线性振幅系数，前端直接应用。调整站点目标后旧曲目需重新分析。目前未存储实测 LUFS 和真峰值，播放链没有限制器。单曲归一化保留曲内动态，正增益可能造成削波。批量分析共享 60 分钟超时，较大的库应分批检查。
-
-### 改动时如何验证
-
-用两个引用同一源文件的作品验证删除和换源。移除其中一个引用后，另一个作品仍应能播放。最后一个引用消失后检查孤立标记，并验证保留期内重新引用不会误删。对转码任务分别检查重复提交、进程重启和失败重试，核对队列状态与最终流返回的文件。
-
-## 上传与代理排障
-
-大文件走 tus 分片，要点：
-
-- **HEAD 不走 tusd 的锁**：`handleTusHead` 直接读 `<tmp>/<id>` 的分片文件大小回答
-  `Upload-Offset`。tusd 自己的 HEAD 也要拿 upload 锁，若上一次 PATCH 还卡在读 body，
-  HEAD 会被阻塞到超时，浏览器侧表现为
-  `failed to resume upload ... response code: n/a`
-- **日志中间件必须透出 `Unwrap`**：tusd 用 `http.ResponseController` 设置读写超时，
-  包装过的 ResponseWriter 若不实现 `Unwrap()`，这一步会失败（日志里是
-  `NetworkControlError`），断网的 PATCH 就再也不会超时，锁一直被占用
-- **access token 15 分钟过期**：前端 tus 客户端在每次请求前检查 `exp`，
-  临近过期先 `refreshSession()`，避免长传中途 401
-- CORS 必须允许 `HEAD`（跨源部署时预检会拦住 tus 的进度探测）
-
-**反向代理必须传递协议头**：tus 创建会话返回的 `Location` 是绝对 URL，
-后端只能从 `X-Forwarded-Proto` / `X-Forwarded-Host`（或标准 `Forwarded`）得知真实协议。
-若代理没传或后端不信任这些头，返回的就是 `http://...`，而页面在 https 下，
-浏览器会把后续分片请求按「混合内容」直接拦掉——现象是**服务端一条日志都收不到**，
-客户端报 `failed to resume upload ... response code: n/a`。
-Caddy 默认会传这两个头，本服务也做了兜底改写（`locationRewriter`）。
-
-排障顺序：先用 `curl -D -` 看创建会话响应的 `Location` 协议是否与站点一致；
-再看后端日志（`tus 上传会话不存在` / `NetworkControlError`）→ Caddy 访问日志
-（同样的 HEAD 是否有记录）→ 客户端 Network 面板（看 HEAD 的 status 是 n/a 还是有码）。
-HEAD 在 Caddy 有记录、应用无记录 ⇒ 代理层问题；两边都有记录但应用很慢 ⇒ 应用侧锁或磁盘。
- -count=1`，验证连续重生成及重新提取后的图片尺寸、缓存标识与旧文件引用。
+回归验证使用 `go test ./internal/store -run 'Test(CoverIndexUpgrade|RepairIndexRollback|ReplaceCoverSetRollbackAndBackfill)'`。已安装 FFmpeg 时，单独运行 `MMW_TEST_FFMPEG=1 go test ./internal/api -run '^TestRegenerateMVCover$' -count=1`，验证连续重生成及重新提取后的图片尺寸、缓存标识与旧文件引用。
 
 ## 上传与处理
 
+最近核实于 2026-12-24
+
+[共享上传协议](../../Shared/upload.ts) 统一文件类型提示、直传表单、tus 元数据、令牌刷新检查和结果轮询。每端注入自己的会话与刷新方法。请求头只写一次 Authorization，避免同名头合并导致鉴权失败。
+
+- [主站](../../Web/src/api/upload.ts) 使用 4 MiB 分片，以 POST 携带 `X-HTTP-Method-Override: PATCH`。关闭指纹续传。取消时结束上传 Promise 和收尾轮询，队列停止继续建条目。已提交给服务端的操作不会自动撤销。
+- [管理台](../../Admin/src/api/files.ts) 使用 8 MiB 分片和 PATCH，暂停后保留上传地址，继续时可用 HEAD 获取偏移。[上传任务](../../Admin/src/hooks/useUploadJob.ts) 管理进度、取消与可选的自动建条目。
+- 回归时分别上传 32 MiB 及略大的文件，确认前者直传、后者分片。分别在传输和服务端收尾时取消，确认能再次开始上传，旧进度不能覆盖新任务。
+
 音质区间、FLAC 的 Ogg 副本、默认选档和旧文件补齐见[音质判定、播放与下载](audio-quality.md)。
 
 ```mermaid
@@ -138,9 +78,9 @@ flowchart TD
   Entry -->|适用时| Loud["独立异步响度分析"] --> Gain["更新条目 gain"]
 ```
 
-1. 主站 [upload.ts](../../Web/src/api/upload.ts) 以 32 MiB 为直传阈值。大文件使用内嵌 tusd 和 4 MiB 分片，创建会话后用 HEAD 查偏移、PATCH 续传，最后读取上传结果。
+1. 两端均以 32 MiB 为直传上限，更大的文件通过服务端内嵌的 tusd 上传。分片发送完毕后，等待服务端返回文件记录。
 2. 服务端计算摘要、检查去重与配额，探测元数据并建立文件记录。提交作品时挂载文件，可提取封面、拆分音轨并建立关联。一个歌曲可通过 `entry_mv_links` 挂载多个 MV。
-3. 后台转码任务串行执行。检查 `transcodeTargets`、`isFlacSource` 和 `TranscodeTiersForSourceWithFlac` 决定实际档位。自动转码开关与管理员手动补齐、强制重转是不同入口。换源保留旧派生关联，必要时重转并检查实际播放文件。
+3. [后台任务](../../internal/api/worker.go) 串行执行转码，调用[音频](../../internal/media/audio.go)或[视频](../../internal/media/video.go)处理函数。检查 `transcodeTargets`、`isFlacSource` 和 `TranscodeTiersForSourceWithFlac` 决定实际档位。自动转码开关与管理员手动补齐、强制重转是不同入口。换源保留旧派生关联，必要时重转并检查实际播放文件。
 4. 播放与下载按角色、档位及来源选文件。媒体通过 HTTP Range 读取。更新音质逻辑时同时检查后端选择、主站菜单、下载选项和用户默认值。
 
 | 档位 | 输出或用途 |

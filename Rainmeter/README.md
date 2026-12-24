@@ -5,7 +5,12 @@
 ```
 Rainmeter/
   dll/                       Rainmeter 插件（C++，WebSocket 服务端 + 歌词时间轴 + 状态外推）
-    MyMusicLyrics.cpp
+    MyMusicLyrics.cpp        Rainmeter 导出入口
+    BridgeService.h/.cpp     服务生命周期与共享状态
+    PlaybackState.cpp        歌词时间轴与播放状态
+    WebSocket.cpp            WebSocket 连接与帧处理
+    WebSocketHandshake.h     握手处理
+    Json.h                   消息解析
     RainmeterAPI.h           Rainmeter 插件 API 的最小声明（Rm* 函数用 GetProcAddress 运行时解析，不需要官方 SDK/导入库）
     CMakeLists.txt
     build.cmd                Windows 一键构建（需要 VS C++ 工具链 + CMake）
