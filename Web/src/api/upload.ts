@@ -1,11 +1,10 @@
-import { Upload as TusUpload, type HttpRequest } from 'tus-js-client';
-import { api, absoluteApiUrl } from './client';
-import { tokenExpiresAt, tokenStore } from '../auth/token';
-import { refreshSession } from './client';
+import { Upload as TusUpload } from 'tus-js-client';
+import { api, absoluteApiUrl, refreshSession } from './client';
+import { tokenStore } from '../auth/token';
 import type { FileRef, MediaEntryCreated, UploadResponse, UploadResult } from './types';
+import { DIRECT_UPLOAD_LIMIT, tusOptions, uploadForm, uploadIdFromUrl, waitForUpload } from '../../../Shared/upload';
 
-/** 单次 multipart 上限（后端约定 32 MB）。 */
-export const DIRECT_UPLOAD_LIMIT = 32 * 1024 * 1024;
+export { DIRECT_UPLOAD_LIMIT, kindHint } from '../../../Shared/upload';
 /**
  * tus 分片大小。
  *
@@ -28,22 +27,6 @@ export interface UploadHandle {
   abort: () => void;
 }
 
-const AUDIO_EXT = ['mp3', 'flac', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'wma', 'aiff', 'ape'];
-const VIDEO_EXT = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'flv', 'm4v', 'ts'];
-
-/** 给后端一个类型提示；最终探测仍由服务端 ffprobe 决定。 */
-export function kindHint(file: File): 'audio' | 'video' | 'lyrics' | 'image' | undefined {
-  const mime = file.type.toLowerCase();
-  if (mime.startsWith('audio/')) return 'audio';
-  if (mime.startsWith('video/')) return 'video';
-  if (mime.startsWith('image/')) return 'image';
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  if (AUDIO_EXT.includes(ext)) return 'audio';
-  if (VIDEO_EXT.includes(ext)) return 'video';
-  if (ext === 'lrc' || ext === 'txt') return 'lyrics';
-  return undefined;
-}
-
 export function shouldUseTus(file: File): boolean {
   return file.size > DIRECT_UPLOAD_LIMIT;
 }
@@ -54,10 +37,7 @@ export function uploadDirect(
   onProgress?: (progress: UploadProgress) => void,
 ): UploadHandle {
   const controller = new AbortController();
-  const form = new FormData();
-  form.append('file', file);
-  const hint = kindHint(file);
-  if (hint) form.append('kind_hint', hint);
+  const form = uploadForm(file);
 
   const promise = api
     .post<UploadResponse>('/media/upload', form, {
@@ -86,45 +66,6 @@ export function uploadDirect(
   };
 }
 
-function uploadIdFromUrl(url: string): string {
-  try {
-    const parsed = new URL(url, window.location.origin);
-    const segments = parsed.pathname.split('/').filter(Boolean);
-    return segments[segments.length - 1] ?? '';
-  } catch {
-    return '';
-  }
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** 轮询 tus 收尾结果，直到 completed / failed / expired。 */
-async function waitForUploadResult(uploadId: string): Promise<FileRef> {
-  const deadline = Date.now() + 5 * 60 * 1000;
-  let lastError = '服务端处理超时，请稍后重试';
-  while (Date.now() < deadline) {
-    let result: UploadResult;
-    try {
-      const { data } = await api.get<UploadResult>(`/media/uploads/${encodeURIComponent(uploadId)}/result`);
-      result = data;
-    } catch {
-      // 收尾尚未登记时可能短暂 404，继续等待
-      await sleep(1500);
-      continue;
-    }
-    if (result.state === 'completed') {
-      if (!result.file) throw new Error('上传完成但未返回文件信息');
-      return result.file;
-    }
-    if (result.state === 'failed' || result.state === 'expired') {
-      throw new Error(result.error || (result.state === 'expired' ? '上传会话已过期' : '服务端处理失败'));
-    }
-    lastError = result.error || lastError;
-    await sleep(1500);
-  }
-  throw new Error(lastError);
-}
-
 /**
  * 大文件：tus 1.0 分片续传。
  * 关键点：Authorization 只在 onBeforeRequest 里设置一次。
@@ -134,7 +75,7 @@ export function uploadWithTus(
   file: File,
   onProgress?: (progress: UploadProgress) => void,
 ): UploadHandle {
-  const hint = kindHint(file);
+  const controller = new AbortController();
   let aborted = false;
   let settled = false;
   let current: TusUpload | null = null;
@@ -142,9 +83,9 @@ export function uploadWithTus(
   let restarted = false;
 
   const promise = new Promise<FileRef>((resolve, reject) => {
-    /** fresh=false 时表示这是一次「换新会话」的重试 */
-    const start = (fresh: boolean) => {
-      void fresh;
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+    const start = () => {
+      if (aborted || settled) return;
       const uploader = new TusUpload(file, {
         endpoint: absoluteApiUrl('/media/uploads'),
         chunkSize: TUS_CHUNK_SIZE,
@@ -158,26 +99,9 @@ export function uploadWithTus(
         // 表现为 failed to resume upload（response code: n/a）。
         // 关掉指纹后整个上传只用 POST（有 overridePatchMethod），兼容性最好。
         storeFingerprintForResuming: false,
-        removeFingerprintOnSuccess: true,
-        metadata: {
-          filename: file.name,
-          ...(hint ? { kind_hint: hint } : {}),
-        },
-        onBeforeRequest: async (request: HttpRequest) => {
-          // 大文件上传常超过 access token 的 15 分钟有效期：
-          // 每次请求前检查，快过期就先刷新，避免中途 401 导致续传失败。
-          let token = tokenStore.getAccessToken();
-          const exp = tokenExpiresAt(token);
-          if (token && exp > 0 && exp * 1000 - Date.now() < 60_000 && tokenStore.getRefreshToken()) {
-            try {
-              token = await refreshSession();
-            } catch {
-              // 刷新失败就继续用旧 token，服务端会返回 401，由上层提示重新登录
-            }
-          }
-          if (token) request.setHeader('Authorization', `Bearer ${token}`);
-        },
+        ...tusOptions(file, tokenStore, refreshSession, 60),
         onProgress: (bytesSent, bytesTotal) => {
+          if (aborted || settled || current !== uploader) return;
           onProgress?.({
             phase: 'uploading',
             percent: bytesTotal > 0 ? Math.min(99, Math.floor((bytesSent / bytesTotal) * 100)) : 0,
@@ -195,8 +119,14 @@ export function uploadWithTus(
             reject(new Error('上传完成但无法解析上传会话 ID'));
             return;
           }
-          waitForUploadResult(uploadId).then(
-            (ref) => {
+          waitForUpload<FileRef>(
+            async (signal) => (await api.get<UploadResult>(
+              `/media/uploads/${encodeURIComponent(uploadId)}/result`, { signal },
+            )).data,
+            controller.signal,
+            { interval: 1500, timeout: 300000 },
+          ).then(
+            ({ file: ref }) => {
               if (aborted || settled) return;
               settled = true;
               resolve(ref);
@@ -217,8 +147,8 @@ export function uploadWithTus(
           if (networkish && !restarted) {
             restarted = true;
             void uploader.abort().then(
-              () => start(false),
-              () => start(false),
+              () => start(),
+              () => start(),
             );
             return;
           }
@@ -230,14 +160,16 @@ export function uploadWithTus(
       uploader.start();
     };
 
-    start(true);
+    start();
   });
 
   return {
     promise,
     abort: () => {
+      if (aborted || settled) return;
       aborted = true;
-      void current?.abort(true);
+      controller.abort();
+      void current?.abort(true).catch(() => undefined);
     },
   };
 }

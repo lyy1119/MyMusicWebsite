@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../auth/useAuth';
+import { usePagedList } from '../hooks/usePagedList';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clearHistory, deleteHistoryItem, fetchHistory } from '../api/history';
 import type { HistoryFilter, HistoryItem } from '../api/types';
@@ -20,13 +22,8 @@ const FILTERS: { value: HistoryFilter; label: string }[] = [
 
 /** 收听历史：续播入口 + 筛选 + 单条删除 / 清空。 */
 export function HistoryPage() {
+  const { me } = useAuth();
   const [filter, setFilter] = useState<HistoryFilter>('all');
-  const [items, setItems] = useState<HistoryItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
 
@@ -34,30 +31,12 @@ export function HistoryPage() {
     document.title = '收听历史 · 个人音乐站';
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setPage(1);
-    fetchHistory(filter, 1, PAGE_SIZE)
-      .then((data) => {
-        if (cancelled) return;
-        setItems(data.items);
-        setTotal(data.total);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setItems([]);
-        setTotal(0);
-        setError(getErrorMessage(err, '历史加载失败'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [filter]);
+  const readPage = useCallback(
+    (page: number) => fetchHistory(filter, page, PAGE_SIZE),
+    [filter, me?.id],
+  );
+  const { items, total, loading, loadingMore, error, loadMore, setError, refresh } =
+    usePagedList<HistoryItem>(readPage, '历史加载失败');
 
   const queue = useMemo(
     () =>
@@ -74,28 +53,11 @@ export function HistoryPage() {
     [items],
   );
 
-  async function loadMore() {
-    if (loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const next = page + 1;
-      const data = await fetchHistory(filter, next, PAGE_SIZE);
-      setItems((current) => [...current, ...data.items]);
-      setTotal(data.total);
-      setPage(next);
-    } catch (err) {
-      setError(getErrorMessage(err, '加载更多失败'));
-    } finally {
-      setLoadingMore(false);
-    }
-  }
-
   async function handleDelete(entryId: string) {
     setBusyId(entryId);
     try {
       await deleteHistoryItem(entryId);
-      setItems((current) => current.filter((item) => item.entry_id !== entryId));
-      setTotal((value) => Math.max(0, value - 1));
+      refresh();
     } catch (err) {
       setError(getErrorMessage(err, '删除失败'));
     } finally {
@@ -108,8 +70,7 @@ export function HistoryPage() {
     setClearing(true);
     try {
       await clearHistory();
-      setItems([]);
-      setTotal(0);
+      refresh();
     } catch (err) {
       setError(getErrorMessage(err, '清空失败'));
     } finally {

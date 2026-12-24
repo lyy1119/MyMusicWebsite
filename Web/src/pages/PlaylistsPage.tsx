@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { usePagedList } from '../hooks/usePagedList';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { deletePlaylist, listPlaylists } from '../api/playlists';
 import type { Playlist } from '../api/types';
@@ -15,13 +16,7 @@ const PAGE_SIZE = 20;
 
 /** 歌单列表：卡片 + 新建 / 重命名 / 删除。audience 不能自建歌单（后端 403）。 */
 export function PlaylistsPage() {
-  const { canUpload } = useAuth();
-  const [items, setItems] = useState<Playlist[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { canUpload, me } = useAuth();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Playlist | null>(null);
   const [deleting, setDeleting] = useState<Playlist | null>(null);
@@ -31,50 +26,15 @@ export function PlaylistsPage() {
     document.title = '歌单 · 个人音乐站';
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setPage(1);
-    listPlaylists(1, PAGE_SIZE)
-      .then((data) => {
-        if (cancelled) return;
-        setItems(data.items);
-        setTotal(data.total);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setItems([]);
-        setTotal(0);
-        setError(getErrorMessage(err, '歌单加载失败'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const readPage = useCallback(
+    (page: number) => listPlaylists(page, PAGE_SIZE),
+    [me?.id],
+  );
+  const { items, total, loading, loadingMore, error, loadMore, setItems, setError, refresh } =
+    usePagedList<Playlist>(readPage, '歌单加载失败');
 
-  async function loadMore() {
-    if (loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const next = page + 1;
-      const data = await listPlaylists(next, PAGE_SIZE);
-      setItems((current) => [...current, ...data.items]);
-      setTotal(data.total);
-      setPage(next);
-    } catch (err) {
-      setError(getErrorMessage(err, '加载更多失败'));
-    } finally {
-      setLoadingMore(false);
-    }
-  }
-
-  function handleCreated(created: Playlist) {
-    setItems((current) => [created, ...current]);
-    setTotal((value) => value + 1);
+  function handleCreated() {
+    refresh();
   }
 
   function handleUpdated(updated: Playlist) {
@@ -86,8 +46,7 @@ export function PlaylistsPage() {
     setDeleteBusy(true);
     try {
       await deletePlaylist(deleting.id);
-      setItems((current) => current.filter((item) => item.id !== deleting.id));
-      setTotal((value) => Math.max(0, value - 1));
+      refresh();
       setDeleting(null);
     } catch (err) {
       setError(getErrorMessage(err, '删除失败'));

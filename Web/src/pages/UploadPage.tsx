@@ -163,10 +163,11 @@ export function UploadPage() {
 
   function cancel() {
     canceledRef.current = true;
+    const finalizing = handleRef.current !== null;
     handleRef.current?.abort();
     setItems((prev) =>
       prev.map((item) =>
-        item.status === 'uploading' || item.status === 'pending'
+        item.status === 'uploading' || item.status === 'pending' || (finalizing && item.status === 'creating')
           ? { ...item, status: 'canceled', percent: 0 }
           : item,
       ),
@@ -177,6 +178,7 @@ export function UploadPage() {
     const { file } = item;
     const useTus = shouldUseTus(file);
     const onProgress = (next: UploadProgress) => {
+      if (canceledRef.current) return;
       patch(item.id, {
         percent: next.percent,
         status: next.phase === 'finalizing' ? 'creating' : 'uploading',
@@ -187,6 +189,7 @@ export function UploadPage() {
     handleRef.current = handle;
     patch(item.id, { status: 'uploading', percent: 0 });
     const fileRef = await handle.promise;
+    if (canceledRef.current) return;
     handleRef.current = null;
 
     // 歌词文件：登记到歌词库，不进媒体库
