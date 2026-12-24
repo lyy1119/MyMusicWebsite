@@ -97,7 +97,7 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build
 2. 在主站上传音频或视频，核对标题、歌手和封面。可开启音轨分离，上传后到管理台查看转码队列。
 3. 在歌词库上传 LRC，再到作品编辑页关联。双语歌词请为两行写入完全相同的时间戳。
 4. 在设置中选择默认音质和画质。管理台的响度目标默认是 -16 LUFS，调整后需要对已有曲目重新计算增益。大批量分析需要时间。
-5. 在支持的浏览器中用 HTTPS 打开站点并安装 PWA。封面和歌词可缓存，播放媒体仍需要网络。Windows 桌面歌词另见 [Rainmeter 配置与安装](Rainmeter/README.md)。
+5. 在支持的浏览器中用 HTTPS 打开站点并安装 PWA。PWA 可预缓存应用静态文件，加载封面、歌词和播放媒体需要网络连接。Windows 桌面歌词另见 [Rainmeter 配置与安装](Rainmeter/README.md)。
 
 ### 分享前检查
 

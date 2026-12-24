@@ -76,6 +76,6 @@ flowchart LR
 
 最近核实于 2026-12-24
 
-[播放页](../../Web/src/pages/PlayPage.tsx) 负责组合界面与绑定操作。修改进入页面时的续播和换曲导航看 [usePlaybackRoute](../../Web/src/hooks/usePlaybackRoute.ts)，修改歌词加载和切歌取消看 [usePlayLyrics](../../Web/src/hooks/usePlayLyrics.ts)，修改布局与全屏看 [usePlayLayout](../../Web/src/hooks/usePlayLayout.ts)。媒体库点击播放时使用 [usePlayEntry](../../Web/src/player/usePlayEntry.ts)。页面仍通过播放器公共接口控制播放。
+[播放页](../../Web/src/pages/PlayPage.tsx) 负责组合界面与绑定操作。修改进入页面时的续播和换曲导航看 [usePlaybackRoute](../../Web/src/hooks/usePlaybackRoute.ts)，修改歌词加载和切歌取消看 [usePlayLyrics](../../Web/src/hooks/usePlayLyrics.ts)，修改布局与全屏看 [usePlayLayout](../../Web/src/hooks/usePlayLayout.ts)。媒体库点击播放时使用 [usePlayEntry](../../Web/src/player/usePlayEntry.ts)。页面统一从 `player/index.ts` 调用 `usePlayEntry`、`toPlayQueue` 等公开能力。播放器包内直接引用实现模块，纯队列测试从 `player/queue.ts` 导入，避免初始化浏览器媒体元素。
 
 Rainmeter 的导出函数留在 `MyMusicLyrics.cpp`，连接生命周期由 `BridgeService.cpp` 管理，帧收发与握手见 `WebSocket.cpp` 和 `WebSocketHandshake.h`，歌词状态与时间外推见 `PlaybackState.cpp`。构建时使用 [CMake 工程](../../Rainmeter/dll/CMakeLists.txt) 编译所有源文件。

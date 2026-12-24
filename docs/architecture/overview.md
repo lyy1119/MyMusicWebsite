@@ -60,7 +60,7 @@ flowchart TD
 
 主站 `/play/:id` 支持分享直达，其他业务页面按路由鉴权。页面发起操作，组件负责展示，`utils/` 放 LRC、音质等可测试逻辑。主题和布局偏好由登录状态与主题模块应用。管理台独立构建，生产路径为 `/admin/`。
 
-主站的 [Vite 配置](../../Web/vite.config.ts) 注册 PWA。导航回退排除 API 与管理台。封面和歌词用 NetworkFirst，媒体流走网络。排查旧版本时先核对当前静态包、Service Worker 和会话数据。
+主站的 [Vite 配置](../../Web/vite.config.ts) 注册 PWA。导航回退排除 API 与管理台。应用静态资源由 Workbox 预缓存，封面、歌词和媒体流使用 NetworkOnly。新版 Service Worker 激活时，[清理脚本](../../Web/public/clear-legacy-media.js) 删除旧的 `media-cover` 和 `media-lyrics` 两组缓存。不要单独部署 sw.js 或省略清理脚本。排查旧版本时先核对当前静态包、Service Worker 和会话数据。
 
 ## 两端共享代码与分页
 
@@ -71,6 +71,14 @@ flowchart TD
 - [ListRequests](../../Shared/requests.ts) 按列表隔离请求。替换查询使前一个请求失效，即使旧请求最后返回，也不能写入数据、报错或清除新请求的加载标志。失效只影响回调，不中断网络传输。
 - [Web 分页](../../Web/src/hooks/usePagedList.ts) 在查询变化时重读第一页，追加成功才推进页码。新增或删除会改变分页偏移，调用 `refresh()` 重新读取。调用方用 `useCallback` 绑定筛选条件。
 - [管理台表格](../../Admin/src/hooks/useTablePage.ts) 保留受控页码，刷新时使用最新筛选条件。验证时先拖慢旧查询，再切换筛选，确认最终内容、总数和错误状态只属于新查询。
+
+### 会话与展示规则
+
+最近核实于 2026-12-24
+
+- [会话管理](../../Shared/auth.ts) 为主站和管理台分别创建令牌存储，沿用各自的键名。登录与清除凭据时递增会话编号，正常刷新不改变编号。同一会话内并发刷新共用一个请求。收到刷新结果时还会检查持久化令牌是否已经变化，防止旧结果覆盖其他标签页的新登录。迟到的 401 不得注销新会话或用新身份重放旧操作。
+- 直接使用 Axios 的请求经过两端各自的拦截器。tus 使用独立客户端，分片发送前也要核对会话。刷新并发测试见 [session.test.ts](../../Web/src/auth/session.test.ts)。
+- [音质常量](../../Shared/quality.ts) 维护两端展示次序和短标签。创建请求只接受五个正式档位。原声与历史 Ogg 仍能展示。[时长格式化](../../Shared/duration.ts) 接收毫秒并向下取整到秒，缺失值的占位符由各端选择。
 
 ## 扩展边界
 
