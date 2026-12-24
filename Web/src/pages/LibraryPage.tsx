@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { usePagedList } from '../hooks/usePagedList';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { listEntries } from '../api/entries';
 import type { EntryKind, MediaEntrySummary, SortOption } from '../api/types';
@@ -7,7 +8,6 @@ import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { EntryCard } from '../components/EntryCard';
 import { EntryRow } from '../components/EntryRow';
 import { Icon } from '../components/Icon';
-import { getErrorMessage } from '../utils/problem';
 import { toPlayQueue } from '../utils/queue';
 
 const PAGE_SIZE = 24;
@@ -84,7 +84,7 @@ const TABS: { value: EntryKind; label: string; to: string }[] = [
  * 各自带搜索、排序、分页与卡片列表。
  */
 export function LibraryPage({ kind }: { kind: EntryKind }) {
-  const { canUpload } = useAuth();
+  const { canUpload, me } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -110,12 +110,6 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
   });
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
-  const [items, setItems] = useState<MediaEntrySummary[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const isVideo = kind === 'mv';
 
@@ -145,30 +139,12 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
     return () => window.clearTimeout(timer);
   }, [q]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setPage(1);
-    listEntries({ page: 1, page_size: PAGE_SIZE, q: debouncedQ, kind, sort })
-      .then((data) => {
-        if (cancelled) return;
-        setItems(data.items);
-        setTotal(data.total);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setItems([]);
-        setTotal(0);
-        setError(getErrorMessage(err, '媒体库加载失败'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [debouncedQ, kind, sort]);
+  const readPage = useCallback(
+    (page: number) => listEntries({ page, page_size: PAGE_SIZE, q: debouncedQ, kind, sort }),
+    [debouncedQ, kind, sort, me?.id],
+  );
+  const { items, total, loading, loadingMore, error, loadMore } =
+    usePagedList<MediaEntrySummary>(readPage, '媒体库加载失败');
 
   const queue = useMemo(() => toPlayQueue(items), [items]);
   const groups = useMemo(
@@ -188,22 +164,6 @@ export function LibraryPage({ kind }: { kind: EntryKind }) {
       else next.add(key);
       return next;
     });
-  }
-
-  async function loadMore() {
-    if (loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const next = page + 1;
-      const data = await listEntries({ page: next, page_size: PAGE_SIZE, q: debouncedQ, kind, sort });
-      setItems((current) => [...current, ...data.items]);
-      setTotal(data.total);
-      setPage(next);
-    } catch (err) {
-      setError(getErrorMessage(err, '加载更多失败'));
-    } finally {
-      setLoadingMore(false);
-    }
   }
 
   const isEmpty = !loading && !error && items.length === 0;

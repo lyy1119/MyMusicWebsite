@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useTablePage } from '../hooks/useTablePage';
+import { useCallback, useState } from 'react';
 import {
   App,
   Button,
@@ -83,9 +84,6 @@ const JOB_TYPE_OPTIONS = (Object.keys(JOB_TYPE_LABELS) as JobType[]).map((type) 
 export function JobsPage() {
   const { message } = App.useApp();
 
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [status, setStatus] = useState<JobStatus | undefined>();
@@ -96,30 +94,14 @@ export function JobsPage() {
   const [clearingFinished, setClearingFinished] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
 
-  const fetchJobs = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await listJobs({
-        page,
-        page_size: pageSize,
-        status,
-        job_type: jobType,
-      });
-      setJobs(Array.isArray(data.items) ? data.items : []);
-      setTotal(typeof data.total === 'number' ? data.total : 0);
-    } catch (err) {
-      setJobs([]);
-      setTotal(0);
-      message.error(getErrorMessage(err, '任务列表加载失败'));
-    } finally {
-      setLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, status, jobType]);
-
-  useEffect(() => {
-    void fetchJobs();
-  }, [fetchJobs]);
+  const readPage = useCallback(() => listJobs({
+      page,
+      page_size: pageSize,
+      status,
+      job_type: jobType,
+    }), [page, pageSize, status, jobType]);
+  const { items: jobs, total, loading, refresh: fetchJobs } =
+    useTablePage(readPage, '任务列表加载失败');
 
   const handleClearFinished = async () => {
     setClearingFinished(true);

@@ -7,6 +7,7 @@ WORKDIR /src/Admin
 COPY Admin/package.json Admin/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY Admin/ ./
+COPY Shared/ /src/Shared/
 RUN npm run build
 
 # ---------- 1b. 主站 PWA 静态资源 ----------
@@ -15,6 +16,7 @@ WORKDIR /src/Web
 COPY Web/package.json Web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY Web/ ./
+COPY Shared/ /src/Shared/
 RUN npm run build
 
 # ---------- 2. Go 静态编译（CGO 关闭，产物不依赖 libc）----------

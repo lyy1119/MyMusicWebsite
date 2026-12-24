@@ -4,7 +4,7 @@
 
 ## 项目地图
 
-主站和管理台独立编译，共用一个 Go 服务。服务端负责身份、数据与媒体处理，浏览器负责播放、音效和界面。桌面歌词通过本机连接工作。
+主站和管理台独立编译，共用一个 Go 服务。构建任一前端时都需保留同级的 [Shared](Shared/) 源码目录。服务端负责身份、数据与媒体处理，浏览器负责播放、音效和界面。桌面歌词通过本机连接工作。
 
 ```mermaid
 flowchart TD
@@ -20,7 +20,7 @@ flowchart TD
 
 | 开发任务 | 先读 |
 | --- | --- |
-| 查路由、权限或前后端边界 | [系统架构与源码索引](docs/architecture/overview.md) |
+| 查路由、权限、共享分页或前后端边界 | [系统架构与源码索引](docs/architecture/overview.md) |
 | 改音质档位、FLAC 副本、播放或下载选档 | [音质判定、播放与下载](docs/architecture/audio-quality.md) |
 | 改上传、封面替换、响度、索引迁移或排查代理问题 | [媒体数据与处理](docs/architecture/media.md) |
 | 改队列、音效、系统控制或歌词 | [播放器与桌面扩展](docs/architecture/player.md) |

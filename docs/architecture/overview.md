@@ -30,7 +30,7 @@ flowchart TD
 | --- | --- |
 | 路由、中间件、SPA 回退 | [internal/api/server.go](../../internal/api/server.go) |
 | 登录、注册审核、账号 | `internal/api/{auth_handlers,registrations,users}.go`、`internal/{auth,mail,cache}` |
-| 上传、建条目、换源、封面、MV | `internal/api/{upload,entries,extract,mvlinks}.go` |
+| 上传、建条目、换源、封面、MV | `internal/api/{upload,upload_tus,upload_tus_http,entry_create,entry_source,entry_cover,extract,mvlinks}.go` |
 | 档位选择、转码、响度 | `internal/api/{qualities,worker,loudness}.go`、`internal/media` |
 | 歌单、历史、歌词、下载 | `internal/api/{playlists,history,lyrics,download}.go` |
 | 持久化、迁移、文件回收 | `internal/store`、`internal/jobs/gc.go`、[schema.sql](../../schema.sql) |
@@ -61,6 +61,16 @@ flowchart TD
 主站 `/play/:id` 支持分享直达，其他业务页面按路由鉴权。页面发起操作，组件负责展示，`utils/` 放 LRC、音质等可测试逻辑。主题和布局偏好由登录状态与主题模块应用。管理台独立构建，生产路径为 `/admin/`。
 
 主站的 [Vite 配置](../../Web/vite.config.ts) 注册 PWA。导航回退排除 API 与管理台。封面和歌词用 NetworkFirst，媒体流走网络。排查旧版本时先核对当前静态包、Service Worker 和会话数据。
+
+## 两端共享代码与分页
+
+最近核实于 2026-12-24
+
+`Shared/` 只放两端通用的 TypeScript 逻辑，不依赖 React、Ant Design 或任一应用的登录状态。Web 与 Admin 分别安装依赖、编译和部署。Vite 开发服务允许读取同级 Shared 目录，Docker 构建也要复制该目录。部署时仍只分发编译产物。
+
+- [ListRequests](../../Shared/requests.ts) 按列表隔离请求。替换查询使前一个请求失效，即使旧请求最后返回，也不能写入数据、报错或清除新请求的加载标志。失效只影响回调，不中断网络传输。
+- [Web 分页](../../Web/src/hooks/usePagedList.ts) 在查询变化时重读第一页，追加成功才推进页码。新增或删除会改变分页偏移，调用 `refresh()` 重新读取。调用方用 `useCallback` 绑定筛选条件。
+- [管理台表格](../../Admin/src/hooks/useTablePage.ts) 保留受控页码，刷新时使用最新筛选条件。验证时先拖慢旧查询，再切换筛选，确认最终内容、总数和错误状态只属于新查询。
 
 ## 扩展边界
 

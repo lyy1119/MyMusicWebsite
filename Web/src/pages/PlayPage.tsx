@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import axios from 'axios';
-import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
-import { api } from '../api/client';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
-import { getEntry } from '../api/entries';
-import { fetchResumePositions } from '../api/history';
-import type { HistorySource, MediaEntry, PlayLocationState } from '../api/types';
+import type { PlayLocationState } from '../api/types';
 import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
@@ -19,46 +22,31 @@ import { ShareButton } from '../components/ShareButton';
 import { PlayQueueDialog } from '../components/PlayQueueDialog';
 import {
   addToQueue,
-  consumePlayIntent,
   requestPlayIntent,
-  clampSeekTarget,
   defaultMode,
   getSnapshot as getPlayerSnapshot,
   goToIndex,
   playTrack,
-  refreshCurrentTrack,
   playerTrackFromEntry,
-  resume as resumePlayback,
   qualityOptions,
   cycleRepeatMode,
-  enterVideoFullscreen,
-  exitVideoFullscreen,
-  isVideoFullscreen,
   REPEAT_LABELS,
   seek,
-  setContext as setPlayerContext,
   setQuality,
-  setQueue as setPlayerQueue,
-  subscribeTrackChange,
-  canUseVideoFullscreen,
   toggle as togglePlayback,
-  playerStartsTrackFresh,
   usePlayer,
   useVideoSlot,
   type PlayMode,
 } from '../player';
-import { parseLrc, type LyricBlock } from '../utils/lrc';
 import { coverUrl, hasVideoRelation } from '../utils/media';
 import { formatSeconds, pickQuality, qualityLabel, kindLabel } from '../utils/format';
-import { getErrorMessage } from '../utils/problem';
-import { toPlayQueue } from '../utils/queue';
 import { useGoBack } from '../utils/navigation';
 import { usePageMeta } from '../utils/meta';
 import { usePlayFit } from '../utils/usePlayFit';
 
-/** 歌曲播放页的三种布局 */
-const PLAY_LAYOUT_KEY = 'pmusic_play_layout';
-type PlayLayout = 'split' | 'lyrics' | 'cover';
+import { usePlaybackRoute } from '../hooks/usePlaybackRoute';
+import { usePlayLyrics } from '../hooks/usePlayLyrics';
+import { usePlayLayout } from '../hooks/usePlayLayout';
 
 const BLANK_DURATION = 0.1;
 
@@ -77,26 +65,13 @@ function repeatIconName(mode: keyof typeof REPEAT_ICONS) {
 
 export function PlayPage() {
   const { id = '' } = useParams();
-  // 'POP' = 浏览器前进/后退（含直接打开页面）；用来判断这次进入是不是历史导航
-  const navigationType = useNavigationType();
   const { status: authStatus, uiPrefs, me } = useAuth();
   const goBack = useGoBack('/songs');
   const isGuest = authStatus === 'anonymous';
-  const location = useLocation();
   const navigate = useNavigate();
   const player = usePlayer();
 
-  // 进入播放页时的上下文只取一次：之后换歌靠队列与全局播放器
-  const tParamRef = useRef<string | null>(new URLSearchParams(location.search).get('t'));
-  const mountIdRef = useRef(id);
-  const idRef = useRef(id);
-  const contextRef = useRef<{ source: HistorySource; playlistId?: string }>({ source: 'direct' });
-  const autoAdvanceRef = useRef(false);
-
-  const [entry, setEntry] = useState<MediaEntry | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  const { entry, loading, error, seekDraft, setSeekDraft, autoAdvanceRef, contextRef } = usePlaybackRoute(id);
   const playRef = useRef<HTMLDivElement | null>(null);
   const [addingToPlaylist, setAddingToPlaylist] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -105,8 +80,7 @@ export function PlayPage() {
   const [coverBgFailed, setCoverBgFailed] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
 
-  const [lyrics, setLyrics] = useState<LyricBlock[]>([]);
-  const [lyricsStatus, setLyricsStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
+  const { lyrics, lyricsStatus } = usePlayLyrics(id, entry);
 
   const storeActive = entry != null && player.current?.id === entry.id;
   const mode: PlayMode = storeActive
@@ -120,17 +94,7 @@ export function PlayPage() {
   // 部分浏览器会出现「首帧黑屏，直到再次布局/搬动才出画面」。
   const videoSlotRef = useVideoSlot(videoMode);
 
-  // 全屏（视频自身）/ 网页全屏（页面内铺满）
-  const [webFullscreen, setWebFullscreen] = useState(false);
-  // 歌曲页布局：分栏（默认）/ 仅歌词 / 仅封面
-  const [layout, setLayout] = useState<PlayLayout>(() => {
-    try {
-      const saved = localStorage.getItem(PLAY_LAYOUT_KEY);
-      return saved === 'lyrics' || saved === 'cover' ? saved : 'split';
-    } catch {
-      return 'split';
-    }
-  });
+  const { webFullscreen, setWebFullscreen, layout, setLayout, videoFullscreen, toggleVideoFullscreen } = usePlayLayout();
 
   // 让「播放组件 + 其它组件」的总高度落在可视高度内：
   // 歌曲缩封面与歌词框，MV 缩视频舞台高度。
@@ -141,253 +105,6 @@ export function PlayPage() {
     // 时长/元数据就绪后视频宽高比可能变化，需要重新适配
     [id, entry?.id ?? '', lyricsStatus, layout, videoMode, player.duration],
   );
-  const [videoFullscreen, setVideoFullscreen] = useState(false);
-
-  // 网页全屏：给 body 加类，锁滚动并提升视频覆盖层层级
-  useEffect(() => {
-    document.body.classList.toggle('player-fullscreen', webFullscreen);
-    return () => document.body.classList.remove('player-fullscreen');
-  }, [webFullscreen]);
-
-  // 视频自身全屏：跟随浏览器 fullscreenchange（用户按 Esc 也会同步）
-  useEffect(() => {
-    const onChange = () => setVideoFullscreen(isVideoFullscreen());
-    document.addEventListener('fullscreenchange', onChange);
-    onChange();
-    return () => document.removeEventListener('fullscreenchange', onChange);
-  }, []);
-
-  // 网页全屏下按 Esc 退出
-  useEffect(() => {
-    if (!webFullscreen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setWebFullscreen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [webFullscreen]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(PLAY_LAYOUT_KEY, layout);
-    } catch {
-      // 隐私模式忽略
-    }
-  }, [layout]);
-
-  const toggleVideoFullscreen = useCallback(async () => {
-    try {
-      if (isVideoFullscreen()) {
-        await exitVideoFullscreen();
-        return;
-      }
-      if (!canUseVideoFullscreen()) {
-        // iOS 等不支持对 <video> 全屏时，退化成网页全屏
-        setWebFullscreen(true);
-        return;
-      }
-      if (webFullscreen) setWebFullscreen(false);
-      await enterVideoFullscreen();
-    } catch {
-      setWebFullscreen(true);
-    }
-  }, [webFullscreen]);
-
-  /* ---------------------- 载入条目 / 队列 ---------------------- */
-
-  useEffect(() => {
-    let cancelled = false;
-    idRef.current = id;
-
-    setLoading(true);
-    setError(null);
-    setSeekDraft(null);
-
-    const locState = (location.state as PlayLocationState | null) ?? null;
-
-    Promise.all([getEntry(id), fetchResumePositions()])
-      .then(([data, resumeMap]) => {
-        if (cancelled) return;
-        setEntry(data);
-
-        if (locState?.source) {
-          contextRef.current = { source: locState.source, playlistId: locState.playlist_id };
-          setPlayerContext(contextRef.current);
-        }
-
-        // ?t=（仅对进入时的曲目生效）优先，其次历史续播位置；真正 seek 前播放器会 clamp
-        const queryTarget = data.id === mountIdRef.current ? Number(tParamRef.current) : Number.NaN;
-        const explicitSeek = Number.isFinite(queryTarget) && queryTarget > 0 ? queryTarget : null;
-        // 队列切歌（顺序/循环/随机/上一首/下一首）进来的曲目一律从 0 开始：
-        // 只要播放器刚切到这一首，就不读历史续播点，避免"接着半截放"
-        const justSwitched = playerStartsTrackFresh(data.id);
-        const resumeMs = justSwitched ? 0 : (resumeMap.get(data.id) ?? 0);
-
-        const snap = getPlayerSnapshot();
-        // 播放器已经在放这一首（续播/自动切歌）时不重放，避免打断正在播的媒体
-        const alreadyCurrent = snap.current?.id === data.id;
-        const wantMode: PlayMode = data.kind === 'mv' && hasVideoRelation(data.relations) ? 'video' : 'audio';
-
-        const isHistoryNav = navigationType === 'POP';
-        const playingElsewhere = !alreadyCurrent && snap.playing;
-
-        // 是否要起播：
-        // - 带明确播放意图进来（点「播放」/「看 MV」/「继续播放」/「播放全部」/带 ?t=）
-        // - 或者是站内跳转进来时播放器本来就在播放（例如从共享链接进来时自己正在听歌）
-        // - 浏览器前进/后退回到播放页时不算：这时只看导航前是否在播放，不抢播
-        // 否则只展示详情，不自动播放（这样「分享链接」不会突然出声）。
-        const wantsPlay =
-          consumePlayIntent(data.id) || explicitSeek != null || (playingElsewhere && !isHistoryNav);
-
-        // 浏览器前进/后退回来、且正在播放的是另一首：
-        // 保持原来的播放不动，页面直接跟到正在播放的那首（替换当前历史记录）。
-        if (isHistoryNav && playingElsewhere && snap.current && !wantsPlay) {
-          autoAdvanceRef.current = false;
-          navigate(`/play/${snap.current.id}`, {
-            replace: true,
-            state: {
-              queue: snap.queue,
-              index: snap.index,
-              source: contextRef.current.source,
-              playlist_id: contextRef.current.playlistId,
-            } satisfies PlayLocationState,
-          });
-          return;
-        }
-
-        // 只有真要播放（或本条目已是当前曲目）时才改全局队列，单纯浏览不要打乱用户的队列
-        if (wantsPlay || alreadyCurrent) {
-          // 队列：优先用导航带来的，其次是全局播放器里已有的
-          const queueFromState = locState?.queue ?? [];
-          if (queueFromState.length > 0) {
-            const found = queueFromState.findIndex((item) => item.id === data.id);
-            if (found >= 0) {
-              setPlayerQueue(queueFromState, locState?.index ?? found);
-            } else {
-              // 带来的队列里没有这一条（例如从歌曲点「看 MV」）：追加到队尾并作为当前项
-              const appended = [...queueFromState, ...toPlayQueue([data])];
-              setPlayerQueue(appended, appended.length - 1);
-            }
-          } else {
-            const knownQueue = snap.queue;
-            const found = knownQueue.findIndex((item) => item.id === data.id);
-            if (found >= 0) setPlayerQueue(knownQueue, found);
-            else setPlayerQueue(toPlayQueue([data]), 0);
-          }
-        }
-
-        if (alreadyCurrent) refreshCurrentTrack(data);
-        if (wantsPlay) {
-          if (!alreadyCurrent) {
-            playTrack(data, {
-              seekTo: explicitSeek ?? (resumeMs > 0 ? resumeMs / 1000 : null),
-              mode: wantMode,
-            });
-          } else if (explicitSeek != null) {
-            // 同一首已在播放器里：显式 ?t=（例如历史页「继续播放」）仍然生效
-            seek(clampSeekTarget(explicitSeek, getPlayerSnapshot().duration));
-            resumePlayback();
-          } else {
-            // 明确要求播放但已经在播放器里（例如暂停中点了「播放」）：继续播
-            resumePlayback();
-          }
-        } else if (alreadyCurrent && autoAdvanceRef.current) {
-          // 队列切歌后落到新条目：接着放（切歌时全局播放器已经装载好了）
-          resumePlayback();
-        }
-        autoAdvanceRef.current = false;
-
-
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setError(getErrorMessage(err, '作品加载失败'));
-        setEntry(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id, location.state, navigationType]);
-
-  /* ---------------------- 路由跟随全局播放器的换曲 ---------------------- */
-
-  useEffect(
-    () =>
-      subscribeTrackChange((track) => {
-        if (track.id === idRef.current) return;
-        const snap = getPlayerSnapshot();
-        navigate(`/play/${track.id}`, {
-          replace: true,
-          state: {
-            queue: snap.queue,
-            index: snap.index,
-            source: contextRef.current.source,
-            playlist_id: contextRef.current.playlistId,
-          } satisfies PlayLocationState,
-        });
-      }),
-    [navigate],
-  );
-
-  /* ---------------------- 歌词 ---------------------- */
-
-  const lyricsEligible = entry != null && entry.id === id && entry.kind !== 'mv';
-  // 歌词文件变了（换了一份/改了编码）就换 URL，避开浏览器与 Service Worker 的旧缓存
-  const lyricsVersion = entry
-    ? `${entry.lyrics_file_id ?? ''}-${entry.lyrics?.updated_at ?? ''}`
-    : '';
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLyrics([]);
-    // MV 不展示歌词：连请求都不发
-    if (!lyricsEligible) {
-      setLyricsStatus('empty');
-      return () => controller.abort();
-    }
-
-    let cancelled = false;
-    setLyricsStatus('loading');
-
-    // 用 axios 实例拉歌词：401 时能复用 token 刷新逻辑（fetch 无法自动刷新）
-    api
-      .get<string>(`/media/entries/${encodeURIComponent(id)}/lyrics`, {
-        signal: controller.signal,
-        responseType: 'text',
-        params: lyricsVersion ? { v: lyricsVersion } : undefined,
-      })
-      .then((response) => {
-        if (cancelled) return;
-        const text = typeof response.data === 'string' ? response.data : '';
-        const parsed = parseLrc(text);
-        if (parsed.blocks.length === 0) {
-          setLyrics([]);
-          setLyricsStatus('empty');
-        } else {
-          setLyrics(parsed.blocks);
-          setLyricsStatus('ready');
-        }
-      })
-      .catch((err: unknown) => {
-        if (cancelled || controller.signal.aborted) return;
-        if (axios.isAxiosError(err) && err.response?.status === 404) {
-          setLyrics([]);
-          setLyricsStatus('empty');
-          return;
-        }
-        setLyrics([]);
-        setLyricsStatus('error');
-      });
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [id, lyricsEligible, lyricsVersion]);
 
   /* ---------------------- 播放控制 ---------------------- */
 

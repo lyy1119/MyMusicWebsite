@@ -1,35 +1,37 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   extractCover,
   extractMeta,
   getEntry,
   linkEntryMv,
-  listEntries,
   regenerateCover,
   replaceSource,
   retranscodeEntry,
   unlinkEntryMv,
   updateEntry,
 } from '../api/entries';
-import { listLyrics } from '../api/lyrics';
-import type { LinkedMVSummary, Lyric, MediaEntry, MediaEntrySummary, Visibility } from '../api/types';
+import type { LinkedMVSummary, MediaEntry, Visibility } from '../api/types';
 import { kindHint, shouldUseTus, uploadDirect, uploadWithTus } from '../api/upload';
 import { useAuth } from '../auth/useAuth';
 import { Cover } from '../components/Cover';
 import { CoverPickerDialog } from '../components/CoverPickerDialog';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { Icon } from '../components/Icon';
-import { SearchSelect, type SearchSelectOption } from '../components/SearchSelect';
+import { SearchSelect } from '../components/SearchSelect';
 import { coverUrl } from '../utils/media';
 import { useGoBack } from '../utils/navigation';
 import { getErrorMessage } from '../utils/problem';
-import {
-  AUDIO_QUALITY_LABELS,
-  AUDIO_QUALITY_ORDER,
-  VIDEO_QUALITY_LABELS,
-  VIDEO_QUALITY_ORDER,
-} from '../utils/qualities';
+import { AUDIO_QUALITY_LABELS, VIDEO_QUALITY_LABELS } from '../utils/qualities';
+import { useEntryChoices } from '../hooks/useEntryChoices';
+import { useEntryQualities } from '../hooks/useEntryQualities';
 
 // 默认公开共享；可改为仅登录用户可见 / 仅自己可见
 const VISIBILITY_OPTIONS: { value: Visibility; label: string; hint: string }[] = [
@@ -74,11 +76,8 @@ export function EntryEditPage() {
   // 歌词
   const [lyricsId, setLyricsId] = useState('');
   const [initialLyricsId, setInitialLyricsId] = useState<string | null>(null);
-  /** 允许播放的画质（null 表示不限制） */
-  const [allowedAudio, setAllowedAudio] = useState<string[] | null>(null);
-  const [allowedVideo, setAllowedVideo] = useState<string[] | null>(null);
-  const [lyricOptions, setLyricOptions] = useState<Lyric[]>([]);
-  const [lyricQuery, setLyricQuery] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const { availableAudio, availableVideo, isAllowed, toggleQuality, setAllowedAudio, setAllowedVideo } = useEntryQualities(entry, setError);
 
   // 单歌曲多 MV：挂载列表
   const [linkedMvs, setLinkedMvs] = useState<LinkedMVSummary[]>([]);
@@ -87,8 +86,7 @@ export function EntryEditPage() {
   // 关联条目（MV → 歌曲；歌曲的 MV 走挂载列表）
   const [linkedId, setLinkedId] = useState('');
   const [initialLinkedId, setInitialLinkedId] = useState<string | null>(null);
-  const [linkOptions, setLinkOptions] = useState<MediaEntrySummary[]>([]);
-  const [linkQuery, setLinkQuery] = useState('');
+  const { lyricChoices, setLyricQuery, linkChoices, setLinkQuery } = useEntryChoices(entry, lyricsId, linkedId, linkedMvs);
 
   const [saving, setSaving] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
@@ -98,7 +96,6 @@ export function EntryEditPage() {
   const [sourceBusy, setSourceBusy] = useState(false);
   const [sourcePercent, setSourcePercent] = useState(0);
   const sourceInputRef = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -146,116 +143,6 @@ export function EntryEditPage() {
     };
   }, [id]);
 
-  // 歌词候选（服务端搜索，最多 100 条）
-  useEffect(() => {
-    let cancelled = false;
-    listLyrics({ page: 1, page_size: 100, q: lyricQuery.trim() || undefined })
-      .then((page) => {
-        if (!cancelled) setLyricOptions(page.items);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [lyricQuery]);
-
-  // 关联候选：歌曲找 MV，MV 找歌曲；限定为条目归属者可见范围
-  const linkKind = entry?.kind === 'song' ? 'mv' : 'song';
-  useEffect(() => {
-    if (!entry) return;
-    let cancelled = false;
-    listEntries({
-      page: 1,
-      page_size: 100,
-      kind: linkKind,
-      owner_id: entry.owner_id,
-      q: linkQuery.trim() || undefined,
-    })
-      .then((page) => {
-        if (!cancelled) setLinkOptions(page.items);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [entry, linkKind, linkQuery]);
-
-  // 该条目实际拥有的画质（只有存在的档位才需要勾选）
-  const availableAudio = useMemo(() => {
-    if (!entry) return [] as string[];
-    const set = new Set<string>();
-    for (const rel of entry.relations ?? []) {
-      if (rel.role !== 'audio') continue;
-      set.add(rel.quality ?? 'hires');
-    }
-    // 原声（original）是虚拟档位：有源音频文件就存在
-    if ((entry.qualities ?? []).includes('original')) set.add('original');
-    return AUDIO_QUALITY_ORDER.filter((q) => set.has(q)) as string[];
-  }, [entry]);
-  const availableVideo = useMemo(() => {
-    if (!entry) return [] as string[];
-    const set = new Set<string>();
-    for (const rel of entry.relations ?? []) {
-      if (rel.role === 'video_web_low') set.add('fluent');
-      if (rel.role === 'video_web_720') set.add('medium');
-      if (rel.role === 'video_web') set.add('high');
-      if (rel.role === 'video') set.add('original');
-    }
-    return VIDEO_QUALITY_ORDER.filter((q) => set.has(q)) as string[];
-  }, [entry]);
-
-  const isAllowed = (kind: 'audio' | 'video', quality: string): boolean => {
-    const list = kind === 'audio' ? allowedAudio : allowedVideo;
-    return list === null || list.includes(quality);
-  };
-
-  const toggleQuality = (kind: 'audio' | 'video', quality: string, available: string[]) => {
-    const current = kind === 'audio' ? allowedAudio : allowedVideo;
-    // null 表示当前全允许：展开成完整列表再取消勾选
-    const base = current ?? available;
-    const next = base.includes(quality)
-      ? base.filter((q) => q !== quality)
-      : [...base, quality];
-    if (next.length === 0) {
-      setError('至少要保留一个可播放画质，否则该作品无法播放');
-      return;
-    }
-    setError(null);
-    if (kind === 'audio') setAllowedAudio(next);
-    else setAllowedVideo(next);
-  };
-
-  const lyricChoices: SearchSelectOption[] = useMemo(() => {
-    const options = lyricOptions.map((lyric) => ({
-      value: lyric.id,
-      label: lyric.name,
-      hint: lyric.visibility === 'public' ? '公开' : '仅自己',
-    }));
-    // 当前挂的歌词不在搜索结果里时保留一项，避免看起来像被清空
-    if (lyricsId && !options.some((option) => option.value === lyricsId) && entry?.lyrics) {
-      options.unshift({
-        value: entry.lyrics.id,
-        label: entry.lyrics.name,
-        hint: entry.lyrics.visibility === 'public' ? '公开' : '仅自己',
-      });
-    }
-    return options;
-  }, [lyricOptions, lyricsId, entry]);
-
-  const linkChoices: SearchSelectOption[] = useMemo(() => {
-    const linkedSet = new Set(linkedMvs.map((mv) => mv.id));
-    const options = linkOptions
-      .filter((item) => (entry?.kind === 'song' ? !linkedSet.has(item.id) : true))
-      .map((item) => ({
-        value: item.id,
-        label: item.title,
-        hint: item.artist ?? undefined,
-      }));
-    if (linkedId && !options.some((option) => option.value === linkedId)) {
-      options.unshift({ value: linkedId, label: '当前关联', hint: '不在候选中' });
-    }
-    return options;
-  }, [linkOptions, linkedId, linkedMvs, entry]);
 
   // 挂载 / 解除挂载 MV（立即生效，不依赖「保存」）
   async function handleLinkMv(mvId: string) {

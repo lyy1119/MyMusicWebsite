@@ -85,6 +85,7 @@ export default defineConfig({
     }),
   ],
   server: {
+    fs: { allow: ['.', '../Shared'] },
     port: 5173,
     strictPort: true,
     proxy: apiProxy,

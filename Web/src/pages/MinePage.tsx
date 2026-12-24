@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { usePagedList } from '../hooks/usePagedList';
+import { useRef, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   batchDeleteEntries,
@@ -44,29 +45,23 @@ export function MinePage() {
   const { me } = useAuth();
   const ownerId = me?.id ?? '';
 
-  const [items, setItems] = useState<MediaEntrySummary[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [sort, setSort] = useState<SortOption>('-created_at');
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const [deleting, setDeleting] = useState<MediaEntrySummary | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   // 多选：复选框常显（类似资源管理器），全选覆盖当前筛选下的全部条目（不止已加载的一页）
   const [selected, setSelected] = useState<string[]>([]);
+  const selectionVersion = useRef(0);
   const [selectAllBusy, setSelectAllBusy] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [reloadToken, setReloadToken] = useState(0);
+  const [batchNotice, setBatchNotice] = useState<string | null>(null);
   // 正在切换「允许下载」的条目 id
   const [togglingDownload, setTogglingDownload] = useState<string | null>(null);
   // 批量设置：共享状态 / 允许下载（控件在工具栏，选中条目后直接生效）
   const [bulkBusy, setBulkBusy] = useState(false);
-  const reloadPage = () => setReloadToken((value) => value + 1);
 
   useEffect(() => {
     document.title = '我的条目 · 个人音乐站';
@@ -80,55 +75,17 @@ export function MinePage() {
   // 搜索条件变了，之前选中的条目可能不在当前列表里：清空选择
   useEffect(() => {
     setSelected([]);
-  }, [debouncedQ]);
+    setBatchNotice(null);
+    setSelectAllBusy(false);
+    return () => { selectionVersion.current++; };
+  }, [ownerId, debouncedQ, sort]);
 
-  useEffect(() => {
-    if (!ownerId) return;
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setPage(1);
-    listEntries({ page: 1, page_size: PAGE_SIZE, owner_id: ownerId, q: debouncedQ, sort })
-      .then((data) => {
-        if (cancelled) return;
-        setItems(data.items);
-        setTotal(data.total);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setItems([]);
-        setTotal(0);
-        setError(getErrorMessage(err, '我的条目加载失败'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [ownerId, debouncedQ, sort, reloadToken]);
-
-  async function loadMore() {
-    if (loadingMore || !ownerId) return;
-    setLoadingMore(true);
-    try {
-      const next = page + 1;
-      const data = await listEntries({
-        page: next,
-        page_size: PAGE_SIZE,
-        owner_id: ownerId,
-        q: debouncedQ,
-        sort,
-      });
-      setItems((current) => [...current, ...data.items]);
-      setTotal(data.total);
-      setPage(next);
-    } catch (err) {
-      setError(getErrorMessage(err, '加载更多失败'));
-    } finally {
-      setLoadingMore(false);
-    }
-  }
+  const readPage = useCallback(
+    (page: number) => listEntries({ page, page_size: PAGE_SIZE, owner_id: ownerId, q: debouncedQ, sort }),
+    [ownerId, debouncedQ, sort],
+  );
+  const { items, total, loading, loadingMore, error, loadMore, setItems, setError, refresh } =
+    usePagedList<MediaEntrySummary>(readPage, '我的条目加载失败', Boolean(ownerId));
 
   function toggleSelect(id: string) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -153,7 +110,7 @@ export function MinePage() {
   }
 
   /** 收集当前筛选下的全部条目 id（不止已加载的一页），用于全选 */
-  async function collectAllIds(): Promise<string[]> {
+  async function collectAllIds(version: number): Promise<string[]> {
     const ids: string[] = [];
     let nextPage = 1;
     for (;;) {
@@ -164,6 +121,7 @@ export function MinePage() {
         q: debouncedQ,
         sort,
       });
+      if (version !== selectionVersion.current) return [];
       for (const item of data.items) ids.push(item.id);
       if (data.items.length === 0 || ids.length >= data.total) break;
       nextPage += 1;
@@ -179,20 +137,23 @@ export function MinePage() {
       setSelected([]);
       return;
     }
+    const version = ++selectionVersion.current;
     setSelectAllBusy(true);
     setError(null);
     try {
-      setSelected(await collectAllIds());
+      const ids = await collectAllIds(version);
+      if (version === selectionVersion.current) setSelected(ids);
     } catch (err) {
-      setError(getErrorMessage(err, '全选失败'));
+      if (version === selectionVersion.current) setError(getErrorMessage(err, '全选失败'));
     } finally {
-      setSelectAllBusy(false);
+      if (version === selectionVersion.current) setSelectAllBusy(false);
     }
   }
 
   /** 批量设置共享状态 / 允许下载：单次最多 200 条，超出时分块请求 */
   async function handleBatchUpdate(patch: { visibility?: Visibility; downloadable?: boolean }) {
     if (selected.length === 0 || bulkBusy) return;
+    setBatchNotice(null);
     setBulkBusy(true);
     setError(null);
     try {
@@ -204,9 +165,12 @@ export function MinePage() {
         skipped += result.skipped.length;
       }
       if (skipped > 0) {
-        setError(`已更新 ${updated} 条，${skipped} 条未更新（无权限或已不存在）`);
+        setBatchNotice(`已更新 ${updated} 条，${skipped} 条未更新（无权限或已不存在）`);
       }
-      await reloadPage();
+      selectionVersion.current++;
+      setSelectAllBusy(false);
+      setSelected([]);
+      refresh();
     } catch (err) {
       setError(getErrorMessage(err, '批量设置失败'));
     } finally {
@@ -216,27 +180,24 @@ export function MinePage() {
 
   async function handleBatchDelete() {
     if (selected.length === 0) return;
+    setBatchNotice(null);
     setBatchBusy(true);
     try {
       let deleted = 0;
       let skippedCount = 0;
-      const failedIds = new Set<string>();
       for (let i = 0; i < selected.length; i += 200) {
         const result = await batchDeleteEntries(selected.slice(i, i + 200));
         deleted += result.deleted;
         skippedCount += result.skipped.length;
-        for (const item of result.skipped) failedIds.add(item.id);
       }
-      // 不在 skipped 里的就是删掉的；本地先移除，再让列表重新拉一次兜底
-      setItems((current) =>
-        current.filter((item) => !selected.includes(item.id) || failedIds.has(item.id)),
-      );
-      setTotal((value) => Math.max(0, value - deleted));
       if (skippedCount > 0) {
-        setError(`已删除 ${deleted} 条，${skippedCount} 条未删除（无权限或已不存在）`);
+        setBatchNotice(`已删除 ${deleted} 条，${skippedCount} 条未删除（无权限或已不存在）`);
       }
       setBatchOpen(false);
-      void reloadPage();
+      selectionVersion.current++;
+      setSelectAllBusy(false);
+      setSelected([]);
+      refresh();
     } catch (err) {
       setError(getErrorMessage(err, '批量删除失败'));
     } finally {
@@ -249,8 +210,8 @@ export function MinePage() {
     setDeleteBusy(true);
     try {
       await deleteEntry(deleting.id);
-      setItems((current) => current.filter((item) => item.id !== deleting.id));
-      setTotal((value) => Math.max(0, value - 1));
+      setSelected((ids) => ids.filter((id) => id !== deleting.id));
+      refresh();
       setDeleting(null);
     } catch (err) {
       setError(getErrorMessage(err, '删除失败'));
@@ -378,6 +339,7 @@ export function MinePage() {
         </div>
       </div>
 
+      {batchNotice && <ErrorBanner message={batchNotice} />}
       {error && <ErrorBanner message={error} />}
 
       {loading ? (

@@ -195,10 +195,8 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 	switch {
 	case target.kind == "audio" && target.quality == "lossless_ogg":
 		err = media.TranscodeAudioToOgg(ctx, srcPath, tmpPath)
-	case target.kind == "audio" && target.flacBits > 0 && useOgg:
-		err = media.TranscodeAudioToFlacOgg(ctx, srcPath, tmpPath, target.flacBits, target.flacRate)
 	case target.kind == "audio" && target.flacBits > 0:
-		err = media.TranscodeAudioToFlac(ctx, srcPath, tmpPath, target.flacBits, target.flacRate)
+		err = media.TranscodeAudioToFlac(ctx, srcPath, tmpPath, target.flacBits, target.flacRate, useOgg)
 	case target.kind == "audio" && useOgg:
 		err = media.TranscodeAudioToOggVorbis(ctx, srcPath, tmpPath, target.bitrate)
 	case target.kind == "audio":
