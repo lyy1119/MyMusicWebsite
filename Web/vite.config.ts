@@ -47,28 +47,12 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
+        importScripts: ['/clear-legacy-media.js'],
         runtimeCaching: [
           {
-            // 封面小图/大图：网络优先，弱网时回退缓存
-            urlPattern: /\/api\/media\/entries\/[^/]+\/cover(\?.*)?$/,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'media-cover',
-              networkTimeoutSeconds: 4,
-              expiration: { maxEntries: 200, maxAgeSeconds: 7 * 24 * 60 * 60 },
-              cacheableResponse: { statuses: [200] },
-            },
-          },
-          {
-            // 歌词文本：小文件，网络优先
-            urlPattern: /\/api\/media\/entries\/[^/]+\/lyrics(\?.*)?$/,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'media-lyrics',
-              networkTimeoutSeconds: 4,
-              expiration: { maxEntries: 100, maxAgeSeconds: 7 * 24 * 60 * 60 },
-              cacheableResponse: { statuses: [200] },
-            },
+            // 服务端按会话判权，离线时不回放上个账号的媒体数据。
+            urlPattern: /\/api\/media\/entries\/[^/]+\/(cover|lyrics)(\?.*)?$/,
+            handler: 'NetworkOnly',
           },
           {
             // 音频/视频流体积大且支持 Range，绝不进缓存

@@ -46,6 +46,10 @@ const VISIBILITY_OPTIONS: { value: Visibility; label: string; hint: string }[] =
  */
 export function EntryEditPage() {
   const { id = '' } = useParams();
+  return <EntryEditor key={id} id={id} />;
+}
+
+function EntryEditor({ id }: { id: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const goBack = useGoBack(id ? `/entry/${id}` : '/mine');
@@ -66,6 +70,18 @@ export function EntryEditPage() {
 
   // 封面
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const activeUpload = useRef<ReturnType<typeof uploadDirect> | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      activeUpload.current?.abort();
+    };
+  }, []);
+  useEffect(() => {
+    if (coverPreview?.startsWith('blob:')) return () => URL.revokeObjectURL(coverPreview);
+  }, [coverPreview]);
   const [coverFileId, setCoverFileId] = useState<string | null>(null);
   const [coverFromEntryId, setCoverFromEntryId] = useState<string | null>(null);
   const [coverRemoved, setCoverRemoved] = useState(false);
@@ -94,6 +110,7 @@ export function EntryEditPage() {
   const [coverExtracting, setCoverExtracting] = useState(false);
   const [metaExtracting, setMetaExtracting] = useState(false);
   const [sourceBusy, setSourceBusy] = useState(false);
+  const mediaBusy = coverBusy || sourceBusy || coverExtracting || coverRegenerating;
   const [sourcePercent, setSourcePercent] = useState(0);
   const sourceInputRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -178,7 +195,7 @@ export function EntryEditPage() {
   async function handleCoverPicked(event: ChangeEvent<HTMLInputElement>) {
     const picked = event.target.files?.[0];
     event.target.value = '';
-    if (!picked || coverBusy) return;
+    if (!picked || coverBusy || sourceBusy) return;
     if (!picked.type.startsWith('image/')) {
       setError('请选择图片文件（jpg / png / webp）');
       return;
@@ -186,7 +203,10 @@ export function EntryEditPage() {
     setCoverBusy(true);
     setError(null);
     try {
-      const fileRef = await uploadDirect(picked).promise;
+      const handle = uploadDirect(picked);
+      activeUpload.current = handle;
+      const fileRef = await handle.promise;
+      if (!mounted.current) return;
       setCoverFileId(fileRef.id);
       setCoverFromEntryId(null);
       setCoverRemoved(false);
@@ -194,6 +214,7 @@ export function EntryEditPage() {
     } catch (err: unknown) {
       setError(getErrorMessage(err, '封面上传失败'));
     } finally {
+      activeUpload.current = null;
       setCoverBusy(false);
     }
   }
@@ -207,7 +228,7 @@ export function EntryEditPage() {
       setCoverFileId(null);
       setCoverFromEntryId(null);
       setCoverRemoved(false);
-      setCoverPreview(`${coverUrl(entry.id)}?v=${Date.now()}`);
+      setCoverPreview(coverUrl(entry.id, 'large', Date.now()));
       setNotice('已用视频首帧重新生成封面');
     } catch (err: unknown) {
       setError(getErrorMessage(err, '生成封面失败'));
@@ -240,7 +261,7 @@ export function EntryEditPage() {
       setCoverFileId(null);
       setCoverFromEntryId(null);
       setCoverRemoved(false);
-      setCoverPreview(`${coverUrl(entry.id)}?v=${Date.now()}`);
+      setCoverPreview(coverUrl(entry.id, 'large', Date.now()));
       setNotice('已从源文件提取封面');
     } catch (err: unknown) {
       setError(getErrorMessage(err, '提取封面失败'));
@@ -275,7 +296,7 @@ export function EntryEditPage() {
   async function handleSourcePicked(event: ChangeEvent<HTMLInputElement>) {
     const picked = event.target.files?.[0];
     event.target.value = '';
-    if (!picked || sourceBusy || !entry) return;
+    if (!picked || sourceBusy || coverBusy || !entry) return;
     const wanted = entry.kind === 'mv' ? 'video' : 'audio';
     const hint = kindHint(picked);
     if (hint && hint !== wanted) {
@@ -291,7 +312,9 @@ export function EntryEditPage() {
       const handle = shouldUseTus(picked)
         ? uploadWithTus(picked, onProgress)
         : uploadDirect(picked, onProgress);
+      activeUpload.current = handle;
       const ref = await handle.promise;
+      if (!mounted.current) return;
       const updated = await replaceSource(entry.id, ref.id);
       setEntry(updated);
       setNotice(
@@ -300,6 +323,7 @@ export function EntryEditPage() {
     } catch (err: unknown) {
       setError(getErrorMessage(err, '换源失败'));
     } finally {
+      activeUpload.current = null;
       setSourceBusy(false);
       setSourcePercent(0);
     }
@@ -307,7 +331,7 @@ export function EntryEditPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!entry || saving) return;
+    if (!entry || saving || mediaBusy || metaExtracting) return;
     const nextTitle = title.trim();
     if (!nextTitle) {
       setError('标题不能为空');
@@ -357,6 +381,7 @@ export function EntryEditPage() {
     setError(null);
     try {
       await updateEntry(entry.id, payload);
+      if (!mounted.current) return;
       // 保存后回到进入编辑页之前的位置（可能来自「我的条目」或详情页）；
       // 直接打开编辑页时没有站内历史，退回详情页。
       if (location.key !== 'default' && window.history.length > 1) {
@@ -522,10 +547,10 @@ export function EntryEditPage() {
                   accept="image/*"
                   hidden
                   onChange={(event) => void handleCoverPicked(event)}
-                  disabled={coverBusy || saving}
+                  disabled={mediaBusy || saving}
                 />
               </label>
-              <button type="button" className="link-btn" onClick={() => setPickerOpen(true)} disabled={saving}>
+              <button type="button" className="link-btn" onClick={() => setPickerOpen(true)} disabled={saving || mediaBusy}>
                 从其他作品选择
               </button>
               {entry.kind === 'mv' && (
@@ -533,7 +558,7 @@ export function EntryEditPage() {
                   type="button"
                   className="link-btn"
                   onClick={() => void handleRegenerateCover()}
-                  disabled={saving || coverRegenerating}
+                  disabled={saving || mediaBusy}
                 >
                   {coverRegenerating ? '生成中…' : '用视频首帧重新生成'}
                 </button>
@@ -548,7 +573,7 @@ export function EntryEditPage() {
                     setCoverPreview(null);
                     setCoverRemoved(true);
                   }}
-                  disabled={saving}
+                  disabled={saving || mediaBusy}
                 >
                   移除封面
                 </button>
@@ -700,7 +725,7 @@ export function EntryEditPage() {
               type="button"
               className="btn btn--ghost btn--sm"
               onClick={() => void handleExtractCover()}
-              disabled={coverExtracting}
+              disabled={mediaBusy || saving}
             >
               <Icon name="image" size={15} /> {coverExtracting ? '提取中…' : '提取封面'}
             </button>
@@ -708,7 +733,7 @@ export function EntryEditPage() {
               type="button"
               className="btn btn--ghost btn--sm"
               onClick={() => void handleExtractMeta()}
-              disabled={metaExtracting}
+              disabled={metaExtracting || saving || sourceBusy}
             >
               <Icon name="edit" size={15} /> {metaExtracting ? '提取中…' : '提取 meta'}
             </button>
@@ -716,7 +741,7 @@ export function EntryEditPage() {
               type="button"
               className="btn btn--ghost btn--sm"
               onClick={() => sourceInputRef.current?.click()}
-              disabled={sourceBusy}
+              disabled={mediaBusy || saving || metaExtracting}
             >
               <Icon name="upload" size={15} />
               {sourceBusy ? `上传中…${sourcePercent}%` : '换源'}
@@ -739,7 +764,7 @@ export function EntryEditPage() {
           <button type="button" className="btn btn--ghost" onClick={goBack}>
             取消
           </button>
-          <button type="submit" className="btn btn--primary" disabled={saving}>
+          <button type="submit" className="btn btn--primary" disabled={saving || mediaBusy || metaExtracting}>
             {saving ? '保存中…' : '保存'}
           </button>
         </div>
@@ -753,7 +778,7 @@ export function EntryEditPage() {
             setCoverFromEntryId(picked.id);
             setCoverFileId(null);
             setCoverRemoved(false);
-            setCoverPreview(`/api/media/entries/${encodeURIComponent(picked.id)}/cover?size=large`);
+            setCoverPreview(coverUrl(picked.id));
             setPickerOpen(false);
           }}
         />

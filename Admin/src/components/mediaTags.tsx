@@ -1,3 +1,4 @@
+import { AUDIO_MENU_LABELS as QUALITY_LABELS } from '../../../Shared/quality';
 import { Space, Tag, Typography } from 'antd';
 import type {
   MediaDetectSource,
@@ -19,15 +20,7 @@ const ENTRY_KIND_COLORS: Record<MediaKind, string> = {
   mv: 'purple',
 };
 
-export const QUALITY_LABELS: Record<Quality, string> = {
-  fluent: '流畅',
-  standard: '标准',
-  hq: '高品质',
-  lossless: '无损',
-  hires: 'Hi-Res',
-  lossless_ogg: '无损 Ogg',
-  original: '原声',
-};
+export { QUALITY_LABELS };
 
 const QUALITY_COLORS: Record<Quality, string> = {
   fluent: 'default',
@@ -69,6 +62,10 @@ export const RELATION_ROLE_LABELS: Record<MediaRelationRole, string> = {
   audio: '音频',
   video: '视频',
   lyrics: '歌词',
+  video_web: '1080p',
+  video_web_720: '720p',
+  video_web_low: '480p',
+  cover_medium: '中封面',
   cover_large: '大封面',
   cover_small: '小封面',
 };

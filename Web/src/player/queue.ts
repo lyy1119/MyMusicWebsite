@@ -1,5 +1,5 @@
 /**
- * 播放队列的纯逻辑（不碰 DOM / 音频元素），从 player.ts 里拆出来便于单独验证。
+ * 播放队列的纯逻辑（不碰 DOM / 音频元素），可独立测试。
  *
  * 队列是「临时歌单」：只存在于播放器内存里，不入库。
  */
@@ -77,4 +77,8 @@ export function pickShuffleIndex(currentIndex: number, length: number): number {
     candidate = Math.floor(Math.random() * length);
   }
   return candidate;
+}
+
+export function toPlayQueue(items: QueueTrackInput[]) {
+  return items.map(toQueueItem);
 }

@@ -57,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 启动时：有 token 就恢复会话（access 过期会由拦截器用 refresh 单飞刷新）
   useEffect(() => {
     let cancelled = false;
+    const session = tokenStore.generation();
     if (!tokenStore.getAccessToken() && !tokenStore.getRefreshToken()) {
       setStatus('anonymous');
       return () => {
@@ -65,14 +66,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     fetchMe()
       .then((next) => {
-        if (cancelled) return;
+        if (cancelled || session !== tokenStore.generation()) return;
         setMe(next);
         setStatus('authenticated');
         syncTheme(next.preferences?.color_scheme);
         syncAccent(next.preferences?.accent);
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || session !== tokenStore.generation()) return;
         tokenStore.clear();
         setStatus('anonymous');
       });
@@ -84,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 会话彻底失效（refresh 也失败）时由 client 拦截器广播
   useEffect(() => {
     const onExpired = () => {
+      resetForAccountSwitch();
       setMe(null);
       setStatus('anonymous');
     };
@@ -112,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    const session = tokenStore.generation();
     // 先停播：此时令牌还在，当前播放进度会正确记在本用户名下
     try {
       stopPlayer();
@@ -122,7 +125,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await logoutRequest();
     } catch {
       // 退出接口失败也要清本地会话
-    } finally {
+    }
+    if (session === tokenStore.generation()) {
       tokenStore.clear();
       setMe(null);
       setStatus('anonymous');
@@ -144,6 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setAccent = useCallback(
     async (color: string) => {
+      const session = tokenStore.generation();
       const previous = getStoredAccent();
       // 先本地生效，视觉上不等待网络
       setStoredAccent(color);
@@ -153,6 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const next = await updateMe({ accent: color });
         setMe(next);
       } catch (error) {
+        if (session !== tokenStore.generation()) throw error;
         setStoredAccent(previous);
         applyAccent(previous);
         setAccentState(previous);
@@ -164,6 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setColorScheme = useCallback(
     async (mode: ColorScheme) => {
+      const session = tokenStore.generation();
       const previous = getStoredTheme();
       // 先本地生效，视觉上不等待网络
       setStoredTheme(mode);
@@ -173,6 +180,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const next = await updateMe({ color_scheme: mode });
         setMe(next);
       } catch (error) {
+        if (session !== tokenStore.generation()) throw error;
         setStoredTheme(previous);
         applyTheme(previous);
         setColorSchemeState(previous);

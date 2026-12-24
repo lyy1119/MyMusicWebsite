@@ -1,5 +1,5 @@
 import { useTablePage } from '../hooks/useTablePage';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   App,
   Button,
@@ -117,7 +117,10 @@ export function LibraryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries.length, page, fetchEntries]);
 
-  // 打开抽屉时才拉详情（列表接口只返回摘要）。
+  const editRequest = useRef(0);
+  useEffect(() => () => { editRequest.current++; }, []);
+
+  // 抽屉打开时读取最新详情。
   useEffect(() => {
     if (!detailId) return;
 
@@ -274,7 +277,7 @@ export function LibraryPage() {
     setExtractingCover(true);
     try {
       const updated = await extractCover(detail.id);
-      setDetail(updated);
+      setDetail((current) => current?.id === updated.id ? updated : current);
       message.success('已从源文件提取封面');
       await fetchEntries();
     } catch (err) {
@@ -289,7 +292,7 @@ export function LibraryPage() {
     setExtractingMeta(true);
     try {
       const updated = await extractMeta(detail.id);
-      setDetail(updated);
+      setDetail((current) => current?.id === updated.id ? updated : current);
       message.success('已从源文件重新提取 meta 信息');
       await fetchEntries();
     } catch (err) {
@@ -300,17 +303,20 @@ export function LibraryPage() {
   };
 
   const openEdit = async (record: MediaEntrySummary) => {
+    const request = ++editRequest.current;
     try {
       const full = await getEntry(record.id);
+      if (request !== editRequest.current) return;
       setEditing(full);
       void loadOwnerOptions();
     } catch (err) {
-      message.error(getErrorMessage(err, '条目详情加载失败'));
+      if (request === editRequest.current) message.error(getErrorMessage(err, '条目详情加载失败'));
     }
   };
 
   const openEditFromDetail = () => {
     if (!detail) return;
+    editRequest.current++;
     const full = detail;
     closeDetail();
     setEditing(full);
@@ -390,7 +396,7 @@ export function LibraryPage() {
       key: 'cover',
       width: 84,
       render: (_, record) => (
-        <CoverThumb entryId={record.id} coverPath={record.cover_url} size="small" />
+        <CoverThumb entry={record} size="small" />
       ),
     },
     {

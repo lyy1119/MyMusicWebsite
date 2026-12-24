@@ -1,3 +1,4 @@
+import type { Quality, AudioTier } from '../../../Shared/quality';
 // 与后端 openapi.yaml（v2.1.0）保持一致的响应/请求类型。
 // 约定：所有时间字段均为 Unix 秒；容量字段均为字节，-1 表示无限制。
 
@@ -273,11 +274,11 @@ export interface GcResponse {
 /* ---------- 媒资条目（/api/media/entries） ---------- */
 
 /** 音质档位：流畅 / 高品质 / 无损 / Hi-Res。 */
-export type Quality = 'fluent' | 'standard' | 'hq' | 'lossless' | 'hires' | 'lossless_ogg' | 'original';
+export type { Quality };
 export type MediaKind = 'song' | 'mv';
 export type MediaVisibility = 'private' | 'shared' | 'global';
 export type MediaEntryStatus = 'processing' | 'ready' | 'failed' | 'deleted';
-export type MediaRelationRole = 'audio' | 'video' | 'lyrics' | 'cover_large' | 'cover_small';
+export type MediaRelationRole = 'audio' | 'video' | 'video_web' | 'video_web_720' | 'video_web_low' | 'lyrics' | 'cover_large' | 'cover_medium' | 'cover_small';
 export type MediaRelationSource = 'upload' | 'transcoded' | 'extracted' | 'replaced';
 /** 元数据识别来源：内嵌标签、文件名、或识别不到。 */
 export type MediaDetectSource = 'tag' | 'filename' | 'none';
@@ -319,6 +320,7 @@ export interface MediaEntrySummary {
   qualities: Quality[];
   has_mv: boolean;
   cover_url: string | null;
+  relations?: MediaRelation[];
   created_at: number;
 }
 
@@ -382,7 +384,7 @@ export interface CreateMediaEntryRequest {
   track_no?: number;
   release_year?: number;
   visibility?: MediaVisibility;
-  quality?: Quality;
+  quality?: AudioTier;
   cover_file_id?: string;
   lyrics_file_id?: string;
   extract_audio?: boolean;

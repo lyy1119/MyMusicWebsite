@@ -1045,7 +1045,7 @@ img {
   /*
    * 全局 <video> 常驻 body，用 fixed 覆盖层跟随占位框（.player__stage / .mini-player__video-slot）：
    * 不搬动 DOM 节点，因此不会出现「重挂载后首帧黑屏」。
-   * 位置与尺寸由 player.ts 每帧写入内联样式。
+   * 位置与尺寸由播放器 每帧写入内联样式。
    */
   position: fixed;
   top: 0;

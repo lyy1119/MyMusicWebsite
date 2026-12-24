@@ -64,6 +64,11 @@ function repeatIconName(mode: keyof typeof REPEAT_ICONS) {
 }
 
 export function PlayPage() {
+  const { me } = useAuth();
+  return <PlaybackView key={me?.id ?? 'guest'} />;
+}
+
+function PlaybackView() {
   const { id = '' } = useParams();
   const { status: authStatus, uiPrefs, me } = useAuth();
   const goBack = useGoBack('/songs');

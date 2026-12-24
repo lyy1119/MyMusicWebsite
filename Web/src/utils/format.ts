@@ -1,17 +1,9 @@
 import type { EntryKind, HistorySource, Quality, Role } from '../api/types';
 
-/** 毫秒/秒统一按毫秒入参，输出 m:ss 或 h:mm:ss。 */
-export function formatDuration(ms: number | null | undefined): string {
-  if (ms == null || !Number.isFinite(ms) || ms < 0) return '--:--';
-  const totalSeconds = Math.floor(ms / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
+import { formatDuration } from '../../../Shared/duration';
+import { AUDIO_QUALITY_ORDER, AUDIO_MENU_LABELS } from './qualities';
+
+export { formatDuration };
 
 /** 播放器时间轴用（秒 -> m:ss）。 */
 export function formatSeconds(seconds: number): string {
@@ -65,35 +57,15 @@ export function formatRelative(value: string | number | null | undefined): strin
   return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
 }
 
-export const QUALITY_LABELS: Record<Quality, string> = {
-  fluent: '流畅',
-  standard: '标准',
-  hq: '高品质',
-  lossless: '无损',
-  hires: 'Hi-Res',
-  lossless_ogg: '无损 Ogg',
-  original: '原声',
-};
-
-export const QUALITY_ORDER: Quality[] = [
-  'hires',
-  'lossless',
-  'lossless_ogg',
-  'hq',
-  'standard',
-  'fluent',
-  'original',
-];
-
 export function qualityLabel(quality: string | null | undefined): string {
   if (!quality) return '';
-  return QUALITY_LABELS[quality as Quality] ?? quality;
+  return AUDIO_MENU_LABELS[quality as Quality] ?? quality;
 }
 
 /** 从可用音质里挑一个最高档；后端按档位返回流。 */
 export function pickQuality(qualities: Quality[] | undefined): Quality | undefined {
   if (!qualities || qualities.length === 0) return undefined;
-  return QUALITY_ORDER.find((quality) => qualities.includes(quality));
+  return AUDIO_QUALITY_ORDER.find((quality) => qualities.includes(quality));
 }
 
 export const ROLE_LABELS: Record<Role, string> = {

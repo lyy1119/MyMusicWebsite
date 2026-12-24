@@ -8,7 +8,7 @@ import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
 import { EntryCard } from '../components/EntryCard';
 import { EntryRow } from '../components/EntryRow';
 import { Icon } from '../components/Icon';
-import { toPlayQueue } from '../utils/queue';
+import { toPlayQueue } from '../player';
 
 const PAGE_SIZE = 24;
 

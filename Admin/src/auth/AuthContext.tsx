@@ -25,6 +25,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 若只剩 refresh token，先刷新再拉取用户信息。
   useEffect(() => {
     let cancelled = false;
+    const session = tokenStore.generation();
 
     async function bootstrap() {
       try {
@@ -44,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(me);
         }
       } catch {
-        if (!cancelled) setUser(null);
+        if (!cancelled && session === tokenStore.generation()) setUser(null);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -67,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const result = await loginApi(payload);
     tokenStore.setTokens(result);
 
+    const session = tokenStore.generation();
     if (result.user.role !== 'admin') {
       // 非管理员不允许进入后台：尽力通知服务端注销会话，然后清理本地令牌。
       try {
@@ -74,8 +76,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         // 忽略注销失败，本地令牌必须清除
       }
-      tokenStore.clear();
-      setUser(null);
+      if (session === tokenStore.generation()) {
+        tokenStore.clear();
+        setUser(null);
+      }
       throw new Error(NON_ADMIN_MESSAGE);
     }
 
@@ -84,16 +88,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    const session = tokenStore.generation();
     try {
       await logoutApi();
     } catch {
       // 网络/令牌失效时也允许本地退出
     }
+    if (session !== tokenStore.generation()) return;
     tokenStore.clear();
     setUser(null);
   }, []);
 
   const refreshUser = useCallback(async () => {
+    const session = tokenStore.generation();
     try {
       const me = await getMe();
       if (me.role !== 'admin') {
@@ -103,7 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setUser(me);
     } catch {
-      setUser(null);
+      if (session === tokenStore.generation()) setUser(null);
     }
   }, []);
 

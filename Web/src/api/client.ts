@@ -1,4 +1,5 @@
-import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { authorize, createRefresh, retryUnauthorized, type SessionRequest } from '../../../Shared/auth';
+import axios, { type AxiosError } from 'axios';
 import { tokenStore } from '../auth/token';
 import type { LoginResponse } from './types';
 
@@ -44,80 +45,38 @@ export const api = axios.create({
   headers: { Accept: 'application/json' },
 });
 
-type RetriableConfig = InternalAxiosRequestConfig & { _retry?: boolean };
-
-// 公开接口：不带旧 token（避免后端误判）；其中 logout 仍要带 token，只是不参与 401 重放
-const PUBLIC_ENDPOINTS = ['/auth/login', '/auth/request-code', '/auth/refresh'];
-// 不参与「401 → refresh → 重放」的接口
-const NO_RETRY_ENDPOINTS = [...PUBLIC_ENDPOINTS, '/auth/logout'];
-
 api.interceptors.request.use((config) => {
-  const url = config.url ?? '';
-  if (PUBLIC_ENDPOINTS.some((endpoint) => url.includes(endpoint))) {
-    return config;
-  }
-  const token = tokenStore.getAccessToken();
-  if (token) {
-    config.headers.set('Authorization', `Bearer ${token}`);
-  }
+  authorize(config, tokenStore);
   return config;
 });
 
-let refreshPromise: Promise<string> | null = null;
-
-async function requestRefresh(): Promise<string> {
-  const refreshToken = tokenStore.getRefreshToken();
-  if (!refreshToken) throw new Error('NO_REFRESH_TOKEN');
-  // 刷新请求用裸 axios，避免再次进入 401 拦截器造成递归。
+export const refreshSession = createRefresh(tokenStore, async (refresh_token) => {
+  // 使用独立客户端，防止刷新请求递归进入拦截器。
   const { data } = await axios.post<LoginResponse>(
-    `${API_BASE}/auth/refresh`,
-    { refresh_token: refreshToken },
-    { timeout: 20_000, headers: { 'Content-Type': 'application/json' } },
+    `${API_BASE}/auth/refresh`, { refresh_token }, { timeout: 20_000 },
   );
-  tokenStore.setTokens(data);
-  return data.access_token;
-}
+  return data;
+});
 
-/** 单飞（single-flight）刷新：并发多个 401 只触发一次 refresh。 */
-export function refreshSession(): Promise<string> {
-  if (!refreshPromise) {
-    refreshPromise = requestRefresh().finally(() => {
-      refreshPromise = null;
-    });
-  }
-  return refreshPromise;
-}
-
-/** 登录态彻底失效：清 token 并通知 AuthContext（由它负责跳转登录页）。 */
 export function expireSession(): void {
   tokenStore.clear();
   window.dispatchEvent(new Event('pmusic:session-expired'));
 }
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const { sessionId } = response.config as SessionRequest;
+    if (sessionId !== undefined && sessionId !== tokenStore.generation()) {
+      throw new Error('SESSION_CHANGED');
+    }
+    return response;
+  },
   async (error: AxiosError) => {
-    const original = error.config as RetriableConfig | undefined;
-    const status = error.response?.status;
-    const url = original?.url ?? '';
-    const isAuthEndpoint = NO_RETRY_ENDPOINTS.some((endpoint) => url.includes(endpoint));
-
-    // access token 过期：刷新一次并重放原请求（只重试一次）。
-    if (status === 401 && original && !original._retry && !isAuthEndpoint && tokenStore.getRefreshToken()) {
-      original._retry = true;
-      try {
-        await refreshSession();
-        return api(original);
-      } catch {
-        expireSession();
-        return Promise.reject(error);
-      }
+    const original = error.config;
+    if (error.response?.status === 401 && original &&
+        await retryUnauthorized(original, tokenStore, refreshSession, expireSession)) {
+      return api(original);
     }
-
-    if (status === 401 && !isAuthEndpoint) {
-      expireSession();
-    }
-
     return Promise.reject(error);
   },
 );

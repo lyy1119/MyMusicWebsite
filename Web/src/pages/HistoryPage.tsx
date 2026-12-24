@@ -6,11 +6,10 @@ import { clearHistory, deleteHistoryItem, fetchHistory } from '../api/history';
 import type { HistoryFilter, HistoryItem } from '../api/types';
 import { Cover } from '../components/Cover';
 import { EmptyState, ErrorBanner, Loading } from '../components/Feedback';
-import { requestPlayIntent } from '../player';
+import { requestPlayIntent, toPlayQueue } from '../player';
 import { Icon } from '../components/Icon';
 import { formatDuration, formatRelative, formatSeconds, sourceLabel } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
-import { toPlayQueue } from '../utils/queue';
 
 const PAGE_SIZE = 20;
 

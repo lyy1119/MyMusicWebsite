@@ -1,12 +1,9 @@
 import { toQueueItem } from './queue';
 import { useNavigate } from 'react-router-dom';
 import type { HistorySource, MediaEntrySummary, PlayQueueItem } from '../api/types';
-import {
-  playTrack,
-  requestPlayIntent,
-  setContext,
-  setQueue,
-} from '../player';
+import { playTrack, setQueue } from './player';
+import { requestPlayIntent } from './intent';
+import { setContext } from './history';
 
 /**
  * 媒体库里的「播放」行为：

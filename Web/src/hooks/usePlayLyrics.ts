@@ -10,7 +10,7 @@ export function usePlayLyrics(id: string, entry: MediaEntry | null) {
   /* ---------------------- 歌词 ---------------------- */
 
   const lyricsEligible = entry != null && entry.id === id && entry.kind !== 'mv';
-  // 歌词文件变了（换了一份/改了编码）就换 URL，避开浏览器与 Service Worker 的旧缓存
+  // 歌词文件变了（换了一份/改了编码）就换 URL，让歌词请求随版本更新
   const lyricsVersion = entry
     ? `${entry.lyrics_file_id ?? ''}-${entry.lyrics?.updated_at ?? ''}`
     : '';

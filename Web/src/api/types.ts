@@ -1,8 +1,9 @@
+import type { Quality } from '../../../Shared/quality';
 /** 后端契约类型：与 /api 的请求/响应一一对应。 */
 
 export type Role = 'admin' | 'user' | 'audience';
 export type ColorScheme = 'light' | 'dark' | 'auto';
-export type Quality = 'fluent' | 'standard' | 'hq' | 'lossless' | 'hires' | 'lossless_ogg' | 'original';
+export type { Quality };
 export type EntryKind = 'song' | 'mv';
 export type Visibility = 'private' | 'shared' | 'global';
 export type EntryStatus = 'processing' | 'ready' | 'failed' | 'deleted';
