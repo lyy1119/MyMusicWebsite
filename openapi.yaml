@@ -491,11 +491,11 @@ paths:
                         id: {type: string}
                         handle: {type: string}
                         email: {type: string}
-                        note: {type: string, nullable: true}
+                        note: {type: [string, 'null']}
                         status: {type: string, enum: [pending, approved, rejected]}
-                        reject_reason: {type: string, nullable: true}
-                        reviewed_by: {type: string, nullable: true}
-                        reviewed_at: {type: integer, nullable: true}
+                        reject_reason: {type: [string, 'null']}
+                        reviewed_by: {type: [string, 'null']}
+                        reviewed_at: {type: [integer, 'null']}
                         created_at: {type: integer}
                   total: {type: integer}
                   page: {type: integer}
@@ -1205,10 +1205,10 @@ paths:
                       properties:
                         id: {type: string}
                         title: {type: string}
-                        artist: {type: string, nullable: true}
-                        duration_ms: {type: integer, nullable: true}
+                        artist: {type: [string, 'null']}
+                        duration_ms: {type: [integer, 'null']}
                         has_cover: {type: boolean}
-                        video_label: {type: string, nullable: true}
+                        video_label: {type: [string, 'null']}
                         cover_url: {type: string}
                   linked_ids:
                     type: array
