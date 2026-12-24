@@ -67,7 +67,7 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build
 
 ### 使用预编译二进制
 
-从同一个 [Release](https://github.com/lyy1119/MyMusicWebsite/releases) 下载对应系统、CPU 的程序和 `mymusicwebsite-web-*.tar.gz` 或 `.zip`。程序支持 Linux 和 Windows 的 amd64、arm64，**二进制不内嵌前端**。解压后从下面的工作目录启动。
+从同一个 [Release](https://github.com/lyy1119/MyMusicWebsite/releases) 下载对应系统、CPU 的程序包（Linux 为 `.tar.gz`，Windows 为 `.zip`）和 `mymusicwebsite-web-*.tar.gz` 或 `.zip`。程序支持 Linux 和 Windows 的 amd64、arm64，**二进制不内嵌前端**。解压后从下面的工作目录启动。
 
 ```text
 站点目录/
@@ -78,7 +78,7 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build
 └── data/                                # 首次运行自动创建
 ```
 
-将 FFmpeg 和 FFprobe 加入 PATH，在工作目录配置 `.env`，设置 `DEV_MODE=false` 和持久的 `JWT_SECRET`。Linux 下用 `chmod +x` 给程序执行权限。初始凭证在数据库同目录的 `admin_credentials.txt`。使用 systemd 时设置好 `WorkingDirectory` 或使用绝对路径。
+将 FFmpeg 和 FFprobe 加入 PATH，在工作目录配置 `.env`，设置 `DEV_MODE=false` 和持久的 `JWT_SECRET`。Linux 程序包已保留执行权限，若解压工具丢失权限，可用 `chmod +x` 恢复。初始凭证在数据库同目录的 `admin_credentials.txt`。使用 systemd 时设置好 `WorkingDirectory` 或使用绝对路径。
 
 ## 配置与日常使用
 

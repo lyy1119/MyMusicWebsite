@@ -32,6 +32,8 @@ Git 标签指向提交。`check-ref` 对标签执行祖先检查，允许 `main`
 
 发布前按[版本日志步骤](../../DEVELOPMENT.md#发布前编写版本日志)核对文档。发布任务从标签提交取出日志及模板，生成说明，上传附件和校验和。日志缺失可继续，模板必须存在。
 
+Release 任务单独打包 amd64 和 arm64 程序。Linux 先设为 `0755` 再归档为 `.tar.gz`，Windows 将 `.exe` 打包为 `.zip`。`SHA256SUMS.txt` 校验的是发布附件。Docker 和 Demo 直接下载原始 Actions 产物，独立于 Release 附件格式。
+
 ## Demo 切换与恢复
 
 ```mermaid
