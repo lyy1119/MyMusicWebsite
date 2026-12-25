@@ -10,7 +10,8 @@ export function playerTrackFromEntry(entry: MediaEntrySummary): PlayerTrack {
     kind: entry.kind,
     durationMs: entry.duration_ms,
     qualities: entry.qualities.filter((q) => q !== 'original'),
-    hls: entry.hls,
+    // 保留原始条目中的清单供编辑页展示，仅过滤本次播放可选的传输方式。
+    hls: entry.hls_enabled === false ? undefined : entry.hls,
     gain: validGain(entry.gain),
     hasWebVideo: entry.has_web_video,
     hasWebVideo720: entry.has_web_video_720,

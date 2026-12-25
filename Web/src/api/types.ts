@@ -150,6 +150,7 @@ export interface AllowedQualities {
 }
 
 export interface MediaEntrySummary {
+  hls_enabled?: boolean;
   hls?: Record<string, string>;
   id: string;
   kind: EntryKind;

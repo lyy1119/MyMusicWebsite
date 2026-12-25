@@ -105,6 +105,13 @@ func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request) {
 		var path, mime string
 		switch r.PathValue("asset") {
 		case "index.m3u8":
+			// 已缓存的旧队列可能仍尝试 HLS。让它走现有的清单缺失回退，
+			// 保留已取得清单的会话读取分片的能力，避免中途断播。
+			if !s.hlsEnabled.Load() {
+				w.Header().Set("Cache-Control", "private, no-store")
+				http.NotFound(w, r)
+				return
+			}
 			path, mime = index, "application/vnd.apple.mpegurl"
 		case "media.m4s":
 			path, mime = data, kind+"/mp4"

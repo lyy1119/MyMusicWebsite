@@ -99,6 +99,7 @@ func (s *Store) seedSettings(ctx context.Context) error {
 		{"lyrics_encoding", `"auto"`, "歌词默认编码：auto/utf-8/gb18030/big5/utf-16le/utf-16be"},
 		{"guest_access_enabled", `true`, "是否允许未登录游客打开公开作品（分享链接）"},
 		{"auto_transcode", `true`, "上传后是否自动转码（生成网页可播放的档位）"},
+		{"hls_enabled", "true", "全站播放优先使用 HLS，关闭时使用 HTTP Range"},
 		{"stream_limit_enabled", "true", "按实际码率限制播放预读"},
 		{"stream_audio_burst_seconds", "10", "音频起播缓冲秒数"},
 		{"stream_video_burst_seconds", "5", "视频起播缓冲秒数"},
