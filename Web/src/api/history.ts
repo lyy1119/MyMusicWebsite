@@ -14,6 +14,7 @@ export async function fetchHistory(
 }
 
 export async function recordHistory(payload: RecordHistoryPayload): Promise<void> {
+  if (!tokenStore.getAccessToken()) return;
   await api.post('/me/history', payload);
 }
 
@@ -32,8 +33,8 @@ export async function clearHistory(): Promise<void> {
  */
 export function recordHistoryKeepalive(payload: RecordHistoryPayload): void {
   const token = tokenStore.getAccessToken();
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (!token) return;
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   try {
     void fetch(`${API_BASE}/me/history`, {
       method: 'POST',
@@ -49,6 +50,7 @@ export function recordHistoryKeepalive(payload: RecordHistoryPayload): void {
 /** 进入播放页时取“未听完”的续播点（entry_id -> position_ms）。 */
 export async function fetchResumePositions(): Promise<Map<string, number>> {
   const map = new Map<string, number>();
+  if (!tokenStore.getAccessToken()) return map;
   try {
     const page = await fetchHistory('in_progress', 1, 50);
     for (const item of page.items) {

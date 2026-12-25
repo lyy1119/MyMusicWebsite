@@ -2,8 +2,8 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import { AppShell } from '../components/AppShell';
 
-/** 路由守卫：未登录跳 /login，并把来源记在 location.state.from。 */
-export function RequireAuth() {
+// 所有业务页先恢复会话。只有播放路由显式允许游客进入。
+export function RequireAuth({ allowGuest = false }: { allowGuest?: boolean }) {
   const { status } = useAuth();
   const location = useLocation();
 
@@ -19,7 +19,7 @@ export function RequireAuth() {
     );
   }
 
-  if (status === 'anonymous') {
+  if (status === 'anonymous' && !allowGuest) {
     const from = `${location.pathname}${location.search}`;
     return <Navigate to="/login" replace state={{ from }} />;
   }

@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { getEntry } from '../api/entries';
@@ -35,7 +36,11 @@ export function usePlaybackRoute(id: string) {
 
   const [entry, setEntry] = useState<MediaEntry | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    entryId: string;
+    message: string;
+    status?: number;
+  } | null>(null);
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
   /* ---------------------- 载入条目 / 队列 ---------------------- */
 
@@ -144,7 +149,11 @@ export function usePlaybackRoute(id: string) {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(getErrorMessage(err, '作品加载失败'));
+        setError({
+          entryId: id,
+          message: getErrorMessage(err, '作品加载失败'),
+          status: axios.isAxiosError(err) ? err.response?.status : undefined,
+        });
         setEntry(null);
       })
       .finally(() => {

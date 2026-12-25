@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthProvider';
 import { RequireAuth } from './auth/RequireAuth';
-import { AppShell } from './components/AppShell';
 import { Loading } from './components/Feedback';
 import { NotFoundPage } from './pages/NotFoundPage';
 
@@ -63,7 +62,7 @@ export function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             {/* 分享链接：游客也能进入，能否看到由服务端按可见性判定 */}
-            <Route element={<AppShell />}>
+            <Route element={<RequireAuth allowGuest />}>
               <Route path="play/:id" element={<PlayPage />} />
             </Route>
             <Route element={<RequireAuth />}>

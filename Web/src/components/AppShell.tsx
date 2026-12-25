@@ -45,10 +45,14 @@ export function AppShell() {
   const isGuest = status === 'anonymous';
   const location = useLocation();
 
-  // 游客只保留「媒体库」，其余入口需要登录
-  const items = isGuest
-    ? NAV_ITEMS.filter((item) => item.to === '/songs')
-    : NAV_ITEMS.filter((item) => !item.uploadOnly || canUpload);
+  const loginState = { from: location.pathname + location.search };
+  const items = isGuest ? [] : NAV_ITEMS.filter((item) => !item.uploadOnly || canUpload);
+  const brand = (
+    <>
+      <span className="brand__mark" aria-hidden="true">♫</span>
+      <span className="brand__name">个人音乐站</span>
+    </>
+  );
 
   const miniPlayer = useMiniPlayerVisible();
   const { current, mode, miniVideoOpen } = usePlayer();
@@ -119,12 +123,11 @@ export function AppShell() {
   return (
     <div className={rootClass}>
       <header className="topbar">
-        <Link to="/songs" className="brand" aria-label="回到媒体库">
-          <span className="brand__mark" aria-hidden="true">
-            ♫
-          </span>
-          <span className="brand__name">个人音乐站</span>
-        </Link>
+        {isGuest ? (
+          <span className="brand">{brand}</span>
+        ) : (
+          <Link to="/songs" className="brand" aria-label="回到媒体库">{brand}</Link>
+        )}
 
         <div className="topbar__right">
           {/* 音量按钮固定放顶栏右侧，不随导航样式变化；
@@ -135,7 +138,7 @@ export function AppShell() {
             <nav className="topnav" aria-label="主导航">
               {navLinks}
               {isGuest && (
-                <Link to="/login" className="btn btn--ghost btn--sm topnav__login">
+                <Link to="/login" state={loginState} className="btn btn--ghost btn--sm topnav__login">
                   登录
                 </Link>
               )}
@@ -157,7 +160,7 @@ export function AppShell() {
           <nav className="docknav" aria-label="主导航">
             {navLinks}
             {isGuest && (
-              <Link to="/login" className="btn btn--ghost btn--sm docknav__login">
+              <Link to="/login" state={loginState} className="btn btn--ghost btn--sm docknav__login">
                 登录
               </Link>
             )}

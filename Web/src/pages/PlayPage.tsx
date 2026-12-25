@@ -6,7 +6,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import type { PlayLocationState } from '../api/types';
 import { AddToPlaylistDialog } from '../components/AddToPlaylistDialog';
@@ -71,8 +71,9 @@ export function PlayPage() {
 function PlaybackView() {
   const { id = '' } = useParams();
   const { status: authStatus, uiPrefs, me } = useAuth();
-  const goBack = useGoBack('/songs');
   const isGuest = authStatus === 'anonymous';
+  const location = useLocation();
+  const goBack = useGoBack(isGuest ? '/login' : '/songs');
   const navigate = useNavigate();
   const player = usePlayer();
 
@@ -247,7 +248,7 @@ function PlaybackView() {
 
   // 只在「还没有任何条目」时显示整页加载态：
   // 已经渲染过条目后切歌（下一页/自动切歌）不应该整页闪成 loading。
-  if (loading && !entry) {
+  if (!entry && (loading || error?.entryId !== id)) {
     return (
       <div className="page page--immersive">
         <Loading label="正在加载作品…" />
@@ -258,32 +259,28 @@ function PlaybackView() {
   // 只有「加载结束」后才可能判定为不可播放：加载中 entry 必然为 null，
   // 若把它当成错误，就会出现"先显示无法播放、一秒后才正常"的闪烁。
   if (error || !entry) {
-    const needLogin = isGuest;
+    const needLogin = isGuest && error?.status === 401;
     return (
       <div className="page page--immersive">
         <div className="player__topbar">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="返回上一页"
-            onClick={isGuest ? () => navigate('/login') : goBack}
-          >
-            <Icon name="chevron-left" size={20} />
-          </button>
+          {!isGuest && (
+            <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
+              <Icon name="chevron-left" size={20} />
+            </button>
+          )}
         </div>
-        <ErrorBanner message={error ?? '作品不存在'} />
+        <ErrorBanner message={error?.message ?? '作品不存在'} />
         <EmptyState
           title={needLogin ? '需要登录后查看' : '无法播放'}
-          description={
-            needLogin
-              ? '这个作品仅对已登录用户共享。登录后即可直接播放。'
-              : '作品可能已被删除，或你没有访问权限。'
-          }
           action={
             needLogin ? (
-              <Link to="/login" state={{ from: `/play/${id}` }} className="btn btn--primary">
+              <Link to="/login" state={{ from: location.pathname + location.search }} className="btn btn--primary">
                 去登录
               </Link>
+            ) : isGuest ? (
+              <button type="button" className="btn btn--primary" onClick={() => navigate(0)}>
+                重新加载
+              </button>
             ) : (
               <Link to="/songs" className="btn btn--primary">
                 返回媒体库
@@ -425,9 +422,11 @@ function PlaybackView() {
       )}
       <div className="player">
         <div className="player__topbar">
-          <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
-            <Icon name="chevron-left" size={20} />
-          </button>
+          {isGuest ? <span /> : (
+            <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
+              <Icon name="chevron-left" size={20} />
+            </button>
+          )}
           <span className="player__counter">
             {canSkip && queueIndex >= 0 ? `${queueIndex + 1} / ${queueLength}` : '正在播放'}
           </span>
@@ -481,15 +480,12 @@ function PlaybackView() {
         )}
 
         <div className="player__info">
-          {/* 点标题进入该歌曲 / MV 的详情页 */}
           <h1 className="player__title">
-            <Link
-              to={`/entry/${entry.id}`}
-              className="player__title-link"
-              title="查看详情"
-            >
-              {entry.title}
-            </Link>
+            {isGuest ? entry.title : (
+              <Link to={`/entry/${entry.id}`} className="player__title-link" title="查看详情">
+                {entry.title}
+              </Link>
+            )}
           </h1>
           <p className="player__sub">
             {entry.artist || '未知艺术家'}
