@@ -53,7 +53,11 @@ func (s *Server) packageStream(ctx context.Context, p transcodePayload) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if err := media.PackageHLS(ctx, src, tmp, file.Kind, derefStr(file.Codec)); err != nil {
+	codec := derefStr(file.Codec)
+	if codec == "" && isFlacSource(file) {
+		codec = "flac"
+	}
+	if err := media.PackageHLS(ctx, src, tmp, file.Kind, codec); err != nil {
 		return err
 	}
 	manifest := filepath.Join(tmp, "index.m3u8")

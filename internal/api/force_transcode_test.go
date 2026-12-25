@@ -31,7 +31,7 @@ for a in "$@"; do
   if [ "$prev" = "-i" ]; then src="$a"; fi
   prev="$a"; last="$a"
 done
-cp "$src" "$last"
+cp "$src" "$last" && printf "encoded" >> "$last"
 `), 0o755); err != nil {
 		t.Fatalf("write fake ffmpeg: %v", err)
 	}

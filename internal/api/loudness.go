@@ -66,7 +66,9 @@ func (s *Server) scheduleGainForSource(entryID, fileID string) {
 	if !media.FFmpegAvailable() || entryID == "" || fileID == "" {
 		return
 	}
+	s.gainTasks.Add(1)
 	go func() {
+		defer s.gainTasks.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		if err := s.computeGain(ctx, entryID, fileID); err != nil {
@@ -95,7 +97,9 @@ func (s *Server) scheduleGainForLowestQuality(entries []store.Entry) int {
 	if len(items) == 0 {
 		return 0
 	}
+	s.gainTasks.Add(1)
 	go func() {
+		defer s.gainTasks.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
 		defer cancel()
 		for _, it := range items {

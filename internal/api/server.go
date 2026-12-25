@@ -30,6 +30,7 @@ import (
 var Version = "dev"
 
 type Server struct {
+	gainTasks sync.WaitGroup
 	streams   stream.Pool
 	cfg       config.Config
 	store     *store.Store

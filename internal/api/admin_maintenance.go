@@ -92,7 +92,7 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 			selected[id] = true
 		}
 	}
-	if force && len(selected) == 0 {
+	if (force || len(scope) > 0) && len(selected) == 0 {
 		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "强制重转需要指定条目（ids）")
 		return
 	}

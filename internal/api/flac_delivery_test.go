@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,23 @@ func TestFLACDelivery(t *testing.T) {
 			continue
 		}
 		t.Logf("%s: %s %s %d bytes", q, r.File.MimeType, codec, r.File.SizeBytes)
+		if r.StreamID == "" {
+			t.Fatalf("%s 未关联 HLS", q)
+		}
+		prefix := "/api/media/entries/flac/hls/audio/" + q + "/" + r.StreamID + "/"
+		index := env.do("GET", prefix+"index.m3u8", nil, "")
+		for _, tag := range []string{"#EXT-X-MAP:", "#EXT-X-BYTERANGE:", "media.m4s", "#EXT-X-ENDLIST"} {
+			if index.Code != 200 || !bytes.Contains(index.Body.Bytes(), []byte(tag)) || bytes.Contains(index.Body.Bytes(), []byte("access_token")) {
+				t.Fatalf("%s 清单异常 %s", q, index.Body.String())
+			}
+		}
+		req := httptest.NewRequest("GET", prefix+"media.m4s", nil)
+		req.Header.Set("Range", "bytes=0-31")
+		part := httptest.NewRecorder()
+		env.handler.ServeHTTP(part, req)
+		if part.Code != 206 || part.Body.Len() != 32 || !bytes.Contains(part.Body.Bytes(), []byte("ftyp")) {
+			t.Fatalf("%s 分片异常 %d", q, part.Code)
+		}
 		for _, action := range []string{"stream", "download"} {
 			rec := env.do(http.MethodGet, "/api/media/entries/flac/"+action+"?kind=audio&quality="+q, nil, "")
 			if rec.Code != 200 || rec.Header().Get("Content-Type") != r.File.MimeType || int64(rec.Body.Len()) != r.File.SizeBytes {

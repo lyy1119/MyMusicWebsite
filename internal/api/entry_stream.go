@@ -15,7 +15,7 @@ import (
 // handleEntryStream 支持 Range 的音视频播放；quality 缺省优先网页兼容副本。
 func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	e, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
-	if err != nil {
+	if err != nil || e.DeletedAt != nil {
 		writeProblem(w, http.StatusNotFound, "条目不存在", "")
 		return
 	}

@@ -21,9 +21,10 @@ func PackageHLS(ctx context.Context, src, dir, kind, codec string) error {
 	if kind == "video" {
 		args = append(args, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy")
 	} else {
-		args = append(args, "-map", "0:a:0", "-c:a", "copy")
+		args = append(args, "-map", "0:a:0")
 		switch strings.ToLower(codec) {
 		case "flac", "aac":
+			args = append(args, "-c:a", "copy")
 		default:
 			// 旧 Vorbis 等副本保留原文件，单独生成网页兼容的 HLS 音轨。
 			args = append(args, "-c:a", "aac", "-ar", "48000", "-b:a", "320k")

@@ -273,7 +273,7 @@ func transcodeVariantsForSourceTier(sourceTier string) []string {
 	return out
 }
 
-// enqueueAudioLadder 按源档位把需要转码的下级档位全部入队。
+// enqueueAudioLadder 将同档及下级播放副本入队。
 func (s *Server) enqueueAudioLadder(ctx context.Context, entryID, fileID, sourceTier string, force bool) int {
 	variants := transcodeVariantsForSourceTier(sourceTier)
 	if len(variants) == 0 {

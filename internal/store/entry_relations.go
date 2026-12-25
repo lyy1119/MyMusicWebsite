@@ -214,6 +214,9 @@ func (s *Store) PublishVariant(ctx context.Context, entryID, sourceID string, re
 	role := "video"
 	if rel.Role == "audio" {
 		role = "audio"
+		if rel.FileID == sourceID || rel.Quality == "original" {
+			return errors.New("不能将原声发布为播放副本")
+		}
 	}
 	var current int
 	err = tx.QueryRowContext(ctx, `SELECT 1 FROM media_relations r JOIN media_entries e ON e.id=r.entry_id
