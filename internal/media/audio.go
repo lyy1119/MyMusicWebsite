@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -56,7 +55,7 @@ func TranscodeAudio(ctx context.Context, srcPath, dstPath, bitrate string) error
 	cmd := exec.CommandContext(ctx, bin,
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-i", srcPath,
-		"-vn",
+		"-vn", "-map_metadata", "-1",
 		// 统一重采样到 48kHz：96k/192k 的高规格源在部分浏览器解码器上不稳
 		"-ar", "48000",
 		"-c:a", "aac", "-b:a", bitrate,
@@ -69,44 +68,8 @@ func TranscodeAudio(ctx context.Context, srcPath, dstPath, bitrate string) error
 	return nil
 }
 
-// TranscodeAudioToOggVorbis 转码成 Ogg Vorbis（有损），用于 FLAC 源的下级档位。
-func TranscodeAudioToOggVorbis(ctx context.Context, srcPath, dstPath, bitrate string) error {
-	bin := ffmpegPath()
-	if bin == "" {
-		return ErrFFmpegUnavailable
-	}
-	if bitrate == "" {
-		bitrate = "192k"
-	}
-	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, bin,
-		"-y", "-hide_banner", "-loglevel", "error",
-		"-i", srcPath,
-		"-vn", "-map", "0:a:0",
-		// 统一重采样到 48kHz：高采样率源（96k/192k，常见于 >1000kbps 的 FLAC）在
-		// libvorbis 高码率档会 encoder setup failed
-		"-ar", "48000",
-		// libvorbis 在单声道下不接受高码率（例如单声道 320k 会 encoder setup failed），
-		// 统一按双声道输出，避免高码率档转码失败
-		"-ac", "2",
-		"-c:a", "libvorbis", "-b:a", bitrate,
-		"-f", "ogg",
-		dstPath)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("ffmpeg Ogg Vorbis 转码失败: %v: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
-// TranscodeAudioToFlac 按目标档位设置 FLAC 位深与采样率。
-// FLAC 源的无损/Hi-Res 档位用它，保证输出是 Ogg 容器。
-func TranscodeAudioToFlac(ctx context.Context, srcPath, dstPath string, bits int, sampleRate int, ogg bool) error {
+// TranscodeAudioToFlac 同档保留源采样规格，仅 Hi-Res 向下派生无损档时转换为 16/44.1。
+func TranscodeAudioToFlac(ctx context.Context, srcPath, dstPath string, preserve bool) error {
 	bin := ffmpegPath()
 	if bin == "" {
 		return ErrFFmpegUnavailable
@@ -118,13 +81,9 @@ func TranscodeAudioToFlac(ctx context.Context, srcPath, dstPath string, bits int
 	defer cancel()
 
 	args := []string{"-y", "-hide_banner", "-loglevel", "error", "-i", srcPath, "-vn", "-map", "0:a:0"}
-	if bits >= 24 {
-		args = append(args, "-c:a", "flac", "-sample_fmt", "s32", "-ar", strconv.Itoa(sampleRate))
-	} else {
-		args = append(args, "-c:a", "flac", "-sample_fmt", "s16", "-ar", strconv.Itoa(sampleRate))
-	}
-	if ogg {
-		args = append(args, "-f", "ogg")
+	args = append(args, "-map_metadata", "-1", "-metadata", "comment=MyMusicWebsite playback", "-c:a", "flac")
+	if !preserve {
+		args = append(args, "-sample_fmt", "s16", "-ar", "44100")
 	}
 	args = append(args, dstPath)
 	out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()

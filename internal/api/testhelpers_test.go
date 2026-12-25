@@ -76,6 +76,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Fatalf("api.New: %v", err)
 	}
 
+	t.Cleanup(srv.gainTasks.Wait)
 	return &testEnv{
 		t: t, srv: srv, st: st, kv: kv, authSvc: authSvc,
 		handler: srv.Handler(), logBuf: logBuf,

@@ -35,6 +35,14 @@ flowchart TD
 | video.ts、mediaSession.ts | 视频容器、全屏、系统元数据、进度和按键回调 |
 | history.ts、persistence.ts、preferences.ts | 进度上报、标签页恢复、音量与播放模式偏好 |
 
+## HLS 与回退
+
+最近核实于 2026-12-26
+
+[delivery.ts](../../Web/src/player/delivery.ts) 负责为常驻媒体元素选择传输方式。起播、恢复和切档复用同一个入口。存在对应版本且支持 MSE 时由 hls.js 请求清单和字节区间，只给预期 API 地址附加认证头。前向缓冲目标 18 秒，按整片读取，实际值可能超过目标。后向保留目标 12 秒。PWA 不缓存清单和音视频内容。
+
+没有清单或环境不支持时直接走 Range。致命错误时销毁当前会话，沿用位置和播放意图回退。切歌后忽略旧会话的迟到错误。回退仍受[播放档位与权限](audio-quality.md)约束。
+
 ## 调用与状态约定
 
 - 列表已带摘要时，`toPlayQueue` 与追加操作都调用 `toQueueItem`。队列只缓存播放字段。完整数据同步起播，避免在用户点击与 play 之间插入网络等待。MV 可先通过 `requestPlayIntent` 导航，浏览器前进后退不能无条件抢播。

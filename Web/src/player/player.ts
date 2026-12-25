@@ -9,7 +9,8 @@ import { markStart } from './intent';
 import { readSavedSession, persistPlaybackSession } from './persistence';
 import { initMediaSession, setMediaPlaybackState, updateMediaSession } from './mediaSession';
 import { report, resetReport, flushProgress } from './history';
-import { buildSrc, defaultQualityFor, defaultMode } from './playback';
+import { loadDelivery } from './delivery';
+import { defaultQualityFor, defaultMode } from './playback';
 import { playerTrackFromEntry } from './metadata';
 import { toQueueItem, appendQueueItem, planQueueRemoval, type QueueTrackInput } from './queue';
 
@@ -137,7 +138,8 @@ function startTrack(track: PlayerTrack, opts?: PlayOptions): void {
   resetReport();
 
   const effectiveQuality =
-    opts?.quality !== undefined ? opts.quality : defaultQualityFor(track, mode);
+    opts?.quality && !(mode === 'audio' && opts.quality === 'original')
+      ? opts.quality : defaultQualityFor(track, mode);
 
   update({
     current: track,
@@ -163,8 +165,7 @@ function startTrack(track: PlayerTrack, opts?: PlayOptions): void {
 
   const media = activeEl();
   pending.autoPlay = opts?.restore?.playing ?? true;
-  media.src = buildSrc(track, mode, effectiveQuality);
-  media.load();
+  loadDelivery(media, track, mode, effectiveQuality, pending);
   if (!pending.autoPlay) return;
   const started = requestId;
   void media.play().catch((err: unknown) => {

@@ -92,7 +92,7 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 			selected[id] = true
 		}
 	}
-	if force && len(scope) == 0 {
+	if (force || len(scope) > 0) && len(selected) == 0 {
 		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "强制重转需要指定条目（ids）")
 		return
 	}
@@ -140,7 +140,7 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// 无损/Hi-Res 歌曲补 AAC 两档
+	// 补齐缺少播放副本的歌曲
 	var audioEntries []store.Entry
 	if force {
 		audioEntries, err = s.store.EntriesHavingRole(r.Context(), "audio")
@@ -164,25 +164,12 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 				continue
 			}
 			srcFile := rel.File
-			// 源档位：按当前规则重新判定（force 时旧数据可能还是旧档位）
-			tier, original := inferTierOf(srcFile)
-			if force {
-				// 手动重转：先删掉现有转码产物，再按新阶梯重新转码；
-				// 否则旧档位（如 128k 流畅、无损 Ogg）会残留，且新档位可能与旧关系冲突
-				if _, err := s.store.DeleteTranscodedAudioRelations(r.Context(), e.ID); err != nil {
-					s.log.Warn("清理旧转码音频失败", "entry", e.ID, "err", err)
-				}
-				if err := s.store.UpdateRelationQuality(r.Context(), rel.ID, tier, original); err != nil {
-					s.log.Warn("更新源音频档位失败", "entry", e.ID, "err", err)
-				}
-			} else if q := derefStr(rel.Quality); q != "" && media.TierIndex(q) >= 0 {
-				tier, original = q, rel.OriginalQuality
-			}
+			tier, _ := inferTierOf(srcFile)
 			if !seenEntry[e.ID] {
 				seenEntry[e.ID] = true
 				entryCount++
 			}
-			queued += s.enqueueAudioLadder(r.Context(), e.ID, srcFile.ID, tier, force, isFlacSource(srcFile))
+			queued += s.enqueueAudioLadder(r.Context(), e.ID, srcFile.ID, tier, force)
 			break
 		}
 	}

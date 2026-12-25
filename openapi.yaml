@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: MyMusicWebsite API
-  version: 3.23.0
+  version: 3.24.0
   summary: 个人音乐站后端接口约定（v2 · 暂缓项已标注）
   description: |
     个人 / 小圈子音乐站的后端接口契约。账号由管理员创建，不开放公共注册。
@@ -1244,6 +1244,47 @@ paths:
           description: 返回更新后的条目
         '404': {description: 不存在这条挂载关系}
 
+  /api/media/entries/{entryId}/hls/{kind}/{quality}/{version}/{asset}:
+    get:
+      tags: [Media]
+      summary: 读取指定播放副本的 HLS 清单或媒体字节区间
+      operationId: getEntryHLS
+      security: [{bearerAuth: []}, {}]
+      description: |
+        从条目 hls 映射取得版本。每次请求都检查条目可见性和档位权限。
+        清单仅包含相对 URI，客户端按 EXT-X-MAP 与 EXT-X-BYTERANGE 请求同一媒体文件。
+      parameters:
+        - $ref: '#/components/parameters/EntryIdParam'
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [audio, video]}}
+        - {name: quality, in: path, required: true, schema: {type: string, enum: [fluent, standard, hq, lossless, hires, lossless_ogg, medium, high]}}
+        - {name: version, in: path, required: true, schema: {type: string}}
+        - {name: asset, in: path, required: true, schema: {type: string, enum: [index.m3u8, media.m4s]}}
+        - {name: Range, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: 清单或完整 fMP4
+          content:
+            application/vnd.apple.mpegurl: {schema: {type: string}}
+            audio/mp4: {schema: {type: string, format: binary}}
+            video/mp4: {schema: {type: string, format: binary}}
+        '206': {description: 指定字节区间}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: 条目、封装或版本不存在}
+        '416': {description: 范围无效}
+
+  /api/media/entries/{entryId}/transcode:
+    parameters:
+      - $ref: '#/components/parameters/EntryIdParam'
+    post:
+      tags: [Media]
+      summary: 所有者或管理员强制重转单个条目，逐档替换
+      operationId: regenerateEntryTranscode
+      responses:
+        '202': {description: 已排队}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+
   /api/media/entries/{entryId}/stream:
     parameters:
       - $ref: '#/components/parameters/EntryIdParam'
@@ -1251,11 +1292,12 @@ paths:
       tags: [Media]
       summary: 流式播放音视频
       description: |
-        支持 Range。未指定音质时优先网页转码副本。指定音质时同档优先转码副本，
-        缺档时回退到允许的最高音质。original 仅手动指定，音频取源音轨，视频取原画。
+        支持 Range。音频只选择转码副本，默认优先 hq。
+        缺档时回退到允许的最高音质。音频 original、raw、source 返回 403，视频 original 仍取原画。
         X-Quality-Used 为实际音频关联的档位。支持 Authorization 或 access_token 查询参数。
         可按实际文件平均码率控制起播预读和持续传输速度。支持完整响应和字节范围请求。
       operationId: streamMedia
+      security: [{bearerAuth: []}, {}]
       parameters:
         - name: player_id
           in: query
@@ -1298,7 +1340,7 @@ paths:
       operationId: downloadMediaEntry
       description: |
         使用 download_options 中同一项的 kind 和 quality。省略 kind 的历史链接优先视频。
-        同档优先转码副本，original 只取源文件。指定档位不存在时不回退。
+        普通音频档只取转码副本，original 只取源文件。指定档位不存在时不回退。
         条目可见性、下载开关和分类型白名单由服务端校验，所有者和管理员不受后两项限制。
       parameters:
         - name: kind
@@ -1986,13 +2028,45 @@ paths:
               schema: {$ref: '#/components/schemas/JobPage'}
         '403': {$ref: '#/components/responses/Forbidden'}
 
+  /api/admin/maintenance/hls:
+    post:
+      tags: [Admin, Media]
+      summary: 为所选条目的现有播放副本生成或重建 M3U8
+      description: 无播放副本时先排队生成副本。重复 ID 去重，跳过已删除或不存在的条目。
+      operationId: generateSelectedHLS
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: {type: array, minItems: 1, maxItems: 500, items: {type: string}}
+      responses:
+        '202':
+          description: 本次已提交的条目及任务数量，后续封装任务另计
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries, queued]
+                properties:
+                  entries: {type: integer}
+                  queued: {type: integer}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+        '503': {description: FFmpeg 不可用}
+
   /api/admin/maintenance/transcode:
     post:
       tags: [Admin, Media]
-      summary: 为历史 MV 补转浏览器通用版本
+      summary: 为历史歌曲和 MV 补转播放副本
       description: |
         给历史内容补齐转码产物并全部入队（立即返回排队数量，后台 worker 执行）：
-        MV 补 video_web / video_web_720 / video_web_low，歌曲按其源档位补下级音质阶梯。
+        MV 补 video_web / video_web_720 / video_web_low，没有播放副本的歌曲补同档及以下音质。
+        每档发布独立提交，失败保留对应旧档。成功后另排 HLS，封装失败可用 Range。
         加 `?force=1` 时**忽略已有产物**强制重新编码并替换旧的网页版（原始文件不受影响，
         被替换的旧产物引用归零后由 GC 清理）；此时**必须**通过请求体 `ids` 指定条目，
         不会全库重转。请求体 `ids` 也可以和普通补齐一起用（只处理这些条目）。
@@ -2519,7 +2593,7 @@ components:
             quality=original 直接返回原始文件（不经转码），适合局域网/大屏
         quality:
           type: [string, 'null']
-          enum: [fluent, standard, hq, lossless, hires, lossless_ogg, null]
+          enum: [fluent, standard, hq, lossless, hires, lossless_ogg, original, null]
           description: 仅 role=audio 时非空
         is_primary: {type: boolean}
         source: {type: string, enum: [upload, transcoded, extracted, replaced]}
@@ -2543,9 +2617,13 @@ components:
         gain:
           type: number
           description: 声音平衡增益（线性振幅，1 表示不调整）；由响度分析计算，前端用 Web Audio 的 GainNode 应用
+        hls:
+          type: object
+          additionalProperties: {type: string}
+          description: 以 audio:hq 或 video:high 等键映射到封装版本。缺少该键时用 stream。
         qualities:
           type: array
-          items: {type: string, enum: [fluent, standard, hq, lossless, hires, lossless_ogg, original]}
+          items: {type: string, enum: [fluent, standard, hq, lossless, hires, lossless_ogg]}
           description: 当前可用的音质档位
         downloadable: {type: boolean}
         download_options:

@@ -29,6 +29,7 @@ export interface AudioProcessingParams {
 }
 
 export interface PlayerTrack extends AudioProcessingParams {
+  hls?: Record<string, string>;
   /** 上传者允许的画质白名单；undefined 表示不限制 */
   allowedQualities?: { audio?: string[]; video?: string[] } | null;
   id: string;

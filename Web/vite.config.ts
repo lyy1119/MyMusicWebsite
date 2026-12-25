@@ -56,7 +56,7 @@ export default defineConfig({
           },
           {
             // 音频/视频流体积大且支持 Range，绝不进缓存
-            urlPattern: /\/api\/media\/entries\/[^/]+\/stream(\?.*)?$/,
+            urlPattern: /\/api\/media\/entries\/[^/]+\/(stream|hls\/.*)(\?.*)?$/,
             handler: 'NetworkOnly',
           },
           {

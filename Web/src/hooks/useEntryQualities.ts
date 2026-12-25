@@ -14,8 +14,6 @@ export function useEntryQualities(entry: MediaEntry | null, setError: (error: st
       if (rel.role !== 'audio') continue;
       set.add(rel.quality ?? 'hires');
     }
-    // 原声（original）是虚拟档位：有源音频文件就存在
-    if ((entry.qualities ?? []).includes('original')) set.add('original');
     return AUDIO_QUALITY_ORDER.filter((q) => set.has(q)) as string[];
   }, [entry]);
   const availableVideo = useMemo(() => {
@@ -42,7 +40,9 @@ export function useEntryQualities(entry: MediaEntry | null, setError: (error: st
     const next = base.includes(quality)
       ? base.filter((q) => q !== quality)
       : [...base, quality];
-    if (next.length === 0) {
+    const lostPlayback = kind === 'audio' && available.some((q) => q !== 'original')
+      && !next.some((q) => q !== 'original' && available.includes(q));
+    if (next.length === 0 || lostPlayback) {
       setError('至少要保留一个可播放画质，否则该作品无法播放');
       return;
     }

@@ -103,16 +103,16 @@ export function videoQualityOptions(track: QualitySource): QualityOption[] {
   return options;
 }
 
-/** 生成播放页的音质菜单项（含末尾的「原声」档，可手动选） */
+/** 原声只用于下载，旧队列中的 original 同样过滤。 */
 export function audioQualityOptions(track: QualitySource): QualityOption[] {
-  return AUDIO_QUALITY_ORDER.filter(
-    (q) => track.qualities.includes(q) && isQualityAllowed(track.allowedQualities, 'audio', q),
-  ).map((q) => ({ value: q as string | null, label: AUDIO_MENU_LABELS[q] ?? q }));
+  return availableAudioQualities(track).map((q) => ({
+    value: q, label: AUDIO_MENU_LABELS[q as keyof typeof AUDIO_MENU_LABELS] ?? q,
+  }));
 }
 
 /**
  * 该曲目实际可用的音质档位（按从高到低排序，已应用上传者的白名单）。
- * 「原声」(original) 不参与默认音质判断：默认选档与回退都排除它（手动选择仍走菜单）。
+ * 「原声」(original) 不参与默认音质判断：默认选档与回退都排除它。
  */
 export function availableAudioQualities(track: QualitySource): string[] {
   return filterQualities(

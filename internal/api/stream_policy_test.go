@@ -61,7 +61,7 @@ func TestPlaybackRangePacing(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = env.st.CreateEntry(t.Context(), store.Entry{ID: "e-pace", Kind: "song", Title: "播放限速", OwnerID: owner.ID, Visibility: "global", Status: "ready", Downloadable: true},
-		[]store.NewRelation{{FileID: f.ID, Role: "audio", Quality: "hq", IsPrimary: true, Source: "upload"}})
+		[]store.NewRelation{{FileID: f.ID, Role: "audio", Quality: "hq", IsPrimary: true, Source: "transcoded"}})
 	if err != nil {
 		t.Fatal(err)
 	}

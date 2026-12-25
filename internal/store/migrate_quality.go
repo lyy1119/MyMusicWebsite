@@ -7,14 +7,13 @@ import (
 	"strings"
 )
 
-// relationTableDDLv5：音质档位新增 standard（标准 128-192kbps），并记录原始文件是否被
-// 标记为「原声」（码率没落在任何档位区间时的相邻更低档）。
+// 保留旧音质并允许新源音轨使用独立的 original 标签。
 const relationTableDDLv5 = `CREATE TABLE media_relations (
     id                      TEXT PRIMARY KEY,
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
     role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_medium', 'cover_small')),
-    quality                 TEXT CHECK (quality IN ('fluent', 'standard', 'hq', 'lossless', 'hires', 'lossless_ogg')),
+    quality                 TEXT CHECK (quality IN ('fluent', 'standard', 'hq', 'lossless', 'hires', 'lossless_ogg', 'original')),
     is_primary              INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     source                  TEXT NOT NULL DEFAULT 'upload'
                             CHECK (source IN ('upload', 'transcoded', 'extracted', 'replaced')),
@@ -27,8 +26,7 @@ const relationTableDDLv5 = `CREATE TABLE media_relations (
 
 const audioRelationIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality, source) WHERE role = 'audio'`
 
-// relationIndexDDLv5：同一档位允许「原声 + 转码产物」并存（Hi-Res 源会再转一个 1500kbps 的 Hi-Res），
-// 因此唯一键加上 source。
+// 历史库中同档源音轨和播放副本可以共存，保留 source 唯一键。
 var relationIndexDDLv5 = []string{
 	audioRelationIndex,
 	singleRelationIndex,
@@ -48,7 +46,7 @@ func (s *Store) migrateQualityTiers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if strings.Contains(ddl.String, "'standard'") && strings.Contains(ddl.String, "original_quality") {
+	if strings.Contains(ddl.String, "'standard'") && strings.Contains(ddl.String, "original_quality") && strings.Contains(ddl.String, "'original'") {
 		return nil // 索引在执行 schema 前单独核对
 	}
 

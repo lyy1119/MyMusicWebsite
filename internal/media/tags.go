@@ -165,52 +165,16 @@ func TierIndex(tier string) int {
 	return -1
 }
 
-// TranscodeTiersForSourceWithFlac 在 TranscodeTiersForSource 的基础上处理 FLAC 源：
-// FLAC 的转码产物统一用 Ogg 容器，所以 FLAC 源还需要把「自身档位」也转一份 OGG
-// （无损/Hi-Res → Ogg FLAC；有损档 → 该档码率的 Ogg Vorbis），作为对应音质。
-// 如果 FLAC 的码率没落在任何区间（返回的档位是相邻更低档、标记为「原声」），
-// 同样按这个更低档向下转成 OGG。
-func TranscodeTiersForSourceWithFlac(sourceTier string, flacSource bool) []string {
-	tiers := TranscodeTiersForSource(sourceTier)
-	if !flacSource {
-		return tiers
-	}
-	own := sourceTier
-	if own == "lossless_ogg" {
-		own = "lossless"
-	}
-	if TierIndex(own) < 0 {
-		return tiers
-	}
-	for _, t := range tiers {
-		if t == own {
-			return tiers // 已经在列表里（Hi-Res 源已包含同档副本）
-		}
-	}
-	return append([]string{own}, tiers...)
-}
-
-// TranscodeTiersForSource 返回某个源档位需要转码生成的下级档位（从高到低）。
-//
-// 规则：只转码严格更低的档位；Hi-Res 例外 —— 源本身就是 Hi-Res 时，
-// 也生成同档播放副本。输出规格见 docs/architecture/audio-quality.md。
+// TranscodeTiersForSource 包含同档副本。源音轨即使已是浏览器支持的编码也只供下载。
 func TranscodeTiersForSource(sourceTier string) []string {
-	idx := TierIndex(sourceTier)
-	if idx < 0 {
-		if sourceTier == "lossless_ogg" { // 历史档位：按无损处理
-			idx = TierIndex("lossless")
-		} else {
-			return nil
-		}
+	if sourceTier == "lossless_ogg" {
+		sourceTier = "lossless"
 	}
-	out := make([]string, 0, idx+1)
-	if sourceTier == "hires" {
-		out = append(out, "hires")
+	var tiers []string
+	for i := TierIndex(sourceTier); i >= 0; i-- {
+		tiers = append(tiers, AudioTierOrder[i])
 	}
-	for i := idx - 1; i >= 0; i-- {
-		out = append(out, AudioTierOrder[i])
-	}
-	return out
+	return tiers
 }
 
 func cleanTag(s string) string {

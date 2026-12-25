@@ -63,9 +63,10 @@ func (entry entryMetadata) seo(base, urlPath string) seoMetadata {
 // entryView 把数据库模型转成前端契约：摘要字段 + relations，并派生 qualities/has_mv/cover_url。
 func (s *Server) entryView(e store.Entry) map[string]any {
 	meta := newEntryMetadata(e)
+	hls := map[string]string{}
 	qualities := make([]string, 0, 7)
 	qualitySeen := make(map[string]bool, 7)
-	hasAudioSource := false
+
 	hasMV := false
 	var coverPath string
 	hasWebVideo := false
@@ -80,6 +81,11 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 	hasCover := false
 	var lyricsFileID any
 	for _, rel := range e.Relations {
+		if rel.StreamID != "" && rel.Source == "transcoded" {
+			if key := streamVariant(rel); key != "" {
+				hls[key] = rel.StreamID
+			}
+		}
 		switch rel.Role {
 		case "video_web":
 			hasWebVideo = true
@@ -106,7 +112,7 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 				hasWebAudio = true
 			}
 			if rel.Source != "transcoded" {
-				hasAudioSource = true
+				continue
 			}
 			if rel.Quality != nil {
 				if !qualitySeen[*rel.Quality] {
@@ -124,10 +130,6 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 			}
 			sourcePlayable = videoFilePlayable(rel.File)
 		}
-	}
-	// 原声（original）：每个有源音频文件的条目都多出这一档，指向上传/抽出的源文件
-	if hasAudioSource && !qualitySeen["original"] {
-		qualities = append(qualities, "original")
 	}
 	var coverURL any
 	if coverPath != "" {
@@ -147,7 +149,7 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"track_no":    e.TrackNo, "release_year": e.ReleaseYear, "genre": e.Genre,
 		"description": e.Description, "admin_note": e.AdminNote,
 		"owner_id": e.OwnerID, "visibility": e.Visibility, "status": e.Status,
-		"play_count": e.PlayCount, "qualities": qualities, "has_mv": hasMV, "gain": e.Gain,
+		"play_count": e.PlayCount, "qualities": qualities, "hls": hls, "has_mv": hasMV, "gain": e.Gain,
 		"has_web_video": hasWebVideo, "has_web_video_720": hasWebVideo720,
 		"video_max_height": maxVideoHeight, "video_label": videoQualityLabel(maxVideoHeight),
 		// 原始文件能否在浏览器直接播放（决定是否提供「原画」档），以及它自己的分辨率

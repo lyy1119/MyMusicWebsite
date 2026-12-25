@@ -1,3 +1,4 @@
+import { releaseDelivery } from './delivery';
 import { snapshot, update } from './state';
 
 /**
@@ -65,6 +66,7 @@ export function applyVolume(volume: number): void {
 }
 /** 停掉并卸载某个元素（清 src 才能真正止住声音与下载）。 */
 export function teardown(el: HTMLMediaElement): void {
+  releaseDelivery(el);
   el.pause();
   el.removeAttribute('src');
   el.load();

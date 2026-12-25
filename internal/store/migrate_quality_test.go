@@ -67,8 +67,8 @@ func TestMigrateQualityTiersFromLegacy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get entry: %v", err)
 	}
-	if len(entry.Relations) != 1 || derefStr(entry.Relations[0].Quality) != "hq" {
-		t.Fatalf("旧关联应保留 hq: %+v", entry.Relations)
+	if len(entry.Relations) != 1 || derefStr(entry.Relations[0].Quality) != "original" {
+		t.Fatalf("旧源音轨对外只显示原声: %+v", entry.Relations)
 	}
 
 	// 新档位 standard 可写入
@@ -82,9 +82,9 @@ func TestMigrateQualityTiersFromLegacy(t *testing.T) {
 	if err := st.AddRelation(ctx, "e-q", NewRelation{FileID: fid, Role: "audio", Quality: "hq", Source: "transcoded"}); err != nil {
 		t.Fatalf("同档不同 source（原声+转码）应允许: %v", err)
 	}
-	// 原声标记可写可读
-	if err := st.UpdateRelationQuality(ctx, "r-q", "hq", true); err != nil {
-		t.Fatalf("更新原声标记失败: %v", err)
+	// 新增的原声值必须通过迁移后的 CHECK 约束
+	if _, err := st.db.ExecContext(ctx, "UPDATE media_relations SET quality='original',original_quality=1 WHERE id='r-q'"); err != nil {
+		t.Fatal(err)
 	}
 	entry, _ = st.GetEntry(ctx, "e-q")
 	for _, rel := range entry.Relations {

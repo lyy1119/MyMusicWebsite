@@ -267,7 +267,7 @@ CREATE TABLE IF NOT EXISTS media_relations (
     entry_id                TEXT NOT NULL REFERENCES media_entries(id) ON DELETE CASCADE,
     file_id                 TEXT NOT NULL REFERENCES files(id)         ON DELETE RESTRICT,
     role                    TEXT NOT NULL CHECK (role IN ('audio', 'video', 'video_web', 'video_web_720', 'video_web_low', 'lyrics', 'cover_large', 'cover_medium', 'cover_small')),
-    quality                 TEXT CHECK (quality IN ('fluent', 'standard', 'hq', 'lossless', 'hires', 'lossless_ogg')),
+    quality                 TEXT CHECK (quality IN ('fluent', 'standard', 'hq', 'lossless', 'hires', 'lossless_ogg', 'original')),
     is_primary              INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     source                  TEXT NOT NULL DEFAULT 'upload'
                             CHECK (source IN ('upload', 'transcoded', 'extracted', 'replaced')),
@@ -280,7 +280,7 @@ CREATE TABLE IF NOT EXISTS media_relations (
 );
 
 -- 同一实体每种音质（按 source 区分）仅一条：
--- Hi-Res 源会同时存在「原声（upload）」与「1500kbps 转码（transcoded）」两条 hires
+-- 新源音轨只标记 original，旧库仍允许同档源关联与播放副本共存。
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality, source) WHERE role = 'audio';
 -- 视频各版本、歌词、封面各尺寸分别仅一条
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)
@@ -516,3 +516,23 @@ CREATE TABLE IF NOT EXISTS entry_mv_links (
     UNIQUE (song_entry_id, mv_entry_id)
 );
 CREATE INDEX IF NOT EXISTS idx_entry_mv_links_song ON entry_mv_links(song_entry_id);
+
+-- 播放副本 → 单文件 fMP4 + VOD 清单。以文件为单位去重，源关联仍由 media_relations 管理。
+CREATE TABLE IF NOT EXISTS media_streams (
+    file_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    media_file_id TEXT NOT NULL REFERENCES files(id) ON DELETE RESTRICT,
+    manifest_file_id TEXT NOT NULL REFERENCES files(id) ON DELETE RESTRICT,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    CHECK (file_id <> media_file_id AND file_id <> manifest_file_id AND media_file_id <> manifest_file_id)
+);
+CREATE INDEX IF NOT EXISTS ix_stream_media ON media_streams(media_file_id);
+CREATE INDEX IF NOT EXISTS ix_stream_manifest ON media_streams(manifest_file_id);
+CREATE TRIGGER IF NOT EXISTS stream_files_insert AFTER INSERT ON media_streams BEGIN
+    UPDATE files SET ref_count = ref_count + 1, last_ref_at = unixepoch(), orphaned_at = NULL
+    WHERE id IN (NEW.media_file_id, NEW.manifest_file_id);
+END;
+CREATE TRIGGER IF NOT EXISTS stream_files_delete AFTER DELETE ON media_streams BEGIN
+    UPDATE files SET ref_count = MAX(ref_count - 1, 0),
+        orphaned_at = CASE WHEN ref_count <= 1 THEN unixepoch() ELSE orphaned_at END
+    WHERE id IN (OLD.media_file_id, OLD.manifest_file_id);
+END;

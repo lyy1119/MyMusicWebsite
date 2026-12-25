@@ -31,7 +31,7 @@ for a in "$@"; do
   if [ "$prev" = "-i" ]; then src="$a"; fi
   prev="$a"; last="$a"
 done
-cp "$src" "$last"
+cp "$src" "$last" && printf "encoded" >> "$last"
 `), 0o755); err != nil {
 		t.Fatalf("write fake ffmpeg: %v", err)
 	}
@@ -84,7 +84,7 @@ JSON
 	for _, q := range qualities {
 		got[q.(string)] = true
 	}
-	for _, want := range []string{"standard", "fluent", "hq", "original"} {
+	for _, want := range []string{"standard", "fluent", "hq"} {
 		if !got[want] {
 			t.Fatalf("强制重转后应包含音质 %q，实际 qualities=%v", want, qualities)
 		}

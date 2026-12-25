@@ -30,6 +30,7 @@ import (
 var Version = "dev"
 
 type Server struct {
+	gainTasks sync.WaitGroup
 	streams   stream.Pool
 	cfg       config.Config
 	store     *store.Store
@@ -134,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/media/entries/{id}/meta/extract", s.authed(s.handleExtractMeta))
 	mux.HandleFunc("POST /api/media/entries/{id}/transcode", s.authed(s.handleRegenerateTranscode))
 	mux.HandleFunc("POST /api/media/entries/{id}/source", s.authed(s.handleReplaceSource))
+	mux.HandleFunc("GET /api/media/entries/{id}/hls/{kind}/{quality}/{version}/{asset}", s.optionalAuth(s.handleHLS))
 	mux.HandleFunc("GET /api/media/entries/{id}/stream", s.optionalAuth(s.handleEntryStream))
 	mux.HandleFunc("GET /api/media/entries/{id}/download", s.optionalAuth(s.handleEntryDownload))
 	mux.HandleFunc("POST /api/media/uploads", s.canUpload(s.handleTusPost))
@@ -184,6 +186,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/maintenance/gc", s.adminOnly(s.handleTriggerGC))
 	mux.HandleFunc("POST /api/admin/maintenance/loudness", s.adminOnly(s.handleComputeLoudness))
 	mux.HandleFunc("POST /api/admin/maintenance/covers", s.adminOnly(s.handleBackfillCovers))
+	mux.HandleFunc("POST /api/admin/maintenance/hls", s.adminOnly(s.handleGenerateHLS))
 	mux.HandleFunc("POST /api/admin/maintenance/transcode", s.adminOnly(s.handleTranscodeMissing))
 	// 测速：判断慢在应用还是网络/代理
 	mux.HandleFunc("GET /api/admin/maintenance/speedtest", s.adminOnly(s.handleSpeedTest))

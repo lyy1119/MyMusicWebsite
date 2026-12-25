@@ -43,8 +43,8 @@ func TestOriginalQualityVirtual(t *testing.T) {
 			hasOriginal = true
 		}
 	}
-	if !hasOriginal {
-		t.Fatalf("qualities 应包含 original：%v", qualities)
+	if hasOriginal {
+		t.Fatalf("qualities 禁止 original：%v", qualities)
 	}
 
 	// 下载列表里有原声一项
@@ -60,13 +60,13 @@ func TestOriginalQualityVirtual(t *testing.T) {
 		t.Fatalf("download_options 应包含原声：%v", options)
 	}
 
-	// quality=original 取源文件（300 字节）
-	rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/stream?kind=audio&quality=original", nil, tok)
-	if rec.Code != http.StatusOK || rec.Body.Len() != 300 {
-		t.Fatalf("原声应取源文件（300 字节），实际 %d / %d 字节", rec.Code, rec.Body.Len())
+	for _, q := range []string{"original", "source", "raw"} {
+		if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/stream?kind=audio&quality="+q, nil, tok); rec.Code != 403 {
+			t.Fatalf("%s: %d", q, rec.Code)
+		}
 	}
 	// quality=hq 同档位优先取转码产物（100 字节）
-	rec = env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/stream?kind=audio&quality=hq", nil, tok)
+	rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/stream?kind=audio&quality=hq", nil, tok)
 	if rec.Code != http.StatusOK || rec.Body.Len() != 100 {
 		t.Fatalf("hq 档位应优先取转码产物（100 字节），实际 %d / %d 字节", rec.Code, rec.Body.Len())
 	}
@@ -176,7 +176,7 @@ func TestStandardEntryCreation(t *testing.T) {
 		t.Fatalf("original: %d", rec.Code)
 	}
 	rec = env.do(http.MethodPost, "/api/media/entries", map[string]any{"file_id": f.ID}, token)
-	if rec.Code != 201 || decodeJSONBody(t, rec.Body.Bytes())["qualities"].([]any)[0] != "standard" {
+	if rec.Code != 201 || len(decodeJSONBody(t, rec.Body.Bytes())["qualities"].([]any)) != 0 {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }
