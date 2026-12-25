@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,7 +20,11 @@ func TestFLACDelivery(t *testing.T) {
 	}
 	env := newTestEnv(t)
 	owner := env.mkUser("u-flac", "flacuser", "flac@example.com", "user", "pass12345")
-	f := env.mkFile("sample.flac", "sha-flac", "audio", "audio/flac")
+	rate := int64(2400)
+	f, err := env.st.CreateFile(t.Context(), store.File{ID: "sample.flac", SHA256: "sha-flac", Kind: "audio", MimeType: "audio/flac", StoragePath: "ab/sample.flac", SizeBytes: 1024, BitrateKbps: &rate})
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(env.srv.cfg.MediaRoot, f.StoragePath)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		t.Fatal(err)
@@ -32,8 +37,26 @@ func TestFLACDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.srv.enqueueAudioLadder(t.Context(), e.ID, f.ID, "hires", false)
-	env.srv.DrainTranscode(t.Context())
+	// 每轮只领取一条，确保封装在领取下一个任务前已提交。重复重转前删除清单，
+	// 防止旧映射或相同哈希产物让测试误通过。
+	env.mkUser("manager-flac", "adminflac", "adminflac@example.com", "admin", "pass12345")
+	for _, mode := range []string{"auto", "owner", "admin"} {
+		switch mode {
+		case "auto":
+			env.srv.enqueueAudioLadder(t.Context(), e.ID, f.ID, "hires", false)
+		case "owner":
+			rec := env.do("POST", "/api/media/entries/flac/transcode", nil, env.login("flacuser", "pass12345"))
+			if rec.Code != 202 {
+				t.Fatal(rec.Code, rec.Body.String())
+			}
+		case "admin":
+			rec := env.do("POST", "/api/admin/maintenance/transcode?force=1", map[string]any{"ids": []string{e.ID, e.ID}}, env.login("adminflac", "pass12345"))
+			if rec.Code != 202 {
+				t.Fatal(rec.Code, rec.Body.String())
+			}
+		}
+		checkInlinePackaging(t, env, e.ID, mode)
+	}
 	e, err = env.st.GetEntry(t.Context(), e.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -87,5 +110,58 @@ func TestFLACDelivery(t *testing.T) {
 	rec := env.do(http.MethodGet, "/api/media/entries/flac/download?kind=audio&quality=original", nil, "")
 	if rec.Code != 200 || !bytes.HasPrefix(rec.Body.Bytes(), []byte("fLaC")) {
 		t.Fatal("missing original FLAC")
+	}
+}
+
+func checkInlinePackaging(t *testing.T, env *testEnv, id, mode string) {
+	t.Helper()
+	ctx := t.Context()
+	for i := 0; i < 5; i++ {
+		job, err := env.st.ClaimJob(ctx, []string{"transcode"})
+		if err != nil {
+			t.Fatal(mode, i, err)
+		}
+		var payload transcodePayload
+		raw, err := env.st.JobPayload(ctx, job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			t.Fatal(err)
+		}
+		target := transcodeTargets[payload.Variant]
+		if target.quality == "" || payload.Force != (mode != "auto") {
+			t.Fatal(mode, payload)
+		}
+		if mode != "auto" {
+			e, err := env.st.GetEntry(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := exactAudioRelation(e, target.quality)
+			index, _, err := env.st.StreamPaths(ctx, r.File.ID, r.StreamID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(env.srv.cfg.MediaRoot, index)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		env.srv.processTranscodeJob(ctx, job)
+		e, err := env.st.GetEntry(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := exactAudioRelation(e, target.quality)
+		if r == nil || r.StreamID == "" {
+			t.Fatalf("%s: %s 完成时缺少封装", mode, payload.Variant)
+		}
+		rec := env.do("GET", "/api/media/entries/"+id+"/hls/audio/"+target.quality+"/"+r.StreamID+"/index.m3u8", nil, "")
+		if rec.Code != 200 {
+			t.Fatalf("%s: %s 清单不可读 %d", mode, payload.Variant, rec.Code)
+		}
+	}
+	if _, err := env.st.ClaimJob(ctx, []string{"transcode"}); err != store.ErrNotFound {
+		t.Fatalf("%s: 存在额外任务或队列错误 %v", mode, err)
 	}
 }

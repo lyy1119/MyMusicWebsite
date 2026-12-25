@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
@@ -31,6 +32,7 @@ for a in "$@"; do
   if [ "$prev" = "-i" ]; then src="$a"; fi
   prev="$a"; last="$a"
 done
+if [ "$last" = "index.m3u8" ]; then exit 1; fi
 cp "$src" "$last" && printf "encoded" >> "$last"
 `), 0o755); err != nil {
 		t.Fatalf("write fake ffmpeg: %v", err)
@@ -78,6 +80,19 @@ JSON
 	}
 	env.srv.DrainTranscode(context.Background())
 
+	// 模拟 M3U8 构建失败，三档都应报告错误，且仍可独立使用 Range。
+	jobs, total, err := env.st.ListJobs(t.Context(), store.JobFilter{JobType: "transcode", Page: 1, PageSize: 10})
+	if err != nil || total != 3 {
+		t.Fatal(total, err)
+	}
+	for _, job := range jobs {
+		if job.Status != "failed" || !strings.Contains(derefStr(job.LastError), "M3U8") {
+			t.Fatalf("封装失败未反映在原任务中：%+v", job)
+		}
+	}
+	if stream := env.do("GET", "/api/media/entries/"+entry.ID+"/stream?quality=hq", nil, tok); stream.Code != 200 {
+		t.Fatal(stream.Code)
+	}
 	view := decodeJSONBody(t, env.do(http.MethodGet, "/api/media/entries/"+entry.ID, nil, tok).Body.Bytes())
 	qualities := view["qualities"].([]any)
 	got := map[string]bool{}

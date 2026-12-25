@@ -105,11 +105,7 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		return
 	}
 	if payload.Variant == "hls" {
-		if err := s.packageStream(ctx, payload); err != nil {
-			_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
-		} else {
-			_ = s.store.FinishJob(ctx, job.ID, "succeeded", "")
-		}
+		s.finishWithHLS(ctx, job.ID, payload.EntryID, payload.FileID)
 		return
 	}
 	// 封面任务：取视频首帧生成 1:1 封面（批量补齐历史 MV 用）
@@ -157,7 +153,12 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 					continue
 				}
 				if rel.Role == target.role && (target.quality == "" || derefStr(rel.Quality) == target.quality) {
-					_ = s.store.FinishJob(ctx, job.ID, "succeeded", "已存在同类版本")
+					// 中断后重启时，副本可能已发布而封装尚未完成。
+					if rel.StreamID == "" && streamVariant(rel) != "" {
+						s.finishWithHLS(ctx, job.ID, payload.EntryID, rel.File.ID)
+					} else {
+						_ = s.store.FinishJob(ctx, job.ID, "succeeded", "已存在同类版本")
+					}
 					return
 				}
 			}
@@ -205,10 +206,41 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", "发布播放副本失败: "+err.Error())
 		return
 	}
-	_ = s.store.FinishJob(ctx, job.ID, "succeeded", "")
-	s.enqueueTranscode(ctx, payload.EntryID, file.ID, "hls")
-	s.log.Info("转码完成", "entry", payload.EntryID, "variant", payload.Variant,
+	// 保持同一任务 running，封装完成后才领取下一档。
+	s.finishWithHLS(ctx, job.ID, payload.EntryID, file.ID)
+	s.log.Info("播放副本已发布", "entry", payload.EntryID, "variant", payload.Variant,
 		"size", file.SizeBytes, "dur_ms", time.Since(start).Milliseconds())
+}
+
+// 独立补建与转码后的封装共用一条执行路径。失败时已发布的 Range 副本仍然可用。
+func (s *Server) finishWithHLS(ctx context.Context, jobID, entryID, fileID string) {
+	if err := s.packageStream(ctx, transcodePayload{EntryID: entryID, FileID: fileID, Variant: "hls"}); err != nil {
+		_ = s.store.FinishJob(ctx, jobID, "failed", "M3U8 封装失败："+err.Error())
+		return
+	}
+	_ = s.store.FinishJob(ctx, jobID, "succeeded", "")
+}
+
+func (s *Server) enqueueVideoLadder(ctx context.Context, entryID, fileID string, force bool) int {
+	return s.enqueueTranscodeForce(ctx, entryID, fileID, force, "video_web", "video_web_720", "video_web_low")
+}
+
+// 入口各自校验权限，单条重转、批量重转和仅有源文件时的补建共用档位规划。
+func (s *Server) enqueueEntryTranscode(ctx context.Context, e store.Entry, force bool) int {
+	if e.DeletedAt != nil {
+		return 0
+	}
+	queued := 0
+	for _, r := range e.Relations {
+		if r.Role == "video" {
+			queued += s.enqueueVideoLadder(ctx, e.ID, r.File.ID, force)
+			break
+		}
+	}
+	if src := findSourceAudioRelation(e); src != nil {
+		queued += s.enqueueAudioLadder(ctx, e.ID, src.File.ID, inferQualityOf(src.File), force)
+	}
+	return queued
 }
 
 // enqueueTranscode 入队并立即唤醒 worker；force 为真时重新编码并替换旧产物。

@@ -68,7 +68,7 @@ func (s *Server) handleBackfillCovers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"queued": queued})
 }
 
-// handleTranscodeMissing 给历史 MV 补转 web 版本（后台执行，立即返回排队数量）。
+// handleTranscodeMissing 补齐历史作品或强制重转选定条目（后台执行，立即返回排队数量）。
 func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) {
 	force := r.URL.Query().Get("force") == "1"
 	// 可选：只处理指定的条目（管理台多选后「强制重转」只作用于所选条目）
@@ -97,83 +97,42 @@ func (s *Server) handleTranscodeMissing(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var entries []store.Entry
-	var err error
-	if force {
-		// 强制重转：所有有原始视频的 MV 都重新编码，替换旧的网页版产物
-		entries, err = s.store.EntriesHavingRole(r.Context(), "video")
-	} else {
-		entries, err = s.store.EntriesNeedingWebVideo(r.Context())
-	}
-	if err != nil {
-		writeProblem(w, http.StatusInternalServerError, "查询失败", err.Error())
-		return
-	}
 	if !media.FFmpegAvailable() {
 		writeProblem(w, http.StatusServiceUnavailable, "缺少 ffmpeg", "当前环境没有 ffmpeg，无法转码")
 		return
 	}
-	queued := 0
-	entryCount := 0
-	seenEntry := make(map[string]bool)
-	for _, e := range entries {
-		if len(selected) > 0 && !selected[e.ID] {
-			continue
+	ctx := r.Context()
+	// 批量重转只读取选定作品。普通补齐先筛出尚无播放副本的条目。
+	ids := selected
+	if !force {
+		videos, err := s.store.EntriesNeedingWebVideo(ctx)
+		if err != nil {
+			writeProblem(w, 500, "查询失败", err.Error())
+			return
 		}
-		full, err := s.store.GetEntry(r.Context(), e.ID)
+		songs, err := s.store.EntriesNeedingWebAudio(ctx)
+		if err != nil {
+			writeProblem(w, 500, "查询失败", err.Error())
+			return
+		}
+		ids = make(map[string]bool)
+		for _, item := range append(videos, songs...) {
+			if len(selected) == 0 || selected[item.ID] {
+				ids[item.ID] = true
+			}
+		}
+	}
+	queued, entryCount := 0, 0
+	for id := range ids {
+		e, err := s.store.GetEntry(ctx, id)
 		if err != nil {
 			continue
 		}
-		for i := range full.Relations {
-			if full.Relations[i].Role == "video" {
-				if !seenEntry[e.ID] {
-					seenEntry[e.ID] = true
-					entryCount++
-				}
-				videoID := full.Relations[i].File.ID
-				// 两档清晰度都补；worker 会跳过已存在的
-				s.enqueueTranscodeForce(r.Context(), e.ID, videoID, force,
-					"video_web", "video_web_720", "video_web_low")
-				queued += 3
-				break
-			}
+		if n := s.enqueueEntryTranscode(ctx, e, force); n > 0 {
+			queued += n
+			entryCount++
 		}
 	}
-
-	// 补齐缺少播放副本的歌曲
-	var audioEntries []store.Entry
-	if force {
-		audioEntries, err = s.store.EntriesHavingRole(r.Context(), "audio")
-	} else {
-		audioEntries, err = s.store.EntriesNeedingWebAudio(r.Context())
-	}
-	if err != nil {
-		s.log.Warn("查询待转码音频失败", "err", err)
-	}
-	for _, e := range audioEntries {
-		if len(selected) > 0 && !selected[e.ID] {
-			continue
-		}
-		full, err := s.store.GetEntry(r.Context(), e.ID)
-		if err != nil {
-			continue
-		}
-		for i := range full.Relations {
-			rel := full.Relations[i]
-			if rel.Role != "audio" || rel.Source == "transcoded" {
-				continue
-			}
-			srcFile := rel.File
-			tier, _ := inferTierOf(srcFile)
-			if !seenEntry[e.ID] {
-				seenEntry[e.ID] = true
-				entryCount++
-			}
-			queued += s.enqueueAudioLadder(r.Context(), e.ID, srcFile.ID, tier, force)
-			break
-		}
-	}
-
 	actor := userFrom(r)
 	s.store.InsertAudit(r.Context(), actor.ID, "maintenance.transcode", "media_entry", "",
 		map[string]any{"queued": queued, "entries": entryCount, "scoped": len(scope) > 0},

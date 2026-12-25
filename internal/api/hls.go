@@ -156,16 +156,7 @@ func (s *Server) handleGenerateHLS(w http.ResponseWriter, r *http.Request) {
 			queued += s.enqueueTranscodeForce(r.Context(), id, rel.File.ID, true, "hls")
 		}
 		if before == queued {
-			if src := findSourceAudioRelation(e); src != nil {
-				queued += s.enqueueAudioLadder(r.Context(), id, src.File.ID, inferQualityOf(src.File), false)
-			} else if e.Kind == "mv" {
-				for _, rel := range e.Relations {
-					if rel.Role == "video" {
-						queued += s.enqueueTranscodeForce(r.Context(), id, rel.File.ID, false, "video_web", "video_web_720", "video_web_low")
-						break
-					}
-				}
-			}
+			queued += s.enqueueEntryTranscode(r.Context(), e, false)
 		}
 		if queued > before {
 			entries++

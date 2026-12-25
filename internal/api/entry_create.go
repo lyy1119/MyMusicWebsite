@@ -261,7 +261,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		s.enqueueAudioLadder(r.Context(), created.ID, file.ID, quality, false)
 	}
 	if autoTranscode && kind == "mv" {
-		s.enqueueTranscode(r.Context(), created.ID, file.ID, "video_web", "video_web_720", "video_web_low")
+		s.enqueueVideoLadder(r.Context(), created.ID, file.ID, false)
 	}
 
 	// 声音平衡：初次导入按「原文件」在后台计算增益（不阻塞请求，也不受自动转码开关影响）
