@@ -109,6 +109,8 @@ export async function retryUnauthorized(
   const id = request.sessionId;
   if (id === undefined || !store.isCurrent(id)) return false;
   if (request.url?.includes('/auth/logout') || publicPaths.some((path) => request.url?.includes(path))) return false;
+  // 游客收到 401 只表示该资源要求登录，不能使并行的公开请求失效。
+  if (!store.getAccessToken() && !store.getRefreshToken()) return false;
   if (!request._retry && store.getRefreshToken()) {
     request._retry = true;
     try {
