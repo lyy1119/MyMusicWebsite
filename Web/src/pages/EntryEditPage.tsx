@@ -6,6 +6,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from 'react';
+import { manifestLabel } from '../../../Shared/transcode';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   extractCover,
@@ -243,7 +244,7 @@ function EntryEditor({ id }: { id: string }) {
     setError(null);
     try {
       const res = await retranscodeEntry(entry.id);
-      setNotice(`已排队 ${res.queued} 个转码任务，稍后刷新即可看到新产物`);
+      setNotice(`已排队 ${res.queued} 个任务，每档转码后立即生成 M3U8，稍后刷新查看`);
     } catch (err: unknown) {
       setError(getErrorMessage(err, '触发转码失败'));
     } finally {
@@ -678,6 +679,7 @@ function EntryEditor({ id }: { id: string }) {
                       onChange={() => toggleQuality('audio', quality, availableAudio)}
                     />
                     {quality === 'original' ? '原声（仅下载）' : AUDIO_QUALITY_LABELS[quality] ?? quality}
+                    <small>{manifestLabel(entry.hls, 'audio', quality)}</small>
                   </label>
                 ))}
               </div>
@@ -696,6 +698,7 @@ function EntryEditor({ id }: { id: string }) {
                       onChange={() => toggleQuality('video', quality, availableVideo)}
                     />
                     {VIDEO_QUALITY_LABELS[quality] ?? quality}
+                    <small>{manifestLabel(entry.hls, 'video', quality)}</small>
                   </label>
                 ))}
               </div>
@@ -709,8 +712,8 @@ function EntryEditor({ id }: { id: string }) {
         <div className="entry-edit__section">
           <h2 className="panel__title">维护</h2>
           <p className="field__hint">
-            重新转码会用当前码率上限重新生成网页版产物（原始文件不会被修改），
-            旧产物随后由回收站清理。视频会重转 1080p / 720p / 480p 三档。
+            每档转码后立即生成 M3U8，再处理下一档。封装失败时仍可播放已生成的副本。
+            原始文件保持不变。视频会重转 1080p / 720p / 480p 三档。
           </p>
           <div className="entry-edit__maintenance">
             <button

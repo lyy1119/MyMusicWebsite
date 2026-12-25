@@ -1,3 +1,4 @@
+import { requestTranscode } from '../../../Shared/transcode';
 import { api } from './client';
 import type {
   AuditLogPage,
@@ -75,16 +76,8 @@ export async function generateHls(ids: string[]): Promise<{ queued: number; entr
 }
 
 /** 转码/重转（后台执行），返回入队数量与涉及条目数；传 ids 时只处理这些条目。 */
-export async function triggerTranscode(
-  force = false,
-  ids?: string[],
-): Promise<{ queued: number; entries?: number }> {
-  const { data } = await api.post<{ queued: number; entries?: number }>(
-    '/admin/maintenance/transcode',
-    ids && ids.length > 0 ? { ids } : undefined,
-    force ? { params: { force: 1 } } : undefined,
-  );
-  return data;
+export function triggerTranscode(force = false, ids?: string[]) {
+  return requestTranscode(api, { scope: 'admin', force, ids });
 }
 
 /** 手动触发响度计算（后台执行）；传 ids 只处理所选条目，不传则处理全部。 */

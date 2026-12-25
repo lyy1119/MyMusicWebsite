@@ -1,7 +1,9 @@
 import { AUDIO_MENU_LABELS as QUALITY_LABELS } from '../../../Shared/quality';
+import { manifestLabel } from '../../../Shared/transcode';
 import { Space, Tag, Typography } from 'antd';
 import type {
   MediaDetectSource,
+  MediaEntrySummary,
   MediaEntryStatus,
   MediaKind,
   MediaRelationRole,
@@ -108,16 +110,28 @@ export function QualityTag({ quality }: { quality: Quality }) {
   return <Tag color={QUALITY_COLORS[quality]}>{QUALITY_LABELS[quality] ?? quality}</Tag>;
 }
 
-/** 当前可用音质档位；没有可用音轨时显示占位。 */
-export function QualityTags({ qualities }: { qualities: Quality[] | undefined }) {
-  const list = Array.isArray(qualities) ? qualities : [];
-  if (list.length === 0) {
-    return <Typography.Text type="secondary">—</Typography.Text>;
+/** 音频与视频分开选取清单，避免混淆两个 fluent 档。 */
+export function PlaybackTags({ entry }: { entry: MediaEntrySummary }) {
+  const rows = (entry.qualities ?? []).filter((q) => q !== 'original').map((q) => ({
+    key: 'audio:' + q,
+    label: QUALITY_LABELS[q] ?? q,
+    status: manifestLabel(entry.hls, 'audio', q),
+  }));
+  const video = [
+    ['high', '1080p', entry.has_web_video],
+    ['medium', '720p', entry.has_web_video_720],
+    ['fluent', '480p', entry.has_web_video_low],
+  ] as const;
+  for (const [q, label, available] of video) {
+    if (available) rows.push({ key: 'video:' + q, label, status: manifestLabel(entry.hls, 'video', q) });
   }
+  if (!rows.length) return <Typography.Text type="secondary">暂无播放副本</Typography.Text>;
   return (
     <Space size={4} wrap>
-      {list.map((quality) => (
-        <QualityTag key={quality} quality={quality} />
+      {rows.map(({ key, label, status }) => (
+        <Tag key={key} color={entry.hls?.[key] ? 'green' : 'default'}>
+          {label} {status}
+        </Tag>
       ))}
     </Space>
   );

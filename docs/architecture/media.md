@@ -82,7 +82,7 @@ flowchart TD
 
 1. 两端均以 32 MiB 为直传上限，更大的文件通过服务端内嵌的 tusd 上传。分片发送完毕后，等待服务端返回文件记录。
 2. 服务端计算摘要、检查去重与配额，探测元数据并建立文件记录。提交作品时挂载文件，可提取封面、拆分音轨并建立关联。一个歌曲可通过 `entry_mv_links` 挂载多个 MV。
-3. [后台任务](../../internal/api/worker.go) 串行执行转码，调用[音频](../../internal/media/audio.go)或[视频](../../internal/media/video.go)处理函数。检查 `transcodeTargets`、`TranscodeTiersForSource` 决定实际档位。自动转码开关与管理员手动补齐、强制重转是不同入口。换源保留旧派生关联，必要时重转并检查实际播放文件。
+3. [后台任务](../../internal/api/worker.go) 串行执行转码，调用[音频](../../internal/media/audio.go)或[视频](../../internal/media/video.go)处理函数。检查 `transcodeTargets`、`TranscodeTiersForSource` 决定实际档位。管理台和 Web 编辑页使用[共享请求](../../Shared/transcode.ts)，各接口独立鉴权。单条重转、批量重转和补齐通过 `enqueueEntryTranscode` 规划任务。每档发布后由 `finishWithHLS` 立即封装，新任务无需再到队尾等待。独立补建和升级前已入队的 HLS 任务仍可执行。换源保留旧派生关联，必要时重转并检查实际播放文件。
 4. 播放与下载按角色、档位及来源选文件。媒体通过 HTTP Range 读取。更新音质逻辑时同时检查后端选择、主站菜单、下载选项和用户默认值。
 
 | 档位 | 输出或用途 |

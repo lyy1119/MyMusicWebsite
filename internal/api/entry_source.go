@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/lyy1119/MyMusicWebsite/internal/media"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
@@ -96,30 +97,11 @@ func (s *Server) handleRegenerateTranscode(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var video, audio *store.File
-	for i := range entry.Relations {
-		rel := &entry.Relations[i]
-		switch rel.Role {
-		case "video":
-			video = &rel.File
-		case "audio":
-			// 原始音频（上传 / 抽出的音轨）；转码产物不算
-			if rel.Source != "transcoded" && audio == nil {
-				audio = &rel.File
-			}
-		}
+	if !media.FFmpegAvailable() {
+		writeProblem(w, http.StatusServiceUnavailable, "缺少 ffmpeg", "当前环境没有 ffmpeg，无法转码")
+		return
 	}
-
-	queued := 0
-	if video != nil {
-		s.enqueueTranscodeForce(r.Context(), entry.ID, video.ID, true,
-			"video_web", "video_web_720", "video_web_low")
-		queued += 3
-	}
-	if audio != nil {
-		tier, _ := inferTierOf(*audio)
-		queued += s.enqueueAudioLadder(r.Context(), entry.ID, audio.ID, tier, true)
-	}
+	queued := s.enqueueEntryTranscode(r.Context(), entry, true)
 	if queued == 0 {
 		writeProblem(w, http.StatusUnprocessableEntity, "无法转码", "该条目没有可转码的音视频关联")
 		return

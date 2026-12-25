@@ -1,3 +1,4 @@
+import { requestTranscode } from '../../../Shared/transcode';
 import { api } from './client';
 import type {
   LinkedMVSummary,
@@ -71,11 +72,8 @@ export async function regenerateCover(id: string): Promise<MediaEntry> {
 }
 
 /** 手动重新转码单个条目（owner 或管理员）：重新生成网页版产物，原始文件不动。 */
-export async function retranscodeEntry(id: string): Promise<{ queued: number }> {
-  const { data } = await api.post<{ queued: number }>(
-    `/media/entries/${encodeURIComponent(id)}/transcode`,
-  );
-  return data;
+export function retranscodeEntry(id: string) {
+  return requestTranscode(api, { scope: 'entry', id });
 }
 
 export interface BatchDeleteResult {
