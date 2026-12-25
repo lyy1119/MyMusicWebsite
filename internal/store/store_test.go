@@ -140,3 +140,28 @@ func TestStats(t *testing.T) {
 		t.Fatalf("角色统计不符: %+v", stats.Users.ByRole)
 	}
 }
+
+func TestSeedStreamSettingsOnUpgrade(t *testing.T) {
+	st := newTestStore(t)
+	ctx := t.Context()
+	if _, err := st.db.ExecContext(ctx, "DELETE FROM settings WHERE key LIKE 'stream_%'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.seedSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := st.GetSettings(ctx)
+	if err != nil || settings["stream_limit_enabled"] != true || settings["stream_audio_rate"] != 1.2 {
+		t.Fatalf("旧库补齐设置失败: %v %v", settings, err)
+	}
+	if _, err := st.UpdateSettings(ctx, map[string]any{"stream_limit_enabled": false, "stream_audio_rate": 2}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.seedSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = st.GetSettings(ctx)
+	if err != nil || settings["stream_limit_enabled"] != false || settings["stream_audio_rate"] != float64(2) {
+		t.Fatalf("重启覆盖设置: %v %v", settings, err)
+	}
+}

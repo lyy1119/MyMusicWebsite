@@ -18,8 +18,10 @@ export function coverDownloadUrl(entryId: string): string {
 }
 
 /** 音频/视频流：支持 Range，quality 缺省交给后端默认。 */
-export function streamUrl(entryId: string, kind: 'audio' | 'video', quality?: Quality): string {
-  return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/stream`, { kind, quality });
+export function streamUrl(entryId: string, kind: 'audio' | 'video', quality?: Quality, playerId?: string): string {
+  return mediaUrl(`/media/entries/${encodeURIComponent(entryId)}/stream`, {
+    kind, quality, player_id: playerId,
+  });
 }
 
 /** 按码率下载：/media/entries/{id}/download?kind=…&quality=...（会带上 access_token） */

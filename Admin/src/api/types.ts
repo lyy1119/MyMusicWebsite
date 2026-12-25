@@ -178,6 +178,11 @@ export interface ListUsersParams {
 
 /** 站点设置为扁平键值对，除已知键外可能有其它键，需原样回传。 */
 export interface SiteSettings {
+  stream_limit_enabled?: boolean;
+  stream_audio_burst_seconds?: number;
+  stream_video_burst_seconds?: number;
+  stream_audio_rate?: number;
+  stream_video_rate?: number;
   site_name?: string;
   registration_open?: boolean;
   auto_transcode?: boolean;

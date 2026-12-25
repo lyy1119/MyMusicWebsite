@@ -122,7 +122,17 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			clean[k] = n
-		case "guest_access_enabled", "auto_transcode":
+		case audioBurst, videoBurst, audioRate, videoRate:
+			if !validStreamNumber(k, v) {
+				msg := "传输倍率须为 1 到 5 之间的数字"
+				if k == audioBurst || k == videoBurst {
+					msg = "起播缓冲须为 1 到 60 之间的整数秒"
+				}
+				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: msg})
+				continue
+			}
+			clean[k] = v
+		case "guest_access_enabled", "auto_transcode", "stream_limit_enabled":
 			b, ok := v.(bool)
 			if !ok {
 				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: "需为布尔值"})

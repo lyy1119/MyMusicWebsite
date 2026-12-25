@@ -38,9 +38,12 @@ export function defaultQualityFor(track: PlayerTrack, mode: PlayMode): string {
   return pickDefaultQuality(availableAudioQualities(track), defaultAudioQuality);
 }
 
+// 同一播放器复用标识，让浏览器的 Range 请求共享预读额度。旧环境交由服务端回退。
+const playerId = globalThis.crypto?.randomUUID?.();
+
 export function buildSrc(track: PlayerTrack, mode: PlayMode, quality: string | null): string {
   const q = (quality ?? defaultQualityFor(track, mode)) as Quality;
-  return streamUrl(track.id, mode, q);
+  return streamUrl(track.id, mode, q, playerId);
 }
 
 /** 当前曲目可切换的码率/清晰度选项；空数组表示没得选。 */
