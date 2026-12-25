@@ -48,7 +48,7 @@ import {
   KIND_FILTER_OPTIONS,
   EntryKindTag,
   EntryStatusTag,
-  QualityTags,
+  PlaybackTags,
   VISIBILITY_OPTIONS,
   VisibilityTag,
 } from '../components/mediaTags';
@@ -445,11 +445,11 @@ export function LibraryPage() {
       ),
     },
     {
-      title: '可用音质',
+      title: '播放档位 / M3U8',
       dataIndex: 'qualities',
       key: 'qualities',
       width: 210,
-      render: (_, record) => <QualityTags qualities={record.qualities} />,
+      render: (_, record) => <PlaybackTags entry={record} />,
     },
     {
       title: '时长',
@@ -593,7 +593,7 @@ export function LibraryPage() {
               </Popconfirm>
               <Popconfirm
                 title={`强制重转所选 ${selectedIds.length} 个条目？`}
-                description="只作用于表格中勾选的条目：MV 重新编码网页版清晰度（1080p/720p/480p）；歌曲生成 AAC 和 FLAC 副本，完成一档替换一档，失败保留旧档。原始文件不受影响。"
+                description="只作用于表格中勾选的条目：MV 重新编码网页版清晰度（1080p/720p/480p）；歌曲生成 AAC 和 FLAC 副本，每档转码后立即生成 M3U8，再处理下一档。转码失败保留旧档，封装失败可用 Range 播放。原始文件不受影响。"
                 okText="开始"
                 cancelText="取消"
                 disabled={selectedIds.length === 0}

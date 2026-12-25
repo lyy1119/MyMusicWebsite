@@ -19,7 +19,7 @@ import {
   EntryKindTag,
   EntryStatusTag,
   QualityTag,
-  QualityTags,
+  PlaybackTags,
   VisibilityTag,
 } from '../components/mediaTags';
 import { useCoverUrl } from '../hooks/useCoverUrl';
@@ -191,8 +191,8 @@ export function LibraryDetails({ detail, detailId, detailLoading, closeDetail, e
               {typeof detail.gain === 'number' ? `${detail.gain} ×` : '—'}
             </Descriptions.Item>
             <Descriptions.Item label="时长">{formatDuration(detail.duration_ms)}</Descriptions.Item>
-            <Descriptions.Item label="可用音质">
-              <QualityTags qualities={detail.qualities} />
+            <Descriptions.Item label="播放档位 / M3U8">
+              <PlaybackTags entry={detail} />
             </Descriptions.Item>
             <Descriptions.Item label="播放次数">{detail.play_count ?? 0}</Descriptions.Item>
             <Descriptions.Item label="所有者">

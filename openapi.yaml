@@ -1277,13 +1277,14 @@ paths:
       - $ref: '#/components/parameters/EntryIdParam'
     post:
       tags: [Media]
-      summary: 所有者或管理员强制重转单个条目，逐档替换
+      summary: 所有者或管理员强制重转单个条目，每档发布后立即封装 M3U8
       operationId: regenerateEntryTranscode
       responses:
-        '202': {description: 已排队}
+        '202': {description: 已排队，每档任务包含转码和封装}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '422': {$ref: '#/components/responses/UnprocessableEntity'}
+        '503': {description: FFmpeg 不可用}
 
   /api/media/entries/{entryId}/stream:
     parameters:
@@ -2046,7 +2047,7 @@ paths:
                 ids: {type: array, minItems: 1, maxItems: 500, items: {type: string}}
       responses:
         '202':
-          description: 本次已提交的条目及任务数量，后续封装任务另计
+          description: 本次提交的条目及任务数量，转码任务内含封装
           content:
             application/json:
               schema:
@@ -2066,7 +2067,7 @@ paths:
       description: |
         给历史内容补齐转码产物并全部入队（立即返回排队数量，后台 worker 执行）：
         MV 补 video_web / video_web_720 / video_web_low，没有播放副本的歌曲补同档及以下音质。
-        每档发布独立提交，失败保留对应旧档。成功后另排 HLS，封装失败可用 Range。
+        每档独立发布，转码失败保留旧档。发布后在同一任务内立即封装 HLS，再领取下一档。封装失败时任务标记失败，已发布的副本可用 Range。
         加 `?force=1` 时**忽略已有产物**强制重新编码并替换旧的网页版（原始文件不受影响，
         被替换的旧产物引用归零后由 GC 清理）；此时**必须**通过请求体 `ids` 指定条目，
         不会全库重转。请求体 `ids` 也可以和普通补齐一起用（只处理这些条目）。

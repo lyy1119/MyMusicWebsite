@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,8 +91,14 @@ JSON
 			t.Fatalf("封装失败未反映在原任务中：%+v", job)
 		}
 	}
-	if stream := env.do("GET", "/api/media/entries/"+entry.ID+"/stream?quality=hq", nil, tok); stream.Code != 200 {
-		t.Fatal(stream.Code)
+	for _, q := range []string{"hq", "standard", "fluent"} {
+		req := httptest.NewRequest("GET", "/api/media/entries/"+entry.ID+"/stream?quality="+q, nil)
+		req.Header.Set("Range", "bytes=0-7")
+		rec := httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		if rec.Code != 206 || rec.Body.Len() != 8 || rec.Header().Get("X-Quality-Used") != q {
+			t.Fatalf("%s Range 回退失败 %d", q, rec.Code)
+		}
 	}
 	view := decodeJSONBody(t, env.do(http.MethodGet, "/api/media/entries/"+entry.ID, nil, tok).Body.Bytes())
 	qualities := view["qualities"].([]any)

@@ -110,6 +110,17 @@ func TestHLSAccessAndReferences(t *testing.T) {
 		}
 	}
 	get("hls/audio/hq/segments/media.m4s", 404)
+	token := env.login("listener", "pass12345")
+	for _, path := range []string{"/api/media/entries", "/api/media/entries/song"} {
+		body := decodeJSONBody(t, env.do("GET", path, nil, token).Body.Bytes())
+		if items, ok := body["items"].([]any); ok {
+			body = items[0].(map[string]any)
+		}
+		versions, ok := body["hls"].(map[string]any)
+		if !ok || len(versions) != 1 || versions["audio:hq"] != "next" {
+			t.Fatalf("%s 未返回最新档位映射 %v", path, versions)
+		}
+	}
 	restricted := "{\"audio\":[\"fluent\"]}"
 	if _, err := env.st.UpdateEntry(ctx, "song", store.EntryPatch{AllowedQualities: &restricted}); err != nil {
 		t.Fatal(err)
