@@ -30,6 +30,10 @@ import (
 var Version = "dev"
 
 type Server struct {
+	// 每个站点共用一个播放开关，热路径无需为选路单独查库。串行保存确保内存状态与提交顺序一致。
+	settingsMu sync.Mutex
+	hlsEnabled atomic.Bool
+
 	gainTasks sync.WaitGroup
 	streams   stream.Pool
 	cfg       config.Config
@@ -64,6 +68,11 @@ func New(cfg config.Config, st *store.Store, kv cache.KV, a *auth.Service, m *ma
 		cfg: cfg, store: st, kv: kv, auth: a, mail: m, log: log, started: time.Now(),
 		registerLimiter: newIPRateLimiter(),
 	}
+	settings, err := st.GetSettings(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	s.hlsEnabled.Store(settings["hls_enabled"] != false)
 	if err := s.initUploads(); err != nil {
 		return nil, err
 	}

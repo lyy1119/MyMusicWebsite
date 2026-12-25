@@ -2,6 +2,7 @@ import { Form, InputNumber, Switch } from 'antd';
 import type { SiteSettings } from '../api/types';
 
 export const streamDefaults = {
+  hls_enabled: true,
   stream_limit_enabled: true,
   stream_audio_burst_seconds: 10,
   stream_audio_rate: 1.2,
@@ -16,10 +17,18 @@ export function StreamLimitFields() {
   return (
     <>
       <Form.Item
-        name="stream_limit_enabled"
-        label="限制播放预读"
+        name="hls_enabled"
+        label="全站播放方式"
         valuePropName="checked"
-        extra="起播时快速发送指定秒数的数据，随后按文件平均码率的倍数传输。保存后对新请求生效，下载不受影响。"
+        extra="保存后应用于歌曲和 MV。HLS 优先按片加载，无清单或不支持时回退到 Stream。Stream 直接按字节范围读取播放副本。切换不删除清单，不中断当前播放。"
+      >
+        <Switch checkedChildren="HLS 优先" unCheckedChildren="仅 Stream" />
+      </Form.Item>
+      <Form.Item
+        name="stream_limit_enabled"
+        label="限制 Stream 预读"
+        valuePropName="checked"
+        extra="仅对 Stream 生效，包括 HLS 回退。起播后按文件平均码率的倍数传输，不限制 HLS 分片和下载。"
       >
         <Switch />
       </Form.Item>

@@ -1269,7 +1269,7 @@ paths:
             video/mp4: {schema: {type: string, format: binary}}
         '206': {description: 指定字节区间}
         '403': {$ref: '#/components/responses/Forbidden'}
-        '404': {description: 条目、封装或版本不存在}
+        '404': {description: 条目、封装或版本不存在，或站点已关闭新清单请求}
         '416': {description: 范围无效}
 
   /api/media/entries/{entryId}/transcode:
@@ -2618,6 +2618,7 @@ components:
         gain:
           type: number
           description: 声音平衡增益（线性振幅，1 表示不调整）；由响度分析计算，前端用 Web Audio 的 GainNode 应用
+        hls_enabled: {type: boolean, description: 为 false 时直接使用 stream。未返回时兼容旧服务端，优先 HLS。}
         hls:
           type: object
           additionalProperties: {type: string}
@@ -3050,6 +3051,7 @@ components:
       type: object
       description: 键值对；播放预读设置对新请求生效，不限制下载。
       properties:
+        hls_enabled: {type: boolean, default: true, description: 全站歌曲及 MV 优先使用 HLS，关闭时仅使用 Stream。保留已生成的清单。}
         stream_limit_enabled: {type: boolean, default: true}
         stream_audio_burst_seconds: {type: integer, minimum: 1, maximum: 60, default: 10}
         stream_video_burst_seconds: {type: integer, minimum: 1, maximum: 60, default: 5}

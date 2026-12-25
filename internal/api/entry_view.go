@@ -149,7 +149,7 @@ func (s *Server) entryView(e store.Entry) map[string]any {
 		"track_no":    e.TrackNo, "release_year": e.ReleaseYear, "genre": e.Genre,
 		"description": e.Description, "admin_note": e.AdminNote,
 		"owner_id": e.OwnerID, "visibility": e.Visibility, "status": e.Status,
-		"play_count": e.PlayCount, "qualities": qualities, "hls": hls, "has_mv": hasMV, "gain": e.Gain,
+		"play_count": e.PlayCount, "qualities": qualities, "hls": hls, "hls_enabled": s.hlsEnabled.Load(), "has_mv": hasMV, "gain": e.Gain,
 		"has_web_video": hasWebVideo, "has_web_video_720": hasWebVideo720,
 		"video_max_height": maxVideoHeight, "video_label": videoQualityLabel(maxVideoHeight),
 		// 原始文件能否在浏览器直接播放（决定是否提供「原画」档），以及它自己的分辨率

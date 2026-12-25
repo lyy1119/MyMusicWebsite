@@ -15,6 +15,15 @@ const song = (id: string, gain = 0.25) => ({
 } as MediaEntrySummary);
 const legacy = { id: 'old', title: 'old', kind: 'song' as const, artist: null, duration_ms: 10000, cover_url: null };
 
+it('仅 Stream 时新队列不使用 HLS，保留作品关联，兼容旧服务端', () => {
+  const hls = { 'audio:standard': 'version' };
+  const entry = { ...song('mode'), hls, hls_enabled: false };
+  expect(toQueueItem(entry).track?.hls).toBeUndefined();
+  expect(entry.hls).toEqual(hls);
+  expect(playerTrackFromEntry({ ...entry, hls_enabled: true }).hls).toEqual(hls);
+  expect(playerTrackFromEntry({ ...song('legacy'), hls }).hls).toEqual(hls);
+});
+
 it('列表、追加队列和详情共用同一份播放参数，包括 MV 档位', () => {
   const mv = { ...song('mv'), kind: 'mv' as const, has_web_video_720: true, has_web_video_low: true,
     has_original_video: true, original_video_label: '4K' };

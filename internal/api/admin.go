@@ -132,7 +132,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			clean[k] = v
-		case "guest_access_enabled", "auto_transcode", "stream_limit_enabled":
+		case "guest_access_enabled", "auto_transcode", "hls_enabled", "stream_limit_enabled":
 			b, ok := v.(bool)
 			if !ok {
 				fields = append(fields, fieldErr{Field: k, Code: "invalid", Message: "需为布尔值"})
@@ -184,7 +184,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	actor := userFrom(r)
+	s.settingsMu.Lock()
 	settings, err := s.store.UpdateSettings(r.Context(), clean, actor.ID)
+	if err == nil {
+		s.hlsEnabled.Store(settings["hls_enabled"] != false)
+	}
+	s.settingsMu.Unlock()
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "保存失败", err.Error())
 		return

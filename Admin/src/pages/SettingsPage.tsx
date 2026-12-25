@@ -46,6 +46,7 @@ const KNOWN_KEYS = [
 
 function toFormValues(settings: SiteSettings): SettingsFormValues {
   return {
+    hls_enabled: settings.hls_enabled ?? streamDefaults.hls_enabled,
     stream_limit_enabled: settings.stream_limit_enabled ?? streamDefaults.stream_limit_enabled,
     stream_audio_burst_seconds: settings.stream_audio_burst_seconds ?? streamDefaults.stream_audio_burst_seconds,
     stream_video_burst_seconds: settings.stream_video_burst_seconds ?? streamDefaults.stream_video_burst_seconds,
