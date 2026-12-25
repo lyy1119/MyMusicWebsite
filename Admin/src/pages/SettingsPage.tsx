@@ -19,8 +19,9 @@ import { getSettings, updateSettings } from '../api/admin';
 import type { SiteSettings } from '../api/types';
 import { formatBytes } from '../utils/format';
 import { getErrorMessage } from '../utils/problem';
+import { StreamLimitFields, streamDefaults, type StreamFields } from '../components/StreamLimitFields';
 
-interface SettingsFormValues {
+interface SettingsFormValues extends StreamFields {
   site_name: string;
   registration_open: boolean;
   default_upload_limit_bytes: number | null;
@@ -32,6 +33,7 @@ interface SettingsFormValues {
 }
 
 const KNOWN_KEYS = [
+  ...Object.keys(streamDefaults),
   'site_name',
   'registration_open',
   'default_upload_limit_bytes',
@@ -44,6 +46,11 @@ const KNOWN_KEYS = [
 
 function toFormValues(settings: SiteSettings): SettingsFormValues {
   return {
+    stream_limit_enabled: settings.stream_limit_enabled ?? streamDefaults.stream_limit_enabled,
+    stream_audio_burst_seconds: settings.stream_audio_burst_seconds ?? streamDefaults.stream_audio_burst_seconds,
+    stream_video_burst_seconds: settings.stream_video_burst_seconds ?? streamDefaults.stream_video_burst_seconds,
+    stream_audio_rate: settings.stream_audio_rate ?? streamDefaults.stream_audio_rate,
+    stream_video_rate: settings.stream_video_rate ?? streamDefaults.stream_video_rate,
     site_name: typeof settings.site_name === 'string' ? settings.site_name : '',
     registration_open: settings.registration_open === true,
     default_upload_limit_bytes:
@@ -94,12 +101,10 @@ export function SettingsPage() {
     // 关键：以原始对象为基底，保留后端返回但页面不认识的设置项。
     const payload: SiteSettings = {
       ...settings,
+      ...values,
       site_name: values.site_name.trim(),
       lyrics_encoding: values.lyrics_encoding,
-      guest_access_enabled: values.guest_access_enabled,
-      auto_transcode: values.auto_transcode,
       loudness_target_lufs: values.loudness_target_lufs ?? -16,
-      registration_open: values.registration_open,
       default_upload_limit_bytes: values.default_upload_limit_bytes ?? -1,
       gc_retention_hours: values.gc_retention_hours ?? 0,
     };
@@ -251,6 +256,8 @@ export function SettingsPage() {
           >
             <InputNumber min={0} precision={0} style={{ width: 260 }} placeholder="例如 24" />
           </Form.Item>
+
+          <StreamLimitFields />
 
           <Form.Item>
             <Space>

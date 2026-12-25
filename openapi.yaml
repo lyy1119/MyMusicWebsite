@@ -1254,8 +1254,13 @@ paths:
         支持 Range。未指定音质时优先网页转码副本。指定音质时同档优先转码副本，
         缺档时回退到允许的最高音质。original 仅手动指定，音频取源音轨，视频取原画。
         X-Quality-Used 为实际音频关联的档位。支持 Authorization 或 access_token 查询参数。
+        可按实际文件平均码率控制起播预读和持续传输速度。支持完整响应和字节范围请求。
       operationId: streamMedia
       parameters:
+        - name: player_id
+          in: query
+          description: 同一播放器复用的随机标识，仅用于共享预读额度。缺失时按登录会话或访客 IP 回退。
+          schema: {type: string, format: uuid}
         - name: quality
           in: query
           schema: {type: string, enum: [fluent, standard, hq, lossless, hires, lossless_ogg, original, medium, high]}
@@ -2964,7 +2969,13 @@ components:
 
     Settings:
       type: object
-      description: 键值对；值可为标量或 JSON 对象
+      description: 键值对；播放预读设置对新请求生效，不限制下载。
+      properties:
+        stream_limit_enabled: {type: boolean, default: true}
+        stream_audio_burst_seconds: {type: integer, minimum: 1, maximum: 60, default: 10}
+        stream_video_burst_seconds: {type: integer, minimum: 1, maximum: 60, default: 5}
+        stream_audio_rate: {type: number, minimum: 1, maximum: 5, default: 1.2}
+        stream_video_rate: {type: number, minimum: 1, maximum: 5, default: 1.5}
       additionalProperties: true
       example:
         site_name: MyMusicWebsite

@@ -19,7 +19,12 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "条目不存在", "")
 		return
 	}
-	if err := s.checkEntryVisible(r.Context(), userFrom(r), e); err != nil {
+	settings, err := s.store.GetSettings(r.Context())
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "读取播放设置失败", "")
+		return
+	}
+	if err := entryVisible(userFrom(r), e, allowGuest(settings)); err != nil {
 		writeProblem(w, http.StatusForbidden, "无法播放", err.Error())
 		return
 	}
@@ -116,7 +121,7 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if webFallback != nil {
-			s.serveRelation(w, r, webFallback)
+			s.serveRelation(w, r, webFallback, settings)
 			return
 		}
 	}
@@ -159,11 +164,11 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.serveRelation(w, r, chosen)
+	s.serveRelation(w, r, chosen, settings)
 }
 
 // serveRelation 以 Range 方式输出关联文件。
-func (s *Server) serveRelation(w http.ResponseWriter, r *http.Request, rel *store.Relation) {
+func (s *Server) serveRelation(w http.ResponseWriter, r *http.Request, rel *store.Relation, settings map[string]any) {
 	path, err := s.absMediaPath(rel.File.StoragePath)
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "文件路径异常", err.Error())
@@ -185,7 +190,9 @@ func (s *Server) serveRelation(w http.ResponseWriter, r *http.Request, rel *stor
 	if rel.Quality != nil {
 		w.Header().Set("X-Quality-Used", *rel.Quality)
 	}
-	http.ServeContent(w, r, filepath.Base(path), stat.ModTime(), f)
+	policy := streamPolicy(settings, rel.File, stat.Size())
+	content := s.streams.Wrap(r.Context(), streamKey(r, rel.File.ID), policy, f)
+	http.ServeContent(w, r, filepath.Base(path), stat.ModTime(), content)
 }
 
 // videoQualityLabel 把视频高度映射成前端展示用的画质标记。
@@ -241,6 +248,10 @@ func (s *Server) guestAccessEnabled(ctx context.Context) bool {
 	if err != nil {
 		return true
 	}
+	return allowGuest(settings)
+}
+
+func allowGuest(settings map[string]any) bool {
 	if v, ok := settings["guest_access_enabled"].(bool); ok {
 		return v
 	}
@@ -256,6 +267,10 @@ func (s *Server) guestAccessEnabled(ctx context.Context) bool {
 //   - 已登录：shared、global 可见
 //   - 游客：仅 global，且站点需开启游客访问
 func (s *Server) checkEntryVisible(ctx context.Context, user *store.User, entry store.Entry) error {
+	return entryVisible(user, entry, user != nil || s.guestAccessEnabled(ctx))
+}
+
+func entryVisible(user *store.User, entry store.Entry, guestAllowed bool) error {
 	if user != nil {
 		if user.Role == "admin" || entry.OwnerID == user.ID {
 			return nil
@@ -265,7 +280,7 @@ func (s *Server) checkEntryVisible(ctx context.Context, user *store.User, entry 
 		}
 		return errors.New("该条目不可见")
 	}
-	if !s.guestAccessEnabled(ctx) {
+	if !guestAllowed {
 		return errors.New("站点未开启游客访问")
 	}
 	if entry.Visibility == "global" {

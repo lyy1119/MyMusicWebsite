@@ -22,6 +22,7 @@ import (
 	"github.com/lyy1119/MyMusicWebsite/internal/config"
 	"github.com/lyy1119/MyMusicWebsite/internal/mail"
 	"github.com/lyy1119/MyMusicWebsite/internal/store"
+	"github.com/lyy1119/MyMusicWebsite/internal/stream"
 )
 
 // Version 是构建版本号，由 main 通过 -ldflags 注入后赋值；默认 dev。
@@ -29,6 +30,7 @@ import (
 var Version = "dev"
 
 type Server struct {
+	streams   stream.Pool
 	cfg       config.Config
 	store     *store.Store
 	auth      *auth.Service
