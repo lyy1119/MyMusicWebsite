@@ -115,22 +115,23 @@ export function PlaybackTags({ entry }: { entry: MediaEntrySummary }) {
   const rows = (entry.qualities ?? []).filter((q) => q !== 'original').map((q) => ({
     key: 'audio:' + q,
     label: QUALITY_LABELS[q] ?? q,
+    color: QUALITY_COLORS[q],
     status: manifestLabel(entry.hls, 'audio', q),
   }));
   const video = [
-    ['high', '1080p', entry.has_web_video],
-    ['medium', '720p', entry.has_web_video_720],
-    ['fluent', '480p', entry.has_web_video_low],
+    ['high', '1080p', 'blue', entry.has_web_video],
+    ['medium', '720p', 'cyan', entry.has_web_video_720],
+    ['fluent', '480p', 'default', entry.has_web_video_low],
   ] as const;
-  for (const [q, label, available] of video) {
-    if (available) rows.push({ key: 'video:' + q, label, status: manifestLabel(entry.hls, 'video', q) });
+  for (const [q, label, color, available] of video) {
+    if (available) rows.push({ key: 'video:' + q, label, color, status: manifestLabel(entry.hls, 'video', q) });
   }
   if (!rows.length) return <Typography.Text type="secondary">暂无播放副本</Typography.Text>;
   return (
     <Space size={4} wrap>
-      {rows.map(({ key, label, status }) => (
-        <Tag key={key} color={entry.hls?.[key] ? 'green' : 'default'}>
-          {label} {status}
+      {rows.map(({ key, label, color, status }) => (
+        <Tag key={key} color={color} title={status || undefined}>
+          {label}{entry.hls?.[key] && <span aria-label={status}> √</span>}
         </Tag>
       ))}
     </Space>
