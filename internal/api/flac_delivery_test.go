@@ -62,6 +62,21 @@ func TestFLACDelivery(t *testing.T) {
 		if part.Code != 206 || part.Body.Len() != 32 || !bytes.Contains(part.Body.Bytes(), []byte("ftyp")) {
 			t.Fatalf("%s 分片异常 %d", q, part.Code)
 		}
+		if q == "hq" {
+			path, _, err := env.st.StreamPaths(t.Context(), r.File.ID, r.StreamID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(env.srv.cfg.MediaRoot, path)); err != nil {
+				t.Fatal(err)
+			}
+			if err := env.srv.packageStream(t.Context(), transcodePayload{EntryID: e.ID, FileID: r.File.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if rec := env.do("GET", prefix+"index.m3u8", nil, ""); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), index.Body.Bytes()) {
+				t.Fatal("重建未恢复缺失的清单")
+			}
+		}
 		for _, action := range []string{"stream", "download"} {
 			rec := env.do(http.MethodGet, "/api/media/entries/flac/"+action+"?kind=audio&quality="+q, nil, "")
 			if rec.Code != 200 || rec.Header().Get("Content-Type") != r.File.MimeType || int64(rec.Body.Len()) != r.File.SizeBytes {

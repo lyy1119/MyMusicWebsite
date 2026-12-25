@@ -104,7 +104,6 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", "任务参数解析失败")
 		return
 	}
-	// 封面任务：取视频首帧生成 1:1 封面（批量补齐历史 MV 用）
 	if payload.Variant == "hls" {
 		if err := s.packageStream(ctx, payload); err != nil {
 			_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
@@ -113,6 +112,7 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		}
 		return
 	}
+	// 封面任务：取视频首帧生成 1:1 封面（批量补齐历史 MV 用）
 	if payload.Variant == "cover" {
 		if !media.FFmpegAvailable() {
 			_ = s.store.FinishJob(ctx, job.ID, "canceled", "环境没有 ffmpeg")

@@ -94,6 +94,21 @@ func (s *Server) registerGeneratedPathCtx(ctx context.Context, ownerID, name, sr
 		return store.File{}, err
 	}
 	if existing, err := s.store.GetFileBySHA(ctx, sha); err == nil {
+		// 重建清单时哈希通常不变。文件丢失时也要修复物理文件，不能只复用数据库行。
+		dest, err := s.absMediaPath(existing.StoragePath)
+		if err != nil {
+			return store.File{}, err
+		}
+		if _, err := os.Stat(dest); errors.Is(err, os.ErrNotExist) {
+			if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+				return store.File{}, err
+			}
+			if err := os.Rename(srcPath, dest); err != nil {
+				return store.File{}, err
+			}
+		} else if err != nil {
+			return store.File{}, err
+		}
 		return existing, nil
 	}
 	rel := media.ContentPath(sha, strings.ToLower(filepath.Ext(name)))
