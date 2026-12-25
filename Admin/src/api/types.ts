@@ -322,6 +322,7 @@ export interface MediaEntrySummary {
   play_count: number;
   /** 声音平衡增益（线性振幅，1 = 不调整） */
   gain?: number;
+  hls?: Record<string, string>;
   qualities: Quality[];
   has_mv: boolean;
   cover_url: string | null;

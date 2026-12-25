@@ -19,7 +19,7 @@ func TestAudioQualityFallbackPicksHighest(t *testing.T) {
 	for i, q := range []string{"hires", "hq", "fluent"} {
 		f := env.mkFile("f-sq-"+q, "sha-sq-"+q, "audio", "audio/flac")
 		rels = append(rels, store.NewRelation{
-			FileID: f.ID, Role: "audio", Quality: q, IsPrimary: i == 0, Source: "upload",
+			FileID: f.ID, Role: "audio", Quality: q, IsPrimary: i == 0, Source: "transcoded",
 		})
 	}
 	entry, err := env.st.CreateEntry(t.Context(), store.Entry{

@@ -51,13 +51,13 @@ func TestTranscodeTiersForSource(t *testing.T) {
 		source string
 		want   []string
 	}{
-		{"fluent", nil},
-		{"standard", []string{"fluent"}},
-		{"hq", []string{"standard", "fluent"}},
-		{"lossless", []string{"hq", "standard", "fluent"}},
+		{"fluent", []string{"fluent"}},
+		{"standard", []string{"standard", "fluent"}},
+		{"hq", []string{"hq", "standard", "fluent"}},
+		{"lossless", []string{"lossless", "hq", "standard", "fluent"}},
 		// Hi-Res 源也要再转一个 1500kbps 的 Hi-Res
 		{"hires", []string{"hires", "lossless", "hq", "standard", "fluent"}},
-		{"lossless_ogg", []string{"hq", "standard", "fluent"}},
+		{"lossless_ogg", []string{"lossless", "hq", "standard", "fluent"}},
 	}
 	for _, c := range cases {
 		got := TranscodeTiersForSource(c.source)
@@ -183,35 +183,5 @@ func TestInferQualityBoundaries(t *testing.T) {
 	}
 	if q := InferQuality("aac", 320, 16, 44100); q == "" {
 		t.Fatal("aac 320k 应给出档位")
-	}
-}
-
-func TestTranscodeTiersForSourceWithFlac(t *testing.T) {
-	cases := []struct {
-		source string
-		flac   bool
-		want   []string
-	}{
-		// 非 FLAC 与原来一致
-		{"hq", false, []string{"standard", "fluent"}},
-		{"lossless", false, []string{"hq", "standard", "fluent"}},
-		// FLAC 源：同档位也要转一份 OGG（lostless → Ogg FLAC，码率不变；有损档 → Ogg Vorbis）
-		{"lossless", true, []string{"lossless", "hq", "standard", "fluent"}},
-		{"hires", true, []string{"hires", "lossless", "hq", "standard", "fluent"}},
-		{"hq", true, []string{"hq", "standard", "fluent"}},
-		{"standard", true, []string{"standard", "fluent"}},
-		{"fluent", true, []string{"fluent"}},
-		{"lossless_ogg", true, []string{"lossless", "hq", "standard", "fluent"}},
-	}
-	for _, c := range cases {
-		got := TranscodeTiersForSourceWithFlac(c.source, c.flac)
-		if len(got) != len(c.want) {
-			t.Fatalf("TranscodeTiersForSourceWithFlac(%q,%v)=%v, want %v", c.source, c.flac, got, c.want)
-		}
-		for i := range got {
-			if got[i] != c.want[i] {
-				t.Fatalf("TranscodeTiersForSourceWithFlac(%q,%v)=%v, want %v", c.source, c.flac, got, c.want)
-			}
-		}
 	}
 }

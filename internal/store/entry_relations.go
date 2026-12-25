@@ -19,8 +19,8 @@ func (s *Store) relationsFor(ctx context.Context, entryIDs []string) (map[string
 	}
 
 	rows, err := s.db.QueryContext(ctx, `SELECT r.id, r.entry_id, r.role, r.quality, r.is_primary,
-		r.source, r.original_quality, r.created_at, `+qualifiedFileColumns("f")+`
-		FROM media_relations r JOIN files f ON f.id = r.file_id
+		r.source, r.original_quality, r.created_at, COALESCE(h.media_file_id,''), `+qualifiedFileColumns("f")+`
+		FROM media_relations r JOIN files f ON f.id = r.file_id LEFT JOIN media_streams h ON h.file_id=f.id
 		WHERE r.entry_id IN (`+placeholders+`)
 		ORDER BY CASE r.role
 			WHEN 'audio' THEN 0 WHEN 'video' THEN 1 WHEN 'lyrics' THEN 2
@@ -41,7 +41,7 @@ func (s *Store) relationsFor(ctx context.Context, entryIDs []string) (map[string
 		var duration, bitrate, sampleRate, bits, channels, width, height sql.NullInt64
 
 		var originalQuality int64
-		if err := rows.Scan(&rel.ID, &entryID, &rel.Role, &quality, &isPrimary, &rel.Source, &originalQuality, &rel.CreatedAt,
+		if err := rows.Scan(&rel.ID, &entryID, &rel.Role, &quality, &isPrimary, &rel.Source, &originalQuality, &rel.CreatedAt, &rel.StreamID,
 			&f.ID, &f.SHA256, &f.SizeBytes, &f.MimeType, &f.Kind, &f.StoragePath,
 			&original, &uploader, &f.RefCount, &duration, &bitrate, &codec,
 			&sampleRate, &bits, &channels, &width, &height, &f.CreatedAt); err != nil {
@@ -50,6 +50,12 @@ func (s *Store) relationsFor(ctx context.Context, entryIDs []string) (map[string
 		rel.Quality = strPtr(quality)
 		rel.IsPrimary = isPrimary == 1
 		rel.OriginalQuality = originalQuality != 0
+		// 旧库里的源音轨仍可能写着普通档位。兼容读取，不破坏旧关联或唯一索引。
+		if rel.Role == "audio" && rel.Source != "transcoded" {
+			originalTier := "original"
+			rel.Quality = &originalTier
+			rel.OriginalQuality = true
+		}
 		f.OriginalName = strPtr(original)
 		f.UploadedBy = strPtr(uploader)
 		f.Codec = strPtr(codec)
@@ -153,28 +159,6 @@ func (s *Store) DeleteEntryLink(ctx context.Context, entryID, partnerID string) 
 	return tx.Commit()
 }
 
-// DeleteTranscodedAudioRelations 删除某条目所有「转码生成」的音频关联（原始文件不动）。
-// 用于手工「重新转码」：先清掉旧产物再按新阶梯重新生成。
-func (s *Store) DeleteTranscodedAudioRelations(ctx context.Context, entryID string) (int64, error) {
-	res, err := s.db.ExecContext(ctx,
-		`DELETE FROM media_relations WHERE entry_id = ? AND role = 'audio' AND source = 'transcoded'`, entryID)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
-// UpdateRelationQuality 更新某条音频关联的档位与「原声」标记（重新推断音质用）。
-func (s *Store) UpdateRelationQuality(ctx context.Context, relationID, quality string, original bool) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE media_relations SET quality = ?, original_quality = ? WHERE id = ?`,
-		nullStr(quality), boolToInt(original), relationID)
-	if err != nil && isUniqueErr(err) {
-		return ErrConflict
-	}
-	return err
-}
-
 // ReplaceSourceRelation 把条目的「源」关联换成新的文件：旧源关联删除、新文件以
 // source='replaced' 重新插入（is_primary=1，保持 primary 唯一索引，标记为原声）。
 // 旧的派生转码产物（audio 的 source='transcoded' / 视频三档网页版）**保留不动**。
@@ -214,6 +198,37 @@ func (s *Store) ReplaceSourceRelation(ctx context.Context, entryID, role, fileID
 		(id, entry_id, file_id, role, quality, is_primary, source, original_quality)
 		VALUES (?,?,?,?,?,1,'replaced',?)`,
 		newID(), entryID, fileID, role, q, boolToInt(original)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// PublishVariant 在一个事务里核对源、替换单个档位。旧任务不能覆盖换源后的产物。
+// 通过既有引用计数触发器管理文件；写入失败时原关联与引用计数一起回滚。
+func (s *Store) PublishVariant(ctx context.Context, entryID, sourceID string, rel NewRelation) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	role := "video"
+	if rel.Role == "audio" {
+		role = "audio"
+	}
+	var current int
+	err = tx.QueryRowContext(ctx, `SELECT 1 FROM media_relations r JOIN media_entries e ON e.id=r.entry_id
+ WHERE r.entry_id=? AND r.role=? AND r.file_id=? AND r.source<>'transcoded' AND e.deleted_at IS NULL LIMIT 1`, entryID, role, sourceID).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM media_relations WHERE entry_id=? AND role=? AND quality IS ? AND source='transcoded'`, entryID, rel.Role, nullStr(rel.Quality)); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO media_relations(id,entry_id,file_id,role,quality,source)
+ VALUES(?,?,?,?,?,'transcoded')`, newID(), entryID, rel.FileID, rel.Role, nullStr(rel.Quality)); err != nil {
 		return err
 	}
 	return tx.Commit()

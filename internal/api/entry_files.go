@@ -115,10 +115,13 @@ func (s *Server) insertGeneratedFileCtx(ctx context.Context, ownerID, name, mime
 		ID: uuid.NewString(), SHA256: sha, SizeBytes: size, MimeType: mimeType,
 		Kind: kind, StoragePath: rel, OriginalName: &name, UploadedBy: &owner,
 	}
-	if probe, err := media.ProbeFile(ctx, filepath.Join(s.cfg.MediaRoot, rel)); err == nil {
-		f.DurationMS, f.BitrateKbps, f.Codec = probe.DurationMS, probe.BitrateKbps, probe.Codec
-		f.SampleRate, f.BitsPerSample, f.Channels = probe.SampleRate, probe.BitsPerSample, probe.Channels
-		f.Width, f.Height = probe.Width, probe.Height
+	// HLS 清单不交给 ffprobe，避免误解析相对 URI；片段的元数据继承自播放副本。
+	if kind != "other" {
+		if probe, err := media.ProbeFile(ctx, filepath.Join(s.cfg.MediaRoot, rel)); err == nil {
+			f.DurationMS, f.BitrateKbps, f.Codec = probe.DurationMS, probe.BitrateKbps, probe.Codec
+			f.SampleRate, f.BitsPerSample, f.Channels = probe.SampleRate, probe.BitsPerSample, probe.Channels
+			f.Width, f.Height = probe.Width, probe.Height
+		}
 	}
 	file, err := s.store.CreateFile(ctx, f)
 	if errors.Is(err, store.ErrConflict) {

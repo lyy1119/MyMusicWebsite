@@ -2,7 +2,7 @@ import { snapshot, update } from './state';
 import { activeEl, pending, applyVolume } from './media';
 import { VOLUME_STORAGE_KEY, persistRepeatMode } from './preferences';
 import { REPEAT_MODES, type RepeatMode } from './types';
-import { buildSrc } from './playback';
+import { loadDelivery } from './delivery';
 
 /** 设置输出音量（0..1）：作用于音频与视频，并写入本地缓存。 */
 export function setVolume(next: number): void {
@@ -22,7 +22,7 @@ export function setVolume(next: number): void {
  */
 export function setQuality(quality: string | null): void {
   const track = snapshot.current;
-  if (!track || !quality) return;
+  if (!track || !quality || (snapshot.mode === 'audio' && quality === 'original')) return;
   if (snapshot.quality === quality) return;
 
   const media = activeEl();
@@ -31,9 +31,8 @@ export function setQuality(quality: string | null): void {
 
   update({ quality, error: null });
   pending.autoPlay = wasPlaying;
-  media.src = buildSrc(track, snapshot.mode, quality);
-  media.load();
   pending.seekSec = position > 0.5 ? position : null;
+  loadDelivery(media, track, snapshot.mode, quality, pending);
   if (wasPlaying) {
     void media.play().catch((err: unknown) => {
       if (snapshot.current?.id !== track.id || snapshot.quality !== quality) return;

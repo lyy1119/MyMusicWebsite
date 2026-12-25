@@ -84,7 +84,7 @@ JSON
 	for _, q := range qualities {
 		got[q.(string)] = true
 	}
-	for _, want := range []string{"standard", "fluent", "hq", "original"} {
+	for _, want := range []string{"standard", "fluent", "hq"} {
 		if !got[want] {
 			t.Fatalf("强制重转后应包含音质 %q，实际 qualities=%v", want, qualities)
 		}

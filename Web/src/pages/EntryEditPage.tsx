@@ -677,7 +677,7 @@ function EntryEditor({ id }: { id: string }) {
                       disabled={saving}
                       onChange={() => toggleQuality('audio', quality, availableAudio)}
                     />
-                    {AUDIO_QUALITY_LABELS[quality] ?? quality}
+                    {quality === 'original' ? '原声（仅下载）' : AUDIO_QUALITY_LABELS[quality] ?? quality}
                   </label>
                 ))}
               </div>

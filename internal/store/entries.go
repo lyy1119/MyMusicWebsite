@@ -54,12 +54,13 @@ type LinkedMV struct {
 
 // Relation 是实体与物理文件的关联，附带文件信息便于前端直接展示。
 type Relation struct {
+	StreamID  string  `json:"-"`
 	ID        string  `json:"id"`
 	Role      string  `json:"role"`
 	Quality   *string `json:"quality"`
 	IsPrimary bool    `json:"is_primary"`
 	Source    string  `json:"source"`
-	// OriginalQuality 上传的原始文件被标记为「原声」（码率没落在任何档位区间时的相邻更低档）
+	// OriginalQuality 上传的原始文件被标记为「原声」（仅下载）
 	OriginalQuality bool  `json:"original_quality"`
 	CreatedAt       int64 `json:"created_at"`
 	File            File  `json:"file"`
@@ -72,7 +73,7 @@ type NewRelation struct {
 	Quality   string
 	IsPrimary bool
 	Source    string
-	// OriginalQuality 标记该关联的文件是「原声」（码率不在任何档位区间时用）
+	// OriginalQuality 标记该关联的文件是「原声」（仅下载）
 	OriginalQuality bool
 }
 
@@ -131,10 +132,10 @@ func (s *Store) CreateEntry(ctx context.Context, e Entry, rels []NewRelation) (E
 
 	for _, rel := range rels {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO media_relations
-			(id, entry_id, file_id, role, quality, is_primary, source)
-			VALUES (?,?,?,?,?,?,?)`,
+			(id, entry_id, file_id, role, quality, is_primary, source, original_quality)
+			VALUES (?,?,?,?,?,?,?,?)`,
 			newID(), e.ID, rel.FileID, rel.Role, nullStr(rel.Quality),
-			boolToInt(rel.IsPrimary), rel.Source); err != nil {
+			boolToInt(rel.IsPrimary), rel.Source, boolToInt(rel.OriginalQuality)); err != nil {
 			return Entry{}, err
 		}
 	}

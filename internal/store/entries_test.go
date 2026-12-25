@@ -61,7 +61,7 @@ func TestEntryLifecycle(t *testing.T) {
 	if entry.Title != title || len(entry.Relations) != 1 {
 		t.Fatalf("创建结果不符: %+v", entry)
 	}
-	if entry.Relations[0].Quality == nil || *entry.Relations[0].Quality != "hq" {
+	if entry.Relations[0].Quality == nil || *entry.Relations[0].Quality != "original" {
 		t.Fatalf("音质关联不符: %+v", entry.Relations[0])
 	}
 

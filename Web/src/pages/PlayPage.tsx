@@ -196,7 +196,7 @@ function PlaybackView() {
   const progressPercent =
     displayDuration > 0 ? Math.min(100, Math.max(0, (shownPosition / displayDuration) * 100)) : 0;
   const hasLinkedMvs = (entry?.linked_mvs?.length ?? 0) > 0 || !!entry?.linked_mv_id;
-  const hasAudioRelation = entry?.relations?.some((relation) => relation.role === 'audio') ?? false;
+  const hasAudioRelation = entry?.relations?.some((relation) => relation.role === 'audio' && relation.source === 'transcoded') ?? false;
   const hasVideo = entry ? hasVideoRelation(entry.relations) : false;
   const canSwitchKind = hasAudioRelation && hasVideo;
   // 转码全在后台完成，播放端不再提示「正在转码」，只能选当前可用的档位

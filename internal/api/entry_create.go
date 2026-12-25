@@ -187,14 +187,6 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		// MV 本身作为 video 关联；音频由下面 ffmpeg 抽出后追加
 		rels[0] = store.NewRelation{FileID: file.ID, Role: "video", IsPrimary: true, Source: "upload"}
 	}
-	// 原声标记：上传的音频码率没落在任何档位区间时，取相邻更低档并标记为原声
-	originalQuality := false
-	if rels[0].Role == "audio" && body.Quality == "" {
-		if _, orig := inferTierOf(file); orig {
-			originalQuality = true
-		}
-	}
-
 	entry := store.Entry{
 		ID: uuid.NewString(), Kind: kind, Title: title,
 		Artist:      pickPtr(body.Artist, detected.Artist),
@@ -206,10 +198,10 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		OwnerID:     user.ID, Visibility: visibility, Status: "ready",
 	}
 
-	// 主音轨：音频文件直接挂 audio + 推断音质
+	// 输入音质只决定派生阶梯，源音轨仅保留原声下载标记。
 	if rels[0].Role == "audio" {
-		rels[0].Quality = quality
-		rels[0].OriginalQuality = originalQuality
+		rels[0].Quality = "original"
+		rels[0].OriginalQuality = true
 	}
 
 	// 视频：抽出音频后**单独**建一个歌曲条目（两者互不关联），
@@ -265,8 +257,8 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	// 管理后台的「自动转码」开关关掉后就不再自动入队（可手动重新转码）。
 	autoTranscode := s.autoTranscodeEnabled(r)
 	if autoTranscode && kind == "song" && rels[0].Role == "audio" {
-		// FLAC 和 Hi-Res 源还会安排同档副本。
-		s.enqueueAudioLadder(r.Context(), created.ID, file.ID, quality, false, isFlacSource(file))
+		// 包含同档播放副本。
+		s.enqueueAudioLadder(r.Context(), created.ID, file.ID, quality, false)
 	}
 	if autoTranscode && kind == "mv" {
 		s.enqueueTranscode(r.Context(), created.ID, file.ID, "video_web", "video_web_720", "video_web_low")
@@ -278,9 +270,9 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 	// 把抽出的音频建成独立歌曲条目（封面/歌词复用同一批文件）
 	var audioEntry map[string]any
 	if splitAudioFile != nil {
-		splitTier, splitOriginal := inferTierOf(*splitAudioFile)
-		songRels := []store.NewRelation{{FileID: splitAudioFile.ID, Role: "audio", Quality: splitTier,
-			IsPrimary: true, Source: "extracted", OriginalQuality: splitOriginal}}
+		splitTier, _ := inferTierOf(*splitAudioFile)
+		songRels := []store.NewRelation{{FileID: splitAudioFile.ID, Role: "audio", Quality: "original",
+			IsPrimary: true, Source: "extracted", OriginalQuality: true}}
 		songRels = append(songRels, coverImages...)
 		if body.LyricsFileID != "" {
 			for _, rel := range rels {
@@ -295,7 +287,7 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		if createdSong, err := s.store.CreateEntry(r.Context(), songEntry, songRels); err == nil {
 			audioEntry = s.entryView(createdSong)
 			if autoTranscode {
-				s.enqueueAudioLadder(r.Context(), createdSong.ID, splitAudioFile.ID, splitTier, false, isFlacSource(*splitAudioFile))
+				s.enqueueAudioLadder(r.Context(), createdSong.ID, splitAudioFile.ID, splitTier, false)
 			}
 			s.scheduleGainForSource(createdSong.ID, splitAudioFile.ID)
 		} else {

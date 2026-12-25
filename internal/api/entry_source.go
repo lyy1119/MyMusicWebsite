@@ -51,8 +51,7 @@ func (s *Server) handleReplaceSource(w http.ResponseWriter, r *http.Request) {
 	var quality *string
 	original := false
 	if role == "audio" {
-		// 换源上传的文件只标记为「原声」：档位仍按码率推断，但原声标记恒为真
-		tier, _ := inferTierOf(file)
+		tier := "original"
 		quality = &tier
 		original = true
 	}
@@ -118,18 +117,8 @@ func (s *Server) handleRegenerateTranscode(w http.ResponseWriter, r *http.Reques
 		queued += 3
 	}
 	if audio != nil {
-		// 手动重转：先删掉现有转码产物，按新规则重新判定源档位，再按阶梯转码
-		sourceRel := findSourceAudioRelation(entry)
-		tier, original := inferTierOf(*audio)
-		if sourceRel != nil {
-			if _, err := s.store.DeleteTranscodedAudioRelations(r.Context(), entry.ID); err != nil {
-				s.log.Warn("清理旧转码音频失败", "entry", entry.ID, "err", err)
-			}
-			if err := s.store.UpdateRelationQuality(r.Context(), sourceRel.ID, tier, original); err != nil {
-				s.log.Warn("更新源音频档位失败", "entry", entry.ID, "err", err)
-			}
-		}
-		queued += s.enqueueAudioLadder(r.Context(), entry.ID, audio.ID, tier, true, isFlacSource(*audio))
+		tier, _ := inferTierOf(*audio)
+		queued += s.enqueueAudioLadder(r.Context(), entry.ID, audio.ID, tier, true)
 	}
 	if queued == 0 {
 		writeProblem(w, http.StatusUnprocessableEntity, "无法转码", "该条目没有可转码的音视频关联")

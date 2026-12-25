@@ -76,8 +76,8 @@ func TestForceTranscodeScopedToSelectedEntries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(jobs) != 2 { // e-sel 的 hq 源 → standard + fluent
-		t.Fatalf("应只排 2 个任务（e-sel 的阶梯），实际 %d", len(jobs))
+	if len(jobs) != 3 { // e-sel 的 hq 源 → standard + fluent
+		t.Fatalf("应只排 3 个任务（e-sel 的阶梯），实际 %d", len(jobs))
 	}
 	for _, j := range jobs {
 		if j.EntryID == nil || *j.EntryID != "e-sel" {

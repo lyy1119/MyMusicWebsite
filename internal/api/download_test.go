@@ -32,11 +32,11 @@ func TestDownloadPermissionAndHeaders(t *testing.T) {
 	}
 
 	// 默认关闭：陌生人（未登录）不能下
-	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, ""); rec.Code != http.StatusForbidden {
+	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=original", nil, ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("未开启下载时匿名应 403，实际 %d", rec.Code)
 	}
 	// 所有者始终可以下
-	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, tok); rec.Code != http.StatusOK {
+	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=original", nil, tok); rec.Code != http.StatusOK {
 		t.Fatalf("所有者应可下载，实际 %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -45,7 +45,7 @@ func TestDownloadPermissionAndHeaders(t *testing.T) {
 		map[string]any{"downloadable": true}, tok); rec.Code != http.StatusOK {
 		t.Fatalf("开启下载应 200，实际 %d %s", rec.Code, rec.Body.String())
 	}
-	rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, "")
+	rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=original", nil, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("开启后匿名应可下载，实际 %d %s", rec.Code, rec.Body.String())
 	}
@@ -74,7 +74,7 @@ func TestDownloadPermissionAndHeaders(t *testing.T) {
 		map[string]any{"visibility": "private"}, tok); rec.Code != http.StatusOK {
 		t.Fatalf("改为私有应 200，实际 %d", rec.Code)
 	}
-	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, ""); rec.Code != http.StatusUnauthorized {
+	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=original", nil, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("私有条目匿名下载应 401，实际 %d", rec.Code)
 	}
 }
@@ -113,12 +113,12 @@ func TestDownloadAcceptsAccessTokenQuery(t *testing.T) {
 	}
 
 	// 不带令牌 → 401
-	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, ""); rec.Code != http.StatusUnauthorized {
+	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=original", nil, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("匿名应 401，实际 %d", rec.Code)
 	}
 	// 查询参数带令牌（浏览器的下载导航）→ 200
 	rec := env.do(http.MethodGet,
-		"/api/media/entries/"+entry.ID+"/download?quality=hq&access_token="+url.QueryEscape(tok), nil, "")
+		"/api/media/entries/"+entry.ID+"/download?quality=original&access_token="+url.QueryEscape(tok), nil, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("带 access_token 的下载应 200，实际 %d %s", rec.Code, rec.Body.String())
 	}
@@ -126,7 +126,7 @@ func TestDownloadAcceptsAccessTokenQuery(t *testing.T) {
 		t.Fatalf("下载内容应为 1024 字节，实际 %d", rec.Body.Len())
 	}
 	// Authorization 头依然有效（API 客户端路径不受影响）
-	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, tok); rec.Code != http.StatusOK {
+	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=original", nil, tok); rec.Code != http.StatusOK {
 		t.Fatalf("用请求头认证应 200，实际 %d", rec.Code)
 	}
 }
@@ -153,8 +153,8 @@ func TestOwnerBypassesDownloadRestrictions(t *testing.T) {
 		t.Fatalf("create entry: %v", err)
 	}
 
-	// 上传者：未开下载 + hq 不在白名单 + 私有 → 仍然可以下
-	rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, tok)
+	// 上传者：未开下载 + original 不在白名单 + 私有 → 仍然可以下
+	rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=original", nil, tok)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("上传者应可下载，实际 %d %s", rec.Code, rec.Body.String())
 	}
@@ -163,7 +163,7 @@ func TestOwnerBypassesDownloadRestrictions(t *testing.T) {
 	}
 
 	// 其他人：私有 + 未开下载 → 拒绝
-	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=hq", nil, otherTok); rec.Code != http.StatusForbidden {
+	if rec := env.do(http.MethodGet, "/api/media/entries/"+entry.ID+"/download?quality=original", nil, otherTok); rec.Code != http.StatusForbidden {
 		t.Fatalf("他人应被拒绝，实际 %d", rec.Code)
 	}
 }

@@ -193,30 +193,26 @@ func playbackAudioTiers() []string {
 	return slices.Insert(tiers, slices.Index(tiers, "lossless")+1, "lossless_ogg")
 }
 
-// exactAudioRelation 供播放和下载共用。原声只指向源文件，普通档位优先同档转码。
+// 普通档位仅匹配派生音频。原声由下载入口单独解析。
 func exactAudioRelation(e store.Entry, q string) *store.Relation {
 	if q == "original" {
 		return findSourceAudioRelation(e)
 	}
-	var source *store.Relation
 	for i := range e.Relations {
 		r := &e.Relations[i]
-		if r.Role != "audio" || r.Quality == nil || *r.Quality != q {
-			continue
-		}
-		if r.Source == "transcoded" {
+		if r.Role == "audio" && r.Source == "transcoded" && r.Quality != nil && *r.Quality == q {
 			return r
 		}
-		if source == nil || r.IsPrimary {
-			source = r
-		}
 	}
-	return source
+	return nil
 }
 
 // 仅播放允许在请求档位缺失时回退，调用方已检查请求档位的白名单。
 func pickAudioRelation(e store.Entry, want string, restricted bool) *store.Relation {
-	if r := exactAudioRelation(e, want); r != nil || want == "original" {
+	if want == "original" {
+		return nil
+	}
+	if r := exactAudioRelation(e, want); r != nil {
 		return r
 	}
 	for _, q := range audioTierQualities {

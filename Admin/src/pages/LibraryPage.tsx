@@ -33,7 +33,7 @@ import {
   listEntries,
   updateEntry,
 } from '../api/entries';
-import { backfillCovers, computeLoudness, triggerTranscode } from '../api/admin';
+import { backfillCovers, computeLoudness, generateHls, triggerTranscode } from '../api/admin';
 import { listUsers } from '../api/users';
 import type {
   MediaEntry,
@@ -85,6 +85,7 @@ export function LibraryPage() {
   // 管理员可把条目分配给指定用户；这里缓存一份用户列表供下拉选择
   const [transcoding, setTranscoding] = useState(false);
   const [covering, setCovering] = useState(false);
+  const [packaging, setPackaging] = useState(false);
   const [forcing, setForcing] = useState(false);
   const [loudnessBusy, setLoudnessBusy] = useState(false);
   const [extractingCover, setExtractingCover] = useState(false);
@@ -236,6 +237,19 @@ export function LibraryPage() {
     }
   };
 
+  const handlePackage = async () => {
+    if (!selectedIds.length || packaging) return;
+    setPackaging(true);
+    try {
+      const { queued, entries } = await generateHls(selectedIds);
+      message.info(`已为 ${entries} 个条目排队 ${queued} 个任务，可在任务队列查看进度`);
+    } catch (err) {
+      message.error(getErrorMessage(err, '生成 M3U8 失败'));
+    } finally {
+      setPackaging(false);
+    }
+  };
+
   // 强制重转：只作用于所选条目（不会全库重转）
   const handleForceTranscode = async () => {
     if (selectedIds.length === 0) {
@@ -258,11 +272,11 @@ export function LibraryPage() {
   const handleTranscodeMissing = async () => {
     setTranscoding(true);
     try {
-      const res = await triggerTranscode();
+      const res = await triggerTranscode(false, selectedIds);
       if (res.queued > 0) {
-        message.success(`已排队 ${res.queued} 个 MV 转码，稍后刷新查看`);
+        message.success(`已排队 ${res.queued} 个转码任务，稍后刷新查看`);
       } else {
-        message.info('没有需要补转码的 MV');
+        message.info('没有需要补转码的条目');
       }
     } catch (err) {
       message.error(getErrorMessage(err, '触发转码失败'));
@@ -568,8 +582,18 @@ export function LibraryPage() {
                 补齐转码（MV + 歌曲）{selectedIds.length > 0 ? `（所选 ${selectedIds.length}）` : ''}
               </Button>
               <Popconfirm
+                title={`为所选 ${selectedIds.length} 个条目生成 M3U8？`}
+                description="为已有播放档位创建单文件 HLS。仅有源文件时先生成播放副本。需要额外磁盘空间，原件不变。"
+                disabled={!selectedIds.length || packaging}
+                onConfirm={handlePackage}
+                okText="生成"
+                cancelText="取消"
+              >
+                <Button loading={packaging} disabled={!selectedIds.length}>生成 M3U8</Button>
+              </Popconfirm>
+              <Popconfirm
                 title={`强制重转所选 ${selectedIds.length} 个条目？`}
-                description="只作用于表格中勾选的条目：MV 重新编码网页版清晰度（1080p/720p/480p）；歌曲先删掉旧的转码音频，再按新音质阶梯（流畅/标准/高品质/无损/Hi-Res，FLAC 源转 Ogg）重新生成。原始文件不受影响。"
+                description="只作用于表格中勾选的条目：MV 重新编码网页版清晰度（1080p/720p/480p）；歌曲生成 AAC 和 FLAC 副本，完成一档替换一档，失败保留旧档。原始文件不受影响。"
                 okText="开始"
                 cancelText="取消"
                 disabled={selectedIds.length === 0}

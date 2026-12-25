@@ -24,14 +24,11 @@ type transcodePayload struct {
 
 // 转码变体的目标参数，对齐 Readme 1.3 的音质/清晰度阶梯。
 type transcodeTarget struct {
-	kind    string // audio | video
-	role    string
-	quality string
-	bitrate string
-	// flacBits > 0 表示输出 FLAC（无损/Hi-Res 档）：16 → 16bit/44.1k，
-	// 24 → 24bit/48k（Hi-Res 档）。压缩码率随内容变化。
-	flacBits int
-	flacRate int
+	kind     string // audio | video
+	role     string
+	quality  string
+	bitrate  string
+	flac     bool
 	crf      int
 	maxH     int
 	maxKbps  int
@@ -44,9 +41,9 @@ var transcodeTargets = map[string]transcodeTarget{
 	"audio_fluent":   {kind: "audio", role: "audio", quality: "fluent", bitrate: "98k", fileName: "audio_fluent.m4a", mime: "audio/mp4"},
 	"audio_standard": {kind: "audio", role: "audio", quality: "standard", bitrate: "192k", fileName: "audio_standard.m4a", mime: "audio/mp4"},
 	"audio_hq":       {kind: "audio", role: "audio", quality: "hq", bitrate: "320k", fileName: "audio_hq.m4a", mime: "audio/mp4"},
-	"audio_lossless": {kind: "audio", role: "audio", quality: "lossless", flacBits: 16, flacRate: 44100,
+	"audio_lossless": {kind: "audio", role: "audio", quality: "lossless", flac: true,
 		fileName: "audio_lossless.flac", mime: "audio/flac"},
-	"audio_hires": {kind: "audio", role: "audio", quality: "hires", flacBits: 24, flacRate: 48000,
+	"audio_hires": {kind: "audio", role: "audio", quality: "hires", flac: true,
 		fileName: "audio_hires.flac", mime: "audio/flac"},
 	// 历史变体：无损音频的 Ogg 封装版（新阶梯不再生成，保留以兼容排队中的旧任务）
 	"audio_ogg": {kind: "audio", role: "audio", quality: "lossless_ogg", fileName: "audio_lossless.oga", mime: "audio/ogg"},
@@ -108,6 +105,14 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		return
 	}
 	// 封面任务：取视频首帧生成 1:1 封面（批量补齐历史 MV 用）
+	if payload.Variant == "hls" {
+		if err := s.packageStream(ctx, payload); err != nil {
+			_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
+		} else {
+			_ = s.store.FinishJob(ctx, job.ID, "succeeded", "")
+		}
+		return
+	}
 	if payload.Variant == "cover" {
 		if !media.FFmpegAvailable() {
 			_ = s.store.FinishJob(ctx, job.ID, "canceled", "环境没有 ffmpeg")
@@ -147,7 +152,7 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 	if !payload.Force {
 		if entry, err := s.store.GetEntry(ctx, payload.EntryID); err == nil {
 			for _, rel := range entry.Relations {
-				// 同档源音频不代表已有播放副本，尤其是 FLAC 源的 Ogg 任务。
+				// 同档源音频不代表已有播放副本，源音轨只供下载。
 				if target.kind == "audio" && rel.Source != "transcoded" {
 					continue
 				}
@@ -159,29 +164,8 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		}
 	}
 
-	// 源文件本身已满足这一档（浏览器可直接播放、分辨率不高于目标、码率也低于上限）时不必重编码：
-	// 播放端在没有该档产物时会回退到原始文件，画质更好且省一次有损转码。
-	// 注意：高码率的 1080p 源不满足这些条件（码率超上限），因此仍会被转成新码率。
-	if !payload.Force {
-		if skip, reason := canUseSourceAsVariant(srcFile, target); skip {
-			_ = s.store.FinishJob(ctx, job.ID, "succeeded", reason)
-			s.log.Info("源文件已满足该档位，跳过转码", "entry", payload.EntryID,
-				"variant", payload.Variant, "reason", reason)
-			return
-		}
-	}
-
-	// FLAC 源：转码产物一律用 Ogg 容器（有损档 → Ogg Vorbis，无损/Hi-Res 档 → Ogg FLAC）
-	useOgg := target.kind == "audio" && isFlacSource(srcFile)
+	// 每个播放档位都要有独立副本；禁止用上传的原声代替。
 	fileName, mimeType := target.fileName, target.mime
-	if useOgg && target.quality != "lossless_ogg" {
-		if target.flacBits > 0 {
-			fileName = strings.TrimSuffix(target.fileName, ".flac") + ".oga"
-		} else {
-			fileName = strings.TrimSuffix(target.fileName, ".m4a") + ".ogg"
-		}
-		mimeType = "audio/ogg"
-	}
 	tmp, err := os.CreateTemp(s.uploadTmp, "tc-*"+extOf(fileName))
 	if err != nil {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
@@ -195,10 +179,8 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 	switch {
 	case target.kind == "audio" && target.quality == "lossless_ogg":
 		err = media.TranscodeAudioToOgg(ctx, srcPath, tmpPath)
-	case target.kind == "audio" && target.flacBits > 0:
-		err = media.TranscodeAudioToFlac(ctx, srcPath, tmpPath, target.flacBits, target.flacRate, useOgg)
-	case target.kind == "audio" && useOgg:
-		err = media.TranscodeAudioToOggVorbis(ctx, srcPath, tmpPath, target.bitrate)
+	case target.kind == "audio" && target.flac:
+		err = media.TranscodeAudioToFlac(ctx, srcPath, tmpPath, target.quality == "hires" || inferQualityOf(srcFile) == "lossless")
 	case target.kind == "audio":
 		err = media.TranscodeAudio(ctx, srcPath, tmpPath, target.bitrate)
 	default:
@@ -217,25 +199,14 @@ func (s *Server) processTranscodeJob(ctx context.Context, job store.Job) {
 		_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
 		return
 	}
-	if payload.Force && target.quality == "" {
-		// 视频档位：同角色可能只有一条（唯一索引），先摘掉旧的再挂新的
-		if err := s.store.DeleteEntryRelationsByRole(ctx, payload.EntryID, target.role); err != nil {
-			_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
-			return
-		}
-	}
-	relationNote := ""
-	if err := s.store.AddRelation(ctx, payload.EntryID, store.NewRelation{
-		FileID: file.ID, Role: target.role, Quality: target.quality, Source: "transcoded",
+	if err := s.store.PublishVariant(ctx, payload.EntryID, payload.FileID, store.NewRelation{
+		FileID: file.ID, Role: target.role, Quality: target.quality,
 	}); err != nil {
-		if !errors.Is(err, store.ErrConflict) {
-			_ = s.store.FinishJob(ctx, job.ID, "failed", err.Error())
-			s.log.Warn("转码关联写入失败", "entry", payload.EntryID, "err", err)
-			return
-		}
-		relationNote = "已存在同类版本（本次转码结果未写入关联）"
+		_ = s.store.FinishJob(ctx, job.ID, "failed", "发布播放副本失败: "+err.Error())
+		return
 	}
-	_ = s.store.FinishJob(ctx, job.ID, "succeeded", relationNote)
+	_ = s.store.FinishJob(ctx, job.ID, "succeeded", "")
+	s.enqueueTranscode(ctx, payload.EntryID, file.ID, "hls")
 	s.log.Info("转码完成", "entry", payload.EntryID, "variant", payload.Variant,
 		"size", file.SizeBytes, "dur_ms", time.Since(start).Milliseconds())
 }
@@ -246,7 +217,8 @@ func (s *Server) enqueueTranscode(ctx context.Context, entryID, fileID string, v
 }
 
 // enqueueTranscodeForce 是 enqueueTranscode 的带 force 版本。
-func (s *Server) enqueueTranscodeForce(ctx context.Context, entryID, fileID string, force bool, variants ...string) {
+func (s *Server) enqueueTranscodeForce(ctx context.Context, entryID, fileID string, force bool, variants ...string) int {
+	queued := 0
 	for _, v := range variants {
 		quality := ""
 		if t, ok := transcodeTargets[v]; ok && t.kind == "audio" && t.quality != "" && t.quality != "lossless_ogg" {
@@ -256,9 +228,11 @@ func (s *Server) enqueueTranscodeForce(ctx context.Context, entryID, fileID stri
 			EntryID: entryID, FileID: fileID, Variant: v, Force: force,
 		}); err != nil {
 			s.log.Warn("转码任务入队失败", "entry", entryID, "variant", v, "err", err)
+		} else {
+			queued++
 		}
 	}
-	if len(variants) > 0 && s.transcodeKick != nil {
+	if queued > 0 && s.transcodeKick != nil {
 		// 只保留一个「待唤醒」的协程：批量重转时不会一下子起上千个 goroutine
 		if s.transcodeKickPending.CompareAndSwap(false, true) {
 			go func() {
@@ -267,6 +241,7 @@ func (s *Server) enqueueTranscodeForce(ctx context.Context, entryID, fileID stri
 			}()
 		}
 	}
+	return queued
 }
 
 func extOf(name string) string {
@@ -278,54 +253,6 @@ func extOf(name string) string {
 	return ""
 }
 
-// canUseSourceAsVariant 判断源文件能否直接当作该档位的产物使用（省掉一次有损重编码）。
-// 条件：浏览器可直接播放 + 分辨率不高于目标 + 码率不高于目标上限。
-func canUseSourceAsVariant(src store.File, target transcodeTarget) (bool, string) {
-	codec := strings.ToLower(derefStr(src.Codec))
-
-	if target.kind == "video" {
-		if codec != "h264" || !strings.Contains(strings.ToLower(src.MimeType), "mp4") {
-			return false, ""
-		}
-		if src.Height == nil || src.Width == nil || *src.Height == 0 {
-			return false, ""
-		}
-		if *src.Height > int64(target.maxH) {
-			return false, ""
-		}
-		// 码率未知时保守地认为不满足（避免把超大文件当成低码率档）
-		if target.maxKbps > 0 && (src.BitrateKbps == nil || *src.BitrateKbps <= 0 ||
-			*src.BitrateKbps > int64(target.maxKbps)) {
-			return false, ""
-		}
-		return true, "源视频已是 h264/mp4 且分辨率与码率均不超过该档"
-	}
-
-	// 音频：码率不高于目标即可直接用
-	if codec != "aac" && codec != "mp3" && codec != "opus" && codec != "vorbis" {
-		return false, ""
-	}
-	// 无损/Hi-Res 档一律重编码（源不可能是同规格产物）
-	if target.flacBits > 0 {
-		return false, ""
-	}
-	limit := 0
-	switch target.bitrate {
-	case "320k":
-		limit = 320
-	case "192k":
-		limit = 192
-	case "128k":
-		limit = 128
-	case "98k":
-		limit = 98
-	}
-	if limit == 0 || src.BitrateKbps == nil || *src.BitrateKbps <= 0 || *src.BitrateKbps > int64(limit) {
-		return false, ""
-	}
-	return true, "源音频已是通用编码且码率不高于该档"
-}
-
 // tierVariant 把音质档位映射到转码变体名。
 var tierVariant = map[string]string{
 	"fluent":   "audio_fluent",
@@ -335,11 +262,8 @@ var tierVariant = map[string]string{
 	"hires":    "audio_hires",
 }
 
-// transcodeVariantsForSourceTier 返回某个源音质需要转码生成的变体（从高到低）。
-// 规则见 media.TranscodeTiersForSourceWithFlac：除低档副本外，Hi-Res 源还生成同档副本。
-// FLAC 源额外把自身档位转一份 OGG（无损/Hi-Res → Ogg FLAC；有损档 → Ogg Vorbis）。
-func transcodeVariantsForSourceTier(sourceTier string, flacSource bool) []string {
-	tiers := media.TranscodeTiersForSourceWithFlac(sourceTier, flacSource)
+func transcodeVariantsForSourceTier(sourceTier string) []string {
+	tiers := media.TranscodeTiersForSource(sourceTier)
 	out := make([]string, 0, len(tiers))
 	for _, tier := range tiers {
 		if v, ok := tierVariant[tier]; ok {
@@ -350,16 +274,15 @@ func transcodeVariantsForSourceTier(sourceTier string, flacSource bool) []string
 }
 
 // enqueueAudioLadder 按源档位把需要转码的下级档位全部入队。
-func (s *Server) enqueueAudioLadder(ctx context.Context, entryID, fileID, sourceTier string, force, flacSource bool) int {
-	variants := transcodeVariantsForSourceTier(sourceTier, flacSource)
+func (s *Server) enqueueAudioLadder(ctx context.Context, entryID, fileID, sourceTier string, force bool) int {
+	variants := transcodeVariantsForSourceTier(sourceTier)
 	if len(variants) == 0 {
 		return 0
 	}
-	s.enqueueTranscodeForce(ctx, entryID, fileID, force, variants...)
-	return len(variants)
+	return s.enqueueTranscodeForce(ctx, entryID, fileID, force, variants...)
 }
 
-// isFlacSource 判断源文件是否是 FLAC（转码产物要用 Ogg 容器）。
+// isFlacSource 判断源文件是否是 FLAC。
 func isFlacSource(f store.File) bool {
 	if strings.EqualFold(derefStr(f.Codec), "flac") {
 		return true

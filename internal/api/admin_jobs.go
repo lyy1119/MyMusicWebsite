@@ -110,6 +110,9 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 
 // transcodeVariantLabel 把转码变体名转成管理台可读的目标描述。
 func transcodeVariantLabel(variant string) string {
+	if variant == "hls" {
+		return "生成 HLS（M3U8）"
+	}
 	if variant == "cover" {
 		return "视频首帧封面"
 	}
@@ -119,8 +122,8 @@ func transcodeVariantLabel(variant string) string {
 	}
 	if target.kind == "audio" {
 		label := qualityLabelOf(target.quality)
-		if target.flacBits > 0 {
-			return fmt.Sprintf("%s（FLAC %dbit/%gkHz）", label, target.flacBits, float64(target.flacRate)/1000)
+		if target.flac {
+			return label + "（FLAC）"
 		}
 		if target.bitrate != "" {
 			return fmt.Sprintf("%s（%s）", label, target.bitrate)

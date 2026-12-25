@@ -58,7 +58,7 @@ describe('filterQualities', () => {
 describe('audioQualityOptions', () => {
   it('不限制时列出全部档位，且不再有「自动」', () => {
     const values = audioQualityOptions(audioTrack()).map((o) => o.value);
-    expect(values).toEqual(['hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent', 'original']);
+    expect(values).toEqual(['hires', 'lossless', 'lossless_ogg', 'hq', 'standard', 'fluent']);
   });
 
   it('被关闭的档位不出现在菜单里', () => {
@@ -126,11 +126,11 @@ describe('默认码率选择', () => {
 });
 
 describe('原声档位', () => {
-  it('原声出现在菜单里，但不参与默认选档（available）', () => {
+  it('菜单与默认选档都排除原声', () => {
     const track: QualitySource = { qualities: ['hq', 'standard', 'fluent', 'original'] };
     expect(availableAudioQualities(track)).toEqual(['hq', 'standard', 'fluent']);
     const labels = audioQualityOptions(track).map((o) => o.label);
-    expect(labels).toEqual(['高品质', '标准', '流畅', '原声']);
+    expect(labels).toEqual(['高品质', '标准', '流畅']);
   });
 
   it('默认档位缺失时取可用最高档（不会回退到原声）', () => {

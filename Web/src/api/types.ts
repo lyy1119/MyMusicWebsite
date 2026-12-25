@@ -150,6 +150,7 @@ export interface AllowedQualities {
 }
 
 export interface MediaEntrySummary {
+  hls?: Record<string, string>;
   id: string;
   kind: EntryKind;
   title: string;

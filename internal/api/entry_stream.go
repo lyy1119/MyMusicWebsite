@@ -35,6 +35,10 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	}
 	wantQuality := normalizeQuality(wantKind, r.URL.Query().Get("quality"))
 
+	if wantKind == "audio" && wantQuality == "original" {
+		writeProblem(w, http.StatusForbidden, "原声仅供下载", "请选择播放副本")
+		return
+	}
 	// 上传者可以关掉某些画质：这里严格校验，绕不过去（直接改 URL 也一样）
 	if wantQuality != "" && !entryAllowsQuality(e, wantKind, wantQuality) {
 		writeProblem(w, http.StatusForbidden, "该画质已关闭",
@@ -43,128 +47,51 @@ func (s *Server) handleEntryStream(w http.ResponseWriter, r *http.Request) {
 	}
 	restricted := kindRestricted(e, wantKind)
 
-	// 视频选路：quality=fluent 取低码率网页版；其余优先网页通用版，最后回退原始文件
-	roleWanted := "video"
-	if wantKind == "video" {
-		prefer := []string{"video_web", "video"}
-		switch wantQuality {
-		case "fluent", "low":
-			prefer = []string{"video_web_low", "video_web_720", "video_web", "video"}
-		case "medium", "720":
-			prefer = []string{"video_web_720", "video_web", "video"}
-		case "original":
-			prefer = []string{"video"}
-		}
-		foundRole := false
-		for _, role := range prefer {
-			for i := range e.Relations {
-				rel := &e.Relations[i]
-				if rel.Role != role {
-					continue
-				}
-				// 「自动」档位也要遵守白名单：被关掉的档位直接跳过
-				if restricted && !entryAllowsQuality(e, "video", relationQualityKey(rel)) {
-					continue
-				}
-				roleWanted = role
-				foundRole = true
-				break
-			}
-			if foundRole {
-				break
-			}
-		}
-		if !foundRole {
-			if restricted {
-				writeProblem(w, http.StatusForbidden, "该画质已关闭",
-					"上传者未开放任何可播放的清晰度")
-				return
-			}
-			writeProblem(w, http.StatusNotFound, "没有可播放的视频文件", "")
-			return
-		}
-	}
-
-	// 音频：没指定音质时优先返回转码后的网页兜底版本（Chrome 对 24bit/96k FLAC 支持不稳），
-	// 指定了 quality 才按用户要求取对应档位（比如 Firefox 想要原始无损）。
-	if wantKind == "audio" && wantQuality == "" {
-		// 默认优先 AAC 高品质（兼容性最好），其次 Ogg 无损、标准、流畅，最后任意转码产物
-		preferred := []string{"hq", "lossless_ogg", "standard", "fluent"}
-		var webFallback *store.Relation
-		for _, want := range preferred {
-			// 被上传者关掉的档位不能作为「自动」的兜底
-			if restricted && !entryAllowsQuality(e, "audio", want) {
-				continue
-			}
-			for i := range e.Relations {
-				rel := &e.Relations[i]
-				if rel.Role == "audio" && rel.Source == "transcoded" && derefStr(rel.Quality) == want {
-					webFallback = rel
-					break
-				}
-			}
-			if webFallback != nil {
-				break
-			}
-		}
-		if webFallback == nil {
-			for i := range e.Relations {
-				rel := &e.Relations[i]
-				if rel.Role != "audio" || rel.Source != "transcoded" {
-					continue
-				}
-				if restricted && !entryAllowsQuality(e, "audio", relationQualityKey(rel)) {
-					continue
-				}
-				webFallback = rel
-				break
-			}
-		}
-		if webFallback != nil {
-			s.serveRelation(w, r, webFallback, settings)
-			return
-		}
-	}
-
 	var chosen *store.Relation
-	if wantKind == "audio" && wantQuality != "" {
-		// 音频指定档位：精确匹配优先（同档既有原声又有转码产物时给转码产物）；
-		// 没有该档位则回退到可用最高档，「原声」不参与默认选路。
+	if wantKind == "audio" {
+		if wantQuality == "" {
+			wantQuality = "hq"
+		}
+		if restricted && !entryAllowsQuality(e, "audio", wantQuality) {
+			wantQuality = ""
+		}
 		chosen = pickAudioRelation(e, wantQuality, restricted)
 	} else {
-		var fallback *store.Relation
-		for i := range e.Relations {
-			rel := &e.Relations[i]
-			if wantKind == "audio" && rel.Role != "audio" {
-				continue
-			}
-			if wantKind == "video" && rel.Role != roleWanted {
-				continue
-			}
-			if restricted && !entryAllowsQuality(e, wantKind, relationQualityKey(rel)) {
-				continue
-			}
-			if rel.Quality != nil && wantQuality != "" && *rel.Quality == wantQuality {
-				chosen = rel
-				break
-			}
-			if wantQuality == "" && rel.IsPrimary && chosen == nil {
-				chosen = rel
-			}
-			if fallback == nil {
-				fallback = rel
-			}
-		}
-		if chosen == nil {
-			chosen = fallback
-		}
+		chosen = pickVideoRelation(e, wantQuality)
 	}
 	if chosen == nil {
-		writeProblem(w, http.StatusNotFound, "没有可播放的文件", "")
+		if restricted {
+			writeProblem(w, http.StatusForbidden, "没有开放的播放档位", "")
+			return
+		}
+		writeProblem(w, http.StatusNotFound, "暂无播放副本", "请先生成可用档位")
 		return
 	}
-
 	s.serveRelation(w, r, chosen, settings)
+}
+
+func pickVideoRelation(e store.Entry, q string) *store.Relation {
+	prefer := []string{"high", "original"}
+	switch q {
+	case "fluent":
+		prefer = []string{"fluent", "medium", "high", "original"}
+	case "medium":
+		prefer = []string{"medium", "high", "original"}
+	case "original":
+		prefer = []string{"original"}
+	}
+	for _, key := range prefer {
+		if !entryAllowsQuality(e, "video", key) {
+			continue
+		}
+		for i := range e.Relations {
+			r := &e.Relations[i]
+			if r.Role != "audio" && relationQualityKey(r) == key {
+				return r
+			}
+		}
+	}
+	return nil
 }
 
 // serveRelation 以 Range 方式输出关联文件。

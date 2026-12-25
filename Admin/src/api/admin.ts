@@ -69,6 +69,11 @@ export async function triggerGc(): Promise<GcResponse> {
   return data;
 }
 
+export async function generateHls(ids: string[]): Promise<{ queued: number; entries: number }> {
+  const { data } = await api.post<{ queued: number; entries: number }>('/admin/maintenance/hls', { ids });
+  return data;
+}
+
 /** 转码/重转（后台执行），返回入队数量与涉及条目数；传 ids 时只处理这些条目。 */
 export async function triggerTranscode(
   force = false,
