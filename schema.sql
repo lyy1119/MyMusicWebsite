@@ -280,7 +280,7 @@ CREATE TABLE IF NOT EXISTS media_relations (
 );
 
 -- 同一实体每种音质（按 source 区分）仅一条：
--- Hi-Res 源会同时存在「原声（upload）」与「1500kbps 转码（transcoded）」两条 hires
+-- 新源音轨只标记 original，旧库仍允许同档源关联与播放副本共存。
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_audio ON media_relations(entry_id, quality, source) WHERE role = 'audio';
 -- 视频各版本、歌词、封面各尺寸分别仅一条
 CREATE UNIQUE INDEX IF NOT EXISTS ux_relations_single ON media_relations(entry_id, role)

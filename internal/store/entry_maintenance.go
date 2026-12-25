@@ -26,7 +26,7 @@ func (s *Store) EntriesNeedingWebVideo(ctx context.Context) ([]Entry, error) {
 	return out, rows.Err()
 }
 
-// EntriesNeedingWebAudio 找出「无损/Hi-Res 但还没有 AAC 兜底版本」的歌曲条目。
+// EntriesNeedingWebAudio 找出有源音轨、尚无播放副本的歌曲条目。
 func (s *Store) EntriesNeedingWebAudio(ctx context.Context) ([]Entry, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+entryColumns+` FROM media_entries e
 		WHERE e.deleted_at IS NULL AND e.kind = 'song'

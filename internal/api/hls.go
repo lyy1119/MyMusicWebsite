@@ -35,9 +35,11 @@ func (s *Server) packageStream(ctx context.Context, p transcodePayload) error {
 		return err
 	}
 	var file store.File
+	var bitrate string
 	for _, r := range entry.Relations {
 		if r.File.ID == p.FileID && streamVariant(r) != "" {
 			file = r.File
+			bitrate = transcodeTargets[tierVariant[relationQualityKey(&r)]].bitrate
 			break
 		}
 	}
@@ -57,7 +59,7 @@ func (s *Server) packageStream(ctx context.Context, p transcodePayload) error {
 	if codec == "" && isFlacSource(file) {
 		codec = "flac"
 	}
-	if err := media.PackageHLS(ctx, src, tmp, file.Kind, codec); err != nil {
+	if err := media.PackageHLS(ctx, src, tmp, file.Kind, codec, bitrate); err != nil {
 		return err
 	}
 	manifest := filepath.Join(tmp, "index.m3u8")

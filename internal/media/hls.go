@@ -10,7 +10,7 @@ import (
 
 // PackageHLS 产物仅含相对 URI。FFmpeg 在私有临时目录中同时创建清单和分片文件。
 // 不传递标题、内嵌封面或输入文件名，避免泄漏元数据和影响首片加载。
-func PackageHLS(ctx context.Context, src, dir, kind, codec string) error {
+func PackageHLS(ctx context.Context, src, dir, kind, codec, bitrate string) error {
 	bin := ffmpegPath()
 	if bin == "" {
 		return ErrFFmpegUnavailable
@@ -27,7 +27,10 @@ func PackageHLS(ctx context.Context, src, dir, kind, codec string) error {
 			args = append(args, "-c:a", "copy")
 		default:
 			// 旧 Vorbis 等副本保留原文件，单独生成网页兼容的 HLS 音轨。
-			args = append(args, "-c:a", "aac", "-ar", "48000", "-b:a", "320k")
+			if bitrate == "" {
+				return fmt.Errorf("无法无损封装音轨 %q，保留原播放副本", codec)
+			}
+			args = append(args, "-c:a", "aac", "-ar", "48000", "-b:a", bitrate)
 		}
 	}
 	args = append(args, "-strict", "-2", "-f", "hls", "-hls_segment_type", "fmp4", "-hls_flags", "single_file",

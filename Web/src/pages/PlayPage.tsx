@@ -185,7 +185,7 @@ function PlaybackView() {
 
   /* ---------------------- 派生值 ---------------------- */
 
-  const qualities = entry?.qualities ?? [];
+  const qualities = (entry?.qualities ?? []).filter((q) => q !== 'original');
   const quality = pickQuality(qualities);
 
   const durationSec = storeActive ? player.duration : 0;
@@ -208,6 +208,7 @@ function PlaybackView() {
     () => qualityOptions(trackForQuality, videoMode ? 'video' : 'audio'),
     [trackForQuality, videoMode],
   );
+  const noAudio = !videoMode && !playing && qualityChoices.length === 0;
   const activeQuality = storeActive ? player.quality : null;
 
   const queueLength = player.queue.length;
@@ -315,6 +316,7 @@ function PlaybackView() {
         className="player__btn player__btn--main"
         aria-label={playing ? '暂停' : '播放'}
         aria-pressed={playing}
+        disabled={noAudio}
         onClick={handleMainButton}
       >
         <Icon name={playing ? 'pause' : 'play'} size={30} filled />
@@ -499,7 +501,8 @@ function PlaybackView() {
             )}
             {entry.kind === 'mv' && <span className="tag tag--accent">MV</span>}
             {entry.visibility === 'shared' && <span className="tag">仅用户</span>}
-            {entry.qualities.map((item) => (
+            {noAudio && <span role="status">暂无可播放音质，请联系上传者生成或开放播放副本。</span>}
+            {qualities.map((item) => (
               <span key={item} className={`tag${item === quality ? ' tag--strong' : ''}`}>
                 {qualityLabel(item)}
               </span>

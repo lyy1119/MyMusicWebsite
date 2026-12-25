@@ -22,7 +22,7 @@ type transcodePayload struct {
 	Force bool `json:"force"`
 }
 
-// 转码变体的目标参数，对齐 Readme 1.3 的音质/清晰度阶梯。
+// 转码变体的目标参数，详见 docs/architecture/audio-quality.md。
 type transcodeTarget struct {
 	kind     string // audio | video
 	role     string

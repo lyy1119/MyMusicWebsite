@@ -20,7 +20,7 @@ flowchart TD
 
 ### 逻辑条目与物理文件
 
-`media_entries` 是歌曲或 MV，`files` 是按 SHA-256 去重的实际文件，`media_relations` 通过角色、档位和来源连接两者。同一作品可同时引用源文件、转码副本、三种尺寸的封面和歌词。一个文件也可被多个作品引用。原声是选源时使用的虚拟档位。不要把媒体条目 ID 当作物理文件 ID。
+`media_entries` 是歌曲或 MV，`files` 是按 SHA-256 去重的实际文件，`media_relations` 通过角色、档位和来源连接两者。同一作品可同时引用源文件、转码副本、三种尺寸的封面和歌词。一个文件也可被多个作品引用。源音轨使用 original 标签，只用于下载。media_streams 关联播放副本和 HLS 文件。不要把媒体条目 ID 当作物理文件 ID。
 
 | 数据域 | 表 |
 | --- | --- |
@@ -58,7 +58,7 @@ flowchart TD
 
 ## 上传与处理
 
-最近核实于 2026-12-24
+最近核实于 2026-12-26
 
 [共享上传协议](../../Shared/upload.ts) 统一文件类型提示、直传表单、tus 元数据、令牌刷新检查和结果轮询。每端注入自己的会话与刷新方法。请求头只写一次 Authorization，避免同名头合并导致鉴权失败。
 
@@ -66,7 +66,7 @@ flowchart TD
 - [管理台](../../Admin/src/api/files.ts) 使用 8 MiB 分片和 PATCH，暂停后保留上传地址，继续时可用 HEAD 获取偏移。[上传任务](../../Admin/src/hooks/useUploadJob.ts) 管理进度、取消与可选的自动建条目。
 - 回归时分别上传 32 MiB 及略大的文件，确认前者直传、后者分片。分别在传输和服务端收尾时取消，确认能再次开始上传，旧进度不能覆盖新任务。
 
-音质区间、FLAC 的 Ogg 副本、默认选档和旧文件补齐见[音质判定、播放与下载](audio-quality.md)。
+音质区间、单文件 HLS 封装、默认选档和旧文件补齐见[音质判定、播放与下载](audio-quality.md)。
 
 ```mermaid
 flowchart TD
@@ -82,14 +82,14 @@ flowchart TD
 
 1. 两端均以 32 MiB 为直传上限，更大的文件通过服务端内嵌的 tusd 上传。分片发送完毕后，等待服务端返回文件记录。
 2. 服务端计算摘要、检查去重与配额，探测元数据并建立文件记录。提交作品时挂载文件，可提取封面、拆分音轨并建立关联。一个歌曲可通过 `entry_mv_links` 挂载多个 MV。
-3. [后台任务](../../internal/api/worker.go) 串行执行转码，调用[音频](../../internal/media/audio.go)或[视频](../../internal/media/video.go)处理函数。检查 `transcodeTargets`、`isFlacSource` 和 `TranscodeTiersForSourceWithFlac` 决定实际档位。自动转码开关与管理员手动补齐、强制重转是不同入口。换源保留旧派生关联，必要时重转并检查实际播放文件。
+3. [后台任务](../../internal/api/worker.go) 串行执行转码，调用[音频](../../internal/media/audio.go)或[视频](../../internal/media/video.go)处理函数。检查 `transcodeTargets`、`TranscodeTiersForSource` 决定实际档位。自动转码开关与管理员手动补齐、强制重转是不同入口。换源保留旧派生关联，必要时重转并检查实际播放文件。
 4. 播放与下载按角色、档位及来源选文件。媒体通过 HTTP Range 读取。更新音质逻辑时同时检查后端选择、主站菜单、下载选项和用户默认值。
 
 | 档位 | 输出或用途 |
 | --- | --- |
-| fluent / standard / hq | 98 / 192 / 320 kbps，通常 AAC，FLAC 源走 Ogg Vorbis |
-| lossless / hires | FLAC 16 bit / 44.1 kHz 与 24 bit / 48 kHz，FLAC 源使用 Ogg FLAC |
-| lossless_ogg / original | 兼容历史档位 / 直接选择源文件 |
+| fluent / standard / hq | 98 / 192 / 320 kbps，AAC/M4A |
+| lossless / hires | FLAC，同档保留源采样规格，Hi-Res 降档为 16 bit / 44.1 kHz |
+| lossless_ogg / original | 兼容历史档位 / 原声只供下载 |
 | video_web / video_web_720 / video_web_low | 1080p / 720p / 480p，原画使用 video 关联 |
 
 ### 响度平衡
