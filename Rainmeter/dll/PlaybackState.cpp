@@ -179,7 +179,7 @@ BridgeService::View BridgeService::Snapshot() {
                      ? EstimatePosition(positionMs, durationMs, rate, playState, anchorClockMs, now)
                      : std::min(positionMs, durationMs > 0 ? durationMs : positionMs);
   v.durationMs = durationMs;
-  if (v.fresh && !lines.empty() && playState != "idle") {
+  if (v.fresh && !lines.empty() && playState != "idle" && playState != "ended") {
     // 二分查找最后一个 atMs <= 当前位置
     int lo = 0, hi = (int)lines.size() - 1, found = -1;
     while (lo <= hi) {

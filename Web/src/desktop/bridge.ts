@@ -64,8 +64,15 @@ function buildPlayback(): DesktopPlayback {
   const hasTrack = snap.current != null;
   const durationMs = Math.max(1, Math.round((snap.duration || 0) * 1000));
   const positionMs = clampPosition(Math.round(getCurrentTime() * 1000), durationMs);
+  // ended：单曲播放 / 列表播到末尾后停住，插件据此显示占位文字，不再按 0 秒位置匹配歌词
+  let state: DesktopPlayback['state'] = 'idle';
+  if (hasTrack) {
+    if (snap.playing) state = 'playing';
+    else if (snap.ended) state = 'ended';
+    else state = 'paused';
+  }
   return {
-    state: hasTrack ? (snap.playing ? 'playing' : 'paused') : 'idle',
+    state,
     positionMs,
     durationMs,
     rate: 1,
@@ -113,7 +120,8 @@ function sendSnapshot(): void {
     lyrics: {
       revision: lyricRevision,
       status: lyricStatus,
-      lines: lyricStatus === 'ready' ? lines : [],
+      // loading 时保留上一首的歌词，避免切歌瞬间显示占位；结果不可用或出错时才清空
+      lines: lyricStatus === 'unavailable' || lyricStatus === 'error' ? [] : lines,
     },
     playback,
   };
@@ -161,7 +169,7 @@ function loadLyricsFor(trackId: string, epoch: number): void {
   lyricAbort = controller;
   lyricRequestId += 1;
   const requestId = lyricRequestId;
-  lyricLines = [];
+  // 先保留上一首的歌词，等新歌词到达或确认不可用再替换，避免切歌瞬间的占位闪烁
   lyricStatus = 'loading';
   sendSnapshot();
 
@@ -213,7 +221,7 @@ function syncTrack(force = false): void {
   // 播放/暂停变化：立即通知（不等待周期校准）
   const playing = snap.playing;
   if (lastPlaying !== null && lastPlaying !== playing) {
-    sendState(playing ? 'playing' : 'pause');
+    sendState(playing ? 'playing' : snap.ended ? 'ended' : 'pause');
   }
   lastPlaying = playing;
 }

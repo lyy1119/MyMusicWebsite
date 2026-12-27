@@ -106,7 +106,7 @@ PLUGIN_EXPORT double Update(void* data) {
   BridgeService::View v = g_service.Snapshot();
   const std::wstring& field = measure->field;
   auto eq = [&](const wchar_t* name) { return _wcsicmp(field.c_str(), name) == 0; };
-  bool unavailable = !v.fresh || !v.hasLyrics || v.playback == "idle";
+  bool unavailable = !v.fresh || !v.hasLyrics || v.playback == "idle" || v.playback == "ended";
 
   if (eq(L"CurrentLyric")) {
     measure->value = unavailable ? std::wstring(kPlaceholder) : v.cur;

@@ -55,6 +55,8 @@ export interface PlayerSnapshot {
   playing: boolean;
   /** 当前播放位置（秒） */
   currentSec: number;
+  /** 当前曲目已播放结束并停在队列末尾（仅单曲播放 / 列表播放停住时置真） */
+  ended: boolean;
   /** 媒体时长（秒）；元数据未就绪时退回条目记录时长 */
   duration: number;
   error: string | null;

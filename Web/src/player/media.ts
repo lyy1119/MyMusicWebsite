@@ -102,5 +102,5 @@ export function seek(seconds: number): void {
   } catch {
     return;
   }
-  update({ currentSec: target });
+  update({ currentSec: target, ended: false });
 }

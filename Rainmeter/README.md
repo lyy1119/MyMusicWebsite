@@ -31,6 +31,9 @@ Rainmeter/
 桥接模块挂在应用根部，切到任何页面（或后台播放）都持续同步。
 没有打开网页、没有歌词或没有播放时，皮肤显示占位文字 `rainmeter歌词组件`。
 
+播放结束（单曲播放 / 列表播放停在结尾）时，网页发送 `ended` 状态，皮肤显示占位文字；
+切歌加载歌词期间会保留上一首的歌词，新歌词到达或确认不可用后才替换，避免占位闪烁。
+
 ## 二、皮肤配置（连接密钥保存在皮肤文件里）
 
 编辑 `skin/MyMusicLyrics/Lyrics.ini` 的 `[Variables]`：
@@ -61,7 +64,7 @@ Measure 都有），第一个 Reload 或 `Config=1` 的 Measure 决定全局配�
 | `PreviousLyric` / `NextLyric` | 上一句 / 下一句 |
 | `Title` / `Artist` / `Album` | 曲目信息 |
 | `ConnectionState` | `connected` / `stale` / `disconnected` |
-| `PlaybackState` | `playing` / `paused` / `idle` 等 |
+| `PlaybackState` | `playing` / `paused` / `ended` / `idle` 等（`ended` 时显示占位文字） |
 | `PositionMs` / `DurationMs` | 播放位置 / 时长（毫秒） |
 | `HasLyrics` | 1 / 0 |
 | `CurrentLineIndex` | 当前歌词行索引（未匹配时 -1） |
@@ -124,4 +127,7 @@ CI：主工作流 `.github/workflows/build.yml` 的 `rainmeter` 任务在 `windo
 - 握手：`hello {v:1, pairingToken}` → `welcome {sessionId}`
 - 快照：`snapshot {seq, trackEpoch, track{id,title,artist,album}, lyrics{revision,status,lines[{atMs,texts[]}]}, playback{state,positionMs,durationMs,rate}}`
 - 校准：`state {seq, trackEpoch, trackId, playback, reason}`（网页约 500ms 一次；暂停/切歌/跳转立即发送）
+- 播放状态：`playback.state` 为 `playing` / `paused` / `ended` / `idle`。`ended` 表示单曲播放或列表播到末尾后停住，
+  插件把它当作不可用并显示占位文字；切歌加载歌词时 `snapshot.lyrics.status = loading` 仍带上一首的时间轴，
+  到达新歌词（`ready`）或确认不可用（`unavailable`）后才替换或清空
 - 插件按本机单调时钟外推播放位置，二分查找当前歌词；15 秒无更新视为失联（`stale`）
