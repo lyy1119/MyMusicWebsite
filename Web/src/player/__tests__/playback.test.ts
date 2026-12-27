@@ -123,6 +123,31 @@ describe('播放器调度与音频图', () => {
     expect(gain.value).toBe(0.25);
   });
 
+  it('单曲播放 / 列表播放到末尾置 ended，拖动或重新起播后复位', async () => {
+    const p = await import('../index');
+    const entries = [song('a'), song('b')];
+    p.setQueue(toPlayQueue(entries), 0);
+    p.playTrack(entries[0]);
+    p.setRepeatMode('single');
+    audio.currentTime = 10;
+    audio.dispatchEvent(new Event('ended'));
+    expect(p.getSnapshot()).toMatchObject({ playing: false, ended: true, currentSec: 0 });
+    expect(p.getSnapshot().current?.id).toBe('a');
+
+    p.seek(3);
+    expect(p.getSnapshot()).toMatchObject({ ended: false, currentSec: 3 });
+
+    p.setQueue(toPlayQueue([entries[1]]), 0);
+    p.goToIndex(0);
+    p.setRepeatMode('sequential');
+    audio.currentTime = 10;
+    audio.dispatchEvent(new Event('ended'));
+    expect(p.getSnapshot()).toMatchObject({ playing: false, ended: true, currentSec: 0 });
+
+    p.playTrack(entries[0]);
+    expect(p.getSnapshot()).toMatchObject({ ended: false, current: { id: 'a' } });
+  });
+
   it.each(['next', 'pause', 'resetForAccountSwitch'] as const)('延迟详情不能覆盖 %s', async action => {
     const p = await import('../index');
     let resolve!: (entry: MediaEntry) => void;

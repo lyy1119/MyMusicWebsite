@@ -21,7 +21,9 @@
 namespace lyrics {
 
 inline constexpr const wchar_t* kPlaceholder = L"rainmeter歌词组件";
-const long long kStaleMs = 15000;  // 超过这么久没收到状态就视为失联
+const long long kStaleMs = 15000;  // 超过这么久没收到状态就视为状态过期（连接仍存活，保留最后歌词）
+const long long kPingIntervalMs = 5000;   // 插件主动发送 WebSocket ping 的间隔
+const long long kPongTimeoutMs = 15000;   // 这么久没收到任何帧（含 pong）就认为连接已断
 const size_t kMaxFrame = 256 * 1024;
 
 inline long long NowSteadyMs() {
@@ -105,6 +107,7 @@ struct BridgeService {
   // ---------------- 读状态（供 measure 调用） ----------------
 
   struct View {
+    bool connected = false;
     bool fresh = false;
     bool hasTrack = false;
     bool hasLyrics = false;

@@ -39,7 +39,7 @@ function haltPlaybackKeepQueue(): void {
   } catch {
     // 忽略
   }
-  update({ currentSec: 0 });
+  update({ currentSec: 0, ended: false });
   pending.seekSec = null;
   setMediaPlaybackState('paused');
   try {
@@ -146,6 +146,7 @@ function startTrack(track: PlayerTrack, opts?: PlayOptions): void {
     queue: cacheTrack(track),
     mode,
     playing: false,
+    ended: false,
     currentSec: opts?.restore ? pending.seekSec ?? 0 : 0,
     duration: Math.max(0, (track.durationMs ?? 0) / 1000),
     error: null,
@@ -256,6 +257,7 @@ function haltPlayback(opts?: { report?: boolean }): void {
     current: null,
     mode: 'audio',
     playing: false,
+    ended: false,
     currentSec: 0,
     duration: 0,
     error: null,

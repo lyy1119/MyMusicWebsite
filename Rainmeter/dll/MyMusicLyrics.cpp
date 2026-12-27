@@ -106,7 +106,9 @@ PLUGIN_EXPORT double Update(void* data) {
   BridgeService::View v = g_service.Snapshot();
   const std::wstring& field = measure->field;
   auto eq = [&](const wchar_t* name) { return _wcsicmp(field.c_str(), name) == 0; };
-  bool unavailable = !v.fresh || !v.hasLyrics || v.playback == "idle";
+  // 只有连接断开（或没有歌词 / 没有曲目 / 已播放结束）才显示占位文字；
+  // 连接还在但状态消息暂未更新（stale）时保留最后已知的歌词。
+  bool unavailable = !v.connected || !v.hasLyrics || v.playback == "idle" || v.playback == "ended";
 
   if (eq(L"CurrentLyric")) {
     measure->value = unavailable ? std::wstring(kPlaceholder) : v.cur;
@@ -116,11 +118,11 @@ PLUGIN_EXPORT double Update(void* data) {
   } else if (eq(L"NextLyric")) {
     measure->value = unavailable ? std::wstring() : v.next;
   } else if (eq(L"Title")) {
-    measure->value = v.fresh ? v.title : std::wstring();
+    measure->value = v.connected ? v.title : std::wstring();
   } else if (eq(L"Artist")) {
-    measure->value = v.fresh ? v.artist : std::wstring();
+    measure->value = v.connected ? v.artist : std::wstring();
   } else if (eq(L"Album")) {
-    measure->value = v.fresh ? v.album : std::wstring();
+    measure->value = v.connected ? v.album : std::wstring();
   } else if (eq(L"ConnectionState")) {
     measure->value = Utf8ToWide(v.connection);
   } else if (eq(L"PlaybackState")) {

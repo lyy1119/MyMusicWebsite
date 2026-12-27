@@ -164,22 +164,25 @@ BridgeService::View BridgeService::Snapshot() {
   View v;
   long long now = NowSteadyMs();
   std::lock_guard<std::mutex> lock(mutex);
+  v.connected = connected;
   v.fresh = connected && lastRecvMs > 0 && now - lastRecvMs <= kStaleMs;
   const bool playbackFresh =
       v.fresh && lastPlaybackMs > 0 && now - lastPlaybackMs <= kStaleMs;
   v.connection = connected ? (v.fresh ? "connected" : "stale") : "disconnected";
-  v.playback = playbackFresh ? playState : "idle";
+  // 连接还在时保留最后已知的播放状态：状态消息被浏览器节流（stale）期间继续展示冻结的歌词，
+  // 只有连接断开（connected=false）才回到 idle 并显示占位文字
+  v.playback = connected ? playState : "idle";
   v.title = title;
   v.artist = artist;
   v.album = album;
   v.hasTrack = !title.empty() || !trackId.empty();
   v.hasLyrics = !lines.empty();
-  // 断线或播放状态过期后冻结在最后上报的位置，不再继续外推
+  // 播放状态过期后冻结在最后上报的位置，不再继续外推
   v.positionMs = playbackFresh
                      ? EstimatePosition(positionMs, durationMs, rate, playState, anchorClockMs, now)
                      : std::min(positionMs, durationMs > 0 ? durationMs : positionMs);
   v.durationMs = durationMs;
-  if (v.fresh && !lines.empty() && playState != "idle") {
+  if (v.connected && !lines.empty() && playState != "idle" && playState != "ended") {
     // 二分查找最后一个 atMs <= 当前位置
     int lo = 0, hi = (int)lines.size() - 1, found = -1;
     while (lo <= hi) {

@@ -70,7 +70,7 @@ export function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode, goToInd
     if (!isActive()) return;
     // 用户手势后恢复 AudioContext 并确保增益仍生效
     if (snapshot.current) applyAudioParams(snapshot.current);
-    update({ playing: true });
+    update({ playing: true, ended: false });
     setMediaPlaybackState('playing');
     persistPlaybackSession();
   });
@@ -80,7 +80,7 @@ export function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode, goToInd
   // Media Session 的会话状态短暂置为 empty/paused，这里再确认一次元数据与状态。
   media.addEventListener('playing', () => {
     if (!isActive()) return;
-    if (!snapshot.playing) update({ playing: true });
+    if (!snapshot.playing) update({ playing: true, ended: false });
     if (snapshot.current) updateMediaSession(snapshot.current);
     setMediaPlaybackState('playing');
     syncPositionState();
@@ -112,13 +112,13 @@ export function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode, goToInd
       } catch {
         // 忽略
       }
-      update({ playing: false, currentSec: 0 });
+      update({ playing: false, currentSec: 0, ended: true });
       return;
     }
     // 单曲循环：重头再来
     if (repeatMode === 'one') {
       media.currentTime = 0;
-      update({ currentSec: 0 });
+      update({ currentSec: 0, ended: false });
       void media.play().catch(() => undefined);
       return;
     }
@@ -133,7 +133,7 @@ export function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode, goToInd
       } catch {
         // 忽略
       }
-      update({ playing: false, currentSec: 0 });
+      update({ playing: false, currentSec: 0, ended: true });
       return;
     }
 
@@ -147,7 +147,7 @@ export function bindMediaEvents(media: HTMLMediaElement, mode: PlayMode, goToInd
     }
     // 队列只有一首时的列表循环 / 随机，等价于单曲循环
     media.currentTime = 0;
-    update({ currentSec: 0 });
+    update({ currentSec: 0, ended: false });
     void media.play().catch(() => undefined);
   });
 

@@ -6,6 +6,7 @@ export let snapshot: PlayerSnapshot = {
   mode: 'audio',
   playing: false,
   currentSec: 0,
+  ended: false,
   duration: 0,
   error: null,
   queue: [],
