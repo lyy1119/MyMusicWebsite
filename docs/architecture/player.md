@@ -80,13 +80,15 @@ flowchart LR
 
 `utils/lrc.ts` 排序后合并时间戳完全相同的歌词，忽略无时间戳续行。`LyricsPanel` 用 requestAnimationFrame 读取 `getCurrentTime()`，只在歌词索引变化时更新高亮。进度条可用 timeupdate。保留拖动预览和短句快速切换。
 
-`desktop/bridge.ts` 订阅 getSnapshot、subscribe、subscribeTrackChange 和真实时钟，自行加载歌词并发送快照、状态和心跳。网页本地设置与皮肤 Token 配对，默认连接 `ws://127.0.0.1:18765/ws`。DLL 在 Reload 读取配置后监听，使用单调时钟外推位置，断线或播放状态过期时冻结。检查端口、允许来源、密钥、认证与重连，区分心跳在线和播放状态新鲜度。详见 [Rainmeter 指南](../../Rainmeter/README.md)。
+`desktop/bridge.ts` 订阅 getSnapshot、subscribe、subscribeTrackChange 和真实时钟，自行加载歌词并发送快照、状态和心跳。网页本地设置与皮肤 Token 配对，默认连接 `ws://127.0.0.1:18765/ws`。DLL 在 Reload 读取配置后监听，使用单调时钟外推位置；状态消息过期（stale）时冻结位置并保留最后已知的歌词，连接断开后才显示占位文字。检查端口、允许来源、密钥、认证与重连，区分连接存活和状态新鲜度。详见 [Rainmeter 指南](../../Rainmeter/README.md)。
 
 播放结束的状态与歌词保留规则：
 
 - 播放器的快照带 `ended` 标记：只有单曲播放、列表播放播到最后一首这类停在结尾的情况置真，开始播放、拖动进度、停止或切换曲目时复位。桥接据此发送 `playback.state = 'ended'`（替代原来的 `paused` + 位置 0），插件把 `ended` 当作不可用，本句显示占位文字，不再按 0 秒位置匹配第一句歌词。
 - 切歌加载歌词期间，桥接不清空已加载的歌词，`snapshot.lyrics.status` 为 `loading` 时继续带上一首的时间轴；新歌词到达（`ready`）或确认不可用（`unavailable`）后才替换或清空，避免占位闪烁。没有新歌词时最终仍显示占位。
 - 皮肤 Measure 读取的 `PlaybackState` 会返回 `ended`；插件在 `ended` 时清空上一句/下一句与本句的匹配结果。网页定时发送的 `state` 消息仍每 500ms 到达，插件的新鲜度判定不受影响。
+- 连接存活由插件主动发送 WebSocket ping 帧并等待浏览器自动回复的 pong 判定（约 5 秒一次；浏览器网络层回复，不受页面 JS 定时器节流影响）。超过 15 秒没有收到任何帧（含 pong）才断开会话；因此连接真正断开时插件能较快显示占位文字，而后台标签页被节流、暂时收不到 `state` 时不会误判。
+- 插件区分连接存活与状态新鲜度：`ConnectionState` 为 `connected`（15 秒内有状态消息）、`stale`（连接仍在、状态消息超过 15 秒未更新）或 `disconnected`。`stale` 时继续显示最后已知的歌词并冻结进度、标题等信息；只有 `disconnected`、没有歌词、没有曲目或 `ended` 时才显示占位文字。
 
 ## 播放页与插件源码
 

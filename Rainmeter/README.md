@@ -34,6 +34,11 @@ Rainmeter/
 播放结束（单曲播放 / 列表播放停在结尾）时，网页发送 `ended` 状态，皮肤显示占位文字；
 切歌加载歌词期间会保留上一首的歌词，新歌词到达或确认不可用后才替换，避免占位闪烁。
 
+网页进入后台后浏览器会节流 JS 定时器，状态消息可能很久才发一次。插件通过 WebSocket ping/pong
+判断连接是否真的还在（浏览器网络层自动回 pong，不依赖页面 JS），连接还在时即使状态消息过期
+（`ConnectionState = stale`）也保留最后已知的歌词并冻结进度；只有连接断开（15 秒没有任何帧）
+才显示占位文字。
+
 ## 二、皮肤配置（连接密钥保存在皮肤文件里）
 
 编辑 `skin/MyMusicLyrics/Lyrics.ini` 的 `[Variables]`：
@@ -60,10 +65,10 @@ Measure 都有），第一个 Reload 或 `Config=1` 的 Measure 决定全局配�
 
 | Field | 说明 |
 | --- | --- |
-| `CurrentLyric` | 当前歌词行（无连接/无歌词时为 `rainmeter歌词组件`） |
+| `CurrentLyric` | 当前歌词行（未连接/无歌词/无播放/`ended` 时为 `rainmeter歌词组件`；连接仍在但状态 `stale` 时保留最后歌词） |
 | `PreviousLyric` / `NextLyric` | 上一句 / 下一句 |
 | `Title` / `Artist` / `Album` | 曲目信息 |
-| `ConnectionState` | `connected` / `stale` / `disconnected` |
+| `ConnectionState` | `connected` / `stale`（连接还在、状态超过 15 秒未更新）/ `disconnected` |
 | `PlaybackState` | `playing` / `paused` / `ended` / `idle` 等（`ended` 时显示占位文字） |
 | `PositionMs` / `DurationMs` | 播放位置 / 时长（毫秒） |
 | `HasLyrics` | 1 / 0 |
@@ -130,4 +135,6 @@ CI：主工作流 `.github/workflows/build.yml` 的 `rainmeter` 任务在 `windo
 - 播放状态：`playback.state` 为 `playing` / `paused` / `ended` / `idle`。`ended` 表示单曲播放或列表播到末尾后停住，
   插件把它当作不可用并显示占位文字；切歌加载歌词时 `snapshot.lyrics.status = loading` 仍带上一首的时间轴，
   到达新歌词（`ready`）或确认不可用（`unavailable`）后才替换或清空
-- 插件按本机单调时钟外推播放位置，二分查找当前歌词；15 秒无更新视为失联（`stale`）
+- 连接存活：插件约每 5 秒发 WebSocket ping，浏览器自动回 pong；15 秒没收到任何帧（含 pong）就关闭会话。
+  连接仍在但 15 秒没有状态消息时记为 `stale`，保留最后歌词；断开后显示占位文字
+- 插件按本机单调时钟外推播放位置，二分查找当前歌词；播放状态过期后冻结位置

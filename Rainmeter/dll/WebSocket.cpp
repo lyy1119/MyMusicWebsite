@@ -171,6 +171,8 @@ void BridgeService::HandleClient(SOCKET s, uint64_t connId) {
 
   bool authenticated = false;
   const long long connStart = NowSteadyMs();
+  long long lastSeenMs = connStart;  // 最近一次收到任意帧（文本 / pong），用于连接存活判定
+  long long lastPingMs = 0;
   DWORD ioTimeout = 5000;
   setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&ioTimeout, sizeof(ioTimeout));
 
@@ -179,8 +181,19 @@ void BridgeService::HandleClient(SOCKET s, uint64_t connId) {
     unsigned char head[2];
     RecvResult hr = RecvExact(s, (char*)head, 2);
     if (hr == RecvResult::Timeout) {
+      const long long now = NowSteadyMs();
       // 空闲：连接保持；但一直不认证的连接 10 秒后关闭
-      if (!authenticated && NowSteadyMs() - connStart > 10000) break;
+      if (!authenticated && now - connStart > 10000) break;
+      if (authenticated) {
+        // 网页进入后台后浏览器会节流 JS 定时器，状态消息可能很久才发一次；
+        // 这里用 WebSocket ping 探测连接是否真的还在（浏览器网络层会自动回 pong，
+        // 不依赖页面 JS），超过 kPongTimeoutMs 没有任何帧才断开连接。
+        if (now - lastSeenMs > kPongTimeoutMs) break;
+        if (now - lastPingMs >= kPingIntervalMs) {
+          WsSend(s, 9, std::string());
+          lastPingMs = now;
+        }
+      }
       continue;
     }
     if (hr != RecvResult::Ok) break;
@@ -206,6 +219,7 @@ void BridgeService::HandleClient(SOCKET s, uint64_t connId) {
     if (masked) {
       for (size_t i = 0; i < payload.size(); ++i) payload[i] = (char)(payload[i] ^ mask[i % 4]);
     }
+    lastSeenMs = NowSteadyMs();
     if (opcode == 8) {
       WsSend(s, 8, std::string());
       break;
