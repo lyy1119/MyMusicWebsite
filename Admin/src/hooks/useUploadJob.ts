@@ -8,6 +8,8 @@ import type { FileRef, Problem, UploadResponse } from '../api/types';
 import { refreshSession } from '../api/client';
 import { createEntry } from '../api/entries';
 import { getErrorMessage } from '../utils/problem';
+import { formatBytes } from '../utils/format';
+import { useAuth } from '../auth/useAuth';
 
 type UploadMode = 'single' | 'tus';
 type UploadPhase = 'uploading' | 'paused' | 'finalizing' | 'success' | 'error';
@@ -114,6 +116,7 @@ function tusErrorStatus(error: unknown): number | undefined {
 
 export function useUploadJob(page: number, setPage: (page: number) => void, fetchFiles: () => Promise<void>) {
   const { message } = App.useApp();
+  const { user, refreshUser } = useAuth();
   const [job, setJob] = useState<UploadJob | null>(null);
   // 上传成功后是否自动创建媒资条目（管理端调试用，默认开启）
   const [autoCreate, setAutoCreate] = useState(true);
@@ -187,12 +190,13 @@ export function useUploadJob(page: number, setPage: (page: number) => void, fetc
   );
 
   const refreshAfterUpload = useCallback(() => {
+    void refreshUser().catch(() => undefined);
     if (pageRef.current === 1) {
       void fetchFiles();
     } else {
       setPage(1);
     }
-  }, [fetchFiles, setPage]);
+  }, [fetchFiles, setPage, refreshUser]);
 
   // 组件卸载时终止 tus 会话并清理定时器，避免泄漏与后台继续上传。
   useEffect(() => {
@@ -427,6 +431,18 @@ export function useUploadJob(page: number, setPage: (page: number) => void, fetc
     if (file.size === 0) {
       message.error('不能上传空文件');
       return;
+    }
+
+    // 上传前按剩余配额预检：可用空间不够就直接拒绝，不再发起上传请求
+    const limit = user?.upload_limit_bytes ?? -1;
+    if (limit >= 0) {
+      const remaining = Math.max(0, limit - (user?.upload_used_bytes ?? 0));
+      if (file.size > remaining) {
+        message.error(
+          `可用配额不足：剩余 ${formatBytes(remaining)}，文件 ${formatBytes(file.size)}`,
+        );
+        return;
+      }
     }
 
     setJob(null);

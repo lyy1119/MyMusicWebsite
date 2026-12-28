@@ -5,7 +5,6 @@ import type { ColorScheme, LoginResponse, Me, UIStyle, UpdateMePayload } from '.
 import { resetForAccountSwitch, setDefaultQualities, stop as stopPlayer } from '../player';
 import { tokenStore } from './token';
 import { AuthContext, DEFAULT_UI_PREFS, type AuthStatus, type UIPrefs } from './context';
-import { canUploadWithinQuota } from '../utils/quota';
 import {
   applyAccent,
   applyTheme,
@@ -250,13 +249,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOut,
       reloadMe,
       saveMe,
-      // 角色只有 admin / user；是否可上传由上传配额决定（0 或已用尽时只能收听）
-      canUpload:
-        me != null &&
-        canUploadWithinQuota(
-          me.quota?.limit_bytes ?? me.upload_limit_bytes,
-          me.quota?.used_bytes ?? me.upload_used_bytes,
-        ),
+      canUpload: me?.role === 'admin' || me?.role === 'user',
       colorScheme,
       setColorScheme,
       uiPrefs,

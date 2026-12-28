@@ -62,8 +62,8 @@ flowchart TD
 
 账号角色只保留 `admin` 与 `user`；上传权限由 `users.upload_limit_bytes` 控制（0 表示只能收听、不能上传）。[迁移](../../internal/store/migrate_user_roles.go) 在启动时重建 `users` 表，去掉旧的 `audience` 取值与「audience 的配额必须为 0」约束，并把默认角色改为 `user`。
 
-- 不做自动数据迁移：若旧库仍有 `audience` 用户，迁移中止并提示先在旧版本中改为 `user`（上传限额 0）或删除，迁移失败时不会改动任何用户数据。
-- 重建保留 `handle` / `email` / 配额 / 状态等全部用户字段，并重建 `ix_users_role_status` 索引；迁移可重复执行。
+- 旧的 `audience` 账号自动转为 `user`，上传限额设为 0（只能收听、不能上传），`handle` / `email` / 显示名 / 状态等其它字段保持不变。
+- 重建保留全部用户字段并重建 `ix_users_role_status` 索引；其它表对 `users` 的外键引用不受影响，迁移可重复执行。
 - 回归验证：`go test ./internal/store -run 'TestMigrateUserRoles'`。
 
 ## 上传与处理

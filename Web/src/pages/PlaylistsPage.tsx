@@ -16,7 +16,7 @@ const PAGE_SIZE = 20;
 
 /** 歌单列表：卡片 + 新建 / 重命名 / 删除。 */
 export function PlaylistsPage() {
-  const { me } = useAuth();
+  const { canUpload, me } = useAuth();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Playlist | null>(null);
   const [deleting, setDeleting] = useState<Playlist | null>(null);
@@ -64,7 +64,7 @@ export function PlaylistsPage() {
             {loading ? '正在加载…' : total > 0 ? `共 ${total} 个歌单` : '还没有歌单'}
           </p>
         </div>
-        {me && (
+        {canUpload && (
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setCreating(true)}>
             <Icon name="plus" size={16} /> 新建
           </button>
@@ -78,9 +78,13 @@ export function PlaylistsPage() {
       ) : items.length === 0 ? (
         <EmptyState
           title="还没有歌单"
-          description="新建一个歌单，把喜欢的歌曲和 MV 混在一起，按顺序播放。"
+          description={
+            canUpload
+              ? '新建一个歌单，把喜欢的歌曲和 MV 混在一起，按顺序播放。'
+              : '等别人把歌单分享给你后，这里就会出现可播放的内容。'
+          }
           action={
-            me ? (
+            canUpload ? (
               <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
                 新建歌单
               </button>
@@ -120,7 +124,7 @@ export function PlaylistsPage() {
                     </span>
                   </span>
                 </Link>
-                {me && (
+                {canUpload && (
                   <div className="playlist-card__actions">
                     <button
                       type="button"

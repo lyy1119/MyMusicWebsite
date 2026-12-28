@@ -64,40 +64,39 @@ func downgradeUsersTable(t *testing.T, st *Store) {
 	}
 }
 
-// TestMigrateUserRolesRefusesAudience 验证旧库仍有听众用户时迁移中止并给出升级指引，且不改动数据。
-func TestMigrateUserRolesRefusesAudience(t *testing.T) {
+// TestMigrateUserRolesConvertsAudience 验证旧库的 audience 账号自动转为 user（上传限额保持 0），
+// 其它字段与数据保留，约束收紧，且其它表对 users 的外键引用不变。
+func TestMigrateUserRolesConvertsAudience(t *testing.T) {
 	st := newTestStore(t)
 	downgradeUsersTable(t, st)
 	ctx := context.Background()
-	if _, err := st.db.ExecContext(ctx, `INSERT INTO users(id, handle, email, role, status, upload_limit_bytes)
-		VALUES ('u-aud','aud1','aud1@x.cn','audience','active',0)`); err != nil {
-		t.Fatalf("insert audience: %v", err)
-	}
-
-	err := st.migrateUserRoles(ctx)
-	if err == nil || !strings.Contains(err.Error(), "audience") {
-		t.Fatalf("应提示旧听众账号需先处理，实际 %v", err)
-	}
-	var count int
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE id = 'u-aud' AND role = 'audience'`).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("迁移失败时不应改动数据: count=%d err=%v", count, err)
-	}
-}
-
-// TestMigrateUserRolesRemovesAudience 验证清理掉听众后迁移成功，角色约束收紧且默认角色为 user。
-func TestMigrateUserRolesRemovesAudience(t *testing.T) {
-	st := newTestStore(t)
-	downgradeUsersTable(t, st)
-	ctx := context.Background()
-	// 模拟管理员在旧版本中的处理：把听众改成 user 并保持上传限额为 0
-	if _, err := st.db.ExecContext(ctx, `INSERT INTO users(id, handle, email, role, status, upload_limit_bytes)
-		VALUES ('u-zero','zero','zero@x.cn','user','active',0),
-		       ('u-adm','adm','adm@x.cn','admin','active',-1)`); err != nil {
+	if _, err := st.db.ExecContext(ctx, `INSERT INTO users
+		(id, handle, email, display_name, role, status, upload_limit_bytes, upload_used_bytes)
+		VALUES ('u-aud','aud1','aud1@x.cn','听众一','audience','active',0,0),
+		       ('u-adm','adm','adm@x.cn','管理员','admin','active',-1,0),
+		       ('u-user','usr','usr@x.cn','使用者','user','active',1024,0)`); err != nil {
 		t.Fatalf("insert users: %v", err)
 	}
 
 	if err := st.migrateUserRoles(ctx); err != nil {
 		t.Fatalf("migrate: %v", err)
+	}
+
+	// 旧听众转为 user，配额为 0，其它字段保留
+	var role, handle, email, display, status string
+	var limit int64
+	if err := st.db.QueryRowContext(ctx, `SELECT role, handle, email, display_name, status, upload_limit_bytes
+		FROM users WHERE id = 'u-aud'`).Scan(&role, &handle, &email, &display, &status, &limit); err != nil {
+		t.Fatalf("read converted user: %v", err)
+	}
+	if role != "user" || limit != 0 || handle != "aud1" || email != "aud1@x.cn" || display != "听众一" || status != "active" {
+		t.Fatalf("听众应转为 user 且限额为 0，实际 role=%q limit=%d handle=%q email=%q display=%q status=%q",
+			role, limit, handle, email, display, status)
+	}
+	// 其它角色不受影响
+	var userLimit int64
+	if err := st.db.QueryRowContext(ctx, `SELECT upload_limit_bytes FROM users WHERE id = 'u-user'`).Scan(&userLimit); err != nil || userLimit != 1024 {
+		t.Fatalf("普通使用者配额应保留: limit=%d err=%v", userLimit, err)
 	}
 	// 新约束不允许 audience
 	if _, err := st.db.ExecContext(ctx,
@@ -109,14 +108,8 @@ func TestMigrateUserRolesRemovesAudience(t *testing.T) {
 		`INSERT INTO users(id, handle, email, status) VALUES ('u-new','new','new@x.cn','active')`); err != nil {
 		t.Fatalf("insert without role: %v", err)
 	}
-	var role string
 	if err := st.db.QueryRowContext(ctx, `SELECT role FROM users WHERE id = 'u-new'`).Scan(&role); err != nil || role != "user" {
 		t.Fatalf("默认角色应为 user，实际 %q err=%v", role, err)
-	}
-	// 旧数据保留，配额 0 的账号仍只读
-	var limit int64
-	if err := st.db.QueryRowContext(ctx, `SELECT upload_limit_bytes FROM users WHERE id = 'u-zero'`).Scan(&limit); err != nil || limit != 0 {
-		t.Fatalf("旧用户数据应保留: limit=%d err=%v", limit, err)
 	}
 	// 其它表对 users 的外键引用不应被改名影响
 	var filesDDL string
@@ -133,17 +126,26 @@ func TestMigrateUserRolesRemovesAudience(t *testing.T) {
 	}
 }
 
-// TestMigrateUserRolesWiredIntoMigrate 验证完整 Migrate 流程会在旧库上执行该迁移。
+// TestMigrateUserRolesWiredIntoMigrate 验证完整 Migrate 流程会在旧库上自动转换听众账号。
 func TestMigrateUserRolesWiredIntoMigrate(t *testing.T) {
 	st := newTestStore(t)
 	downgradeUsersTable(t, st)
 	ctx := context.Background()
-	if _, err := st.db.ExecContext(ctx, `INSERT INTO users(id, handle, email, role, status, upload_limit_bytes)
+	if _, err := st.db.ExecContext(ctx, `INSERT INTO users
+		(id, handle, email, role, status, upload_limit_bytes)
 		VALUES ('u-aud','aud','aud@x.cn','audience','active',0)`); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
-	// 未清理听众时，完整迁移也应中止
-	if err := st.Migrate(ctx, readSchema(t)); err == nil || !strings.Contains(err.Error(), "audience") {
-		t.Fatalf("完整迁移应中止并提示听众账号，实际 %v", err)
+	if err := st.Migrate(ctx, readSchema(t)); err != nil {
+		t.Fatalf("完整迁移（自动转换听众）应成功，实际 %v", err)
+	}
+	var role string
+	var limit int64
+	if err := st.db.QueryRowContext(ctx,
+		`SELECT role, upload_limit_bytes FROM users WHERE id = 'u-aud'`).Scan(&role, &limit); err != nil {
+		t.Fatalf("read user: %v", err)
+	}
+	if role != "user" || limit != 0 {
+		t.Fatalf("听众应自动转为 user 且限额 0，实际 role=%q limit=%d", role, limit)
 	}
 }
