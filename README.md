@@ -27,6 +27,8 @@
 
 ## 快速部署
 
+Actions 按构建批次保留最近 3 次产物（含本次），分支和标签共用名额。单份产物最长保留 14 天，Release 附件不受影响。
+
 ### 使用仓库中的 Docker Compose
 
 准备 Git 和带 Compose 的 Docker。以下命令在 Linux 或 macOS 终端执行。仓库中的 Compose 会从源码构建应用镜像，并启动带 AOF 的 Redis。
