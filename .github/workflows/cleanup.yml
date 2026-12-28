@@ -32,10 +32,10 @@ jobs:
             }
 
             const runs = new Map()
-            const query = { ...options, workflow_id: 'build.yml' }
-            for await (const { data } of github.paginate.iterator(api.listWorkflowRuns, query)) {
+            // Rainmeter packaging used to run separately before joining Build.
+            for await (const { data } of github.paginate.iterator(api.listWorkflowRunsForRepo, options)) {
               for (const run of data) {
-                if (run.workflow_id !== trigger.workflow_id) continue
+                if (run.workflow_id !== trigger.workflow_id && run.path !== '.github/workflows/rainmeter.yml') continue
                 if (groups.has(run.id) || (run.id === trigger.id && run.status !== 'completed')) {
                   runs.set(run.id, run)
                 }
