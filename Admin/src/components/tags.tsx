@@ -4,13 +4,11 @@ import type { Role, UserStatus } from '../api/types';
 export const ROLE_LABELS: Record<Role, string> = {
   admin: '管理员',
   user: '使用者',
-  audience: '听众',
 };
 
 export const ROLE_COLORS: Record<Role, string> = {
   admin: 'gold',
   user: 'blue',
-  audience: 'purple',
 };
 
 export const STATUS_LABELS: Record<UserStatus, string> = {

@@ -82,6 +82,9 @@ func (s *Store) Migrate(ctx context.Context, schema string) error {
 	if err := s.migrateJobQualityTiers(ctx); err != nil {
 		return err
 	}
+	if err := s.migrateUserRoles(ctx); err != nil {
+		return err
+	}
 	if err := s.migrateRegistrationOpen(ctx); err != nil {
 		return err
 	}

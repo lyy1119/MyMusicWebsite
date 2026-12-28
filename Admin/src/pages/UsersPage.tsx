@@ -77,7 +77,6 @@ export function UsersPage() {
   const [submitting, setSubmitting] = useState(false);
   const [unlimitedQuota, setUnlimitedQuota] = useState(true);
   const [form] = Form.useForm<UserFormValues>();
-  const selectedRole = Form.useWatch('role', form);
 
   const readPage = useCallback(() => listUsers({
       page,
@@ -528,9 +527,7 @@ export function UsersPage() {
                   无限制（-1）
                 </Checkbox>
                 <Typography.Text type="secondary">
-                  {selectedRole === 'audience'
-                    ? 'audience 角色的上传配额由后端强制为 0。'
-                    : '单位字节；不勾选时请填写不小于 0 的整数。'}
+                  单位字节；不勾选时请填写不小于 0 的整数。配额为 0 时该账号只能收听、不能上传。
                 </Typography.Text>
               </Space>
             }

@@ -240,7 +240,7 @@ export function LoginPage() {
           <Link to="/register" className="link">
             申请注册
           </Link>
-          （提交后由管理员审核）。听众账号也可登录收听。
+          （提交后由管理员审核）。
         </p>
         <VersionFooter />
       </div>

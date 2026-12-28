@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lyy1119/MyMusicWebsite/internal/store"
 )
 
 // doMultipart 发一个 multipart 直传请求。
@@ -95,15 +98,19 @@ func TestSmallUploadRejectsNonMultipart(t *testing.T) {
 	}
 }
 
-// TestUploadRequiresUploadPermission 验证听众角色不能上传。
-func TestUploadRequiresUploadPermission(t *testing.T) {
+// TestUploadBlockedByZeroQuota 验证上传配额为 0 的账号不能上传（听众功能改由上传配额控制）。
+func TestUploadBlockedByZeroQuota(t *testing.T) {
 	env := newTestEnv(t)
-	env.mkUser("u-aud2", "auduser", "aud2@example.com", "audience", "pass12345")
-	tok := env.login("auduser", "pass12345")
+	u := env.mkUser("u-zero", "zerouser", "zero@example.com", "user", "pass12345")
+	zero := int64(0)
+	if _, err := env.st.UpdateUser(context.Background(), u.ID, store.UserPatch{UploadLimitBytes: &zero}); err != nil {
+		t.Fatalf("set quota: %v", err)
+	}
+	tok := env.login("zerouser", "pass12345")
 
 	rec := env.doMultipart("/api/media/upload", "file", "x.mp3", []byte("abc"), tok)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("听众上传应 403，实际 %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("配额 0 上传应 413，实际 %d %s", rec.Code, rec.Body.String())
 	}
 }
 

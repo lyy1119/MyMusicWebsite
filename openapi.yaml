@@ -17,7 +17,7 @@ info:
       · 时间统一 Unix 秒（integer）；容量统一字节（integer，-1 表示无限制）
       · 列表接口统一使用 page / page_size，响应形如 { items, total, page, page_size }
       · 错误统一 application/problem+json（RFC 9457），字段见 Problem
-      · 角色：admin（管理员）、user（使用者）、audience（听众），见各接口 x-roles
+      · 角色：admin（管理员）、user（使用者），见各接口 x-roles；上传权限由 upload_limit_bytes 控制（0 表示只能收听）
       · 默认全部接口需要 Bearer JWT；公开接口显式声明 security: []
   license:
     name: MIT
@@ -309,7 +309,7 @@ paths:
       tags: [Profile]
       summary: 修改我的资料
       description: |
-        `handle`（用户 ID）仅 admin / user 可改，audience 不可改；改后立即作用于登录身份。
+        `handle`（用户 ID）所有已登录用户可改（含管理员）；改后立即作用于登录身份。
         外观只能选内置 light / dark（个性化主题暂缓）。
       operationId: updateMe
       requestBody:
@@ -355,7 +355,7 @@ paths:
     get:
       tags: [Profile, Shares]
       summary: 我收到的分享
-      description: audience 主要靠这个接口拿到别人分享给他的歌单。
+      description: 列出当前用户收到的分享授权。
       operationId: listMyGrants
       parameters:
         - $ref: '#/components/parameters/PageParam'
@@ -367,7 +367,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/GrantPage'}
 
-  # ---- 收听历史（听众用户的核心入口：最近播放、断点续播）----
+  # ---- 收听历史（最近播放、断点续播）----
   /api/me/password:
     post:
       tags: [Profile]
@@ -569,7 +569,7 @@ paths:
           schema: {type: string}
         - name: role
           in: query
-          schema: {type: string, enum: [admin, user, audience]}
+          schema: {type: string, enum: [admin, user]}
         - name: status
           in: query
           schema: {type: string, enum: [pending, active, suspended]}
@@ -619,8 +619,7 @@ paths:
       tags: [Users]
       summary: 修改用户
       description: |
-        可改角色、状态、显示名与上传限额（`upload_limit_bytes`，-1 表示无限制）。
-        把角色改成 audience 时限额会被强制置 0。
+        可改角色、状态、显示名与上传限额（`upload_limit_bytes`，-1 表示无限制，0 表示只能收听、不能上传）。
       operationId: updateUser
       x-roles: [admin]
       requestBody:
@@ -1578,7 +1577,7 @@ paths:
     post:
       tags: [Playlists]
       summary: 创建歌单
-      description: audience 不能自建歌单（只能接收他人分享），返回 403。
+      description: 登录用户均可创建歌单。
       operationId: createPlaylist
       x-roles: [admin, user]
       requestBody:
@@ -1803,7 +1802,7 @@ paths:
       summary: 接受分享（建立授权关系）
       description: |
         幂等：同一用户重复接受同一分享返回既有授权。
-        接受后该歌单出现在 `/api/me/grants`，audience 即可收听。
+        接受后该歌单出现在 `/api/me/grants`，即可收听。
       operationId: acceptShare
       responses:
         '200':
@@ -2374,7 +2373,7 @@ components:
         handle: {type: string, example: lyy}
         email: {type: string, format: email}
         display_name: {type: [string, 'null']}
-        role: {type: string, enum: [admin, user, audience]}
+        role: {type: string, enum: [admin, user]}
         status: {type: string, enum: [pending, active, suspended]}
         upload_limit_bytes: {type: integer, format: int64, description: -1 表示无限制}
         upload_used_bytes: {type: integer, format: int64}
@@ -2393,19 +2392,19 @@ components:
       properties:
         handle: {type: string, pattern: '^[A-Za-z0-9_-]{2,32}$'}
         email: {type: string, format: email}
-        role: {type: string, enum: [admin, user, audience]}
+        role: {type: string, enum: [admin, user]}
         display_name: {type: string}
         upload_limit_bytes:
           type: integer
           format: int64
           default: -1
-          description: 仅 user 有意义；audience 强制为 0
+          description: 上传限额（字节）；-1 表示无限制，0 表示只能收听、不能上传
 
     UpdateUserRequest:
       type: object
       properties:
         display_name: {type: string}
-        role: {type: string, enum: [admin, user, audience]}
+        role: {type: string, enum: [admin, user]}
         status: {type: string, enum: [active, suspended]}
         upload_limit_bytes: {type: integer, format: int64}
 

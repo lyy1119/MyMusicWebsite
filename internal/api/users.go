@@ -67,7 +67,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	body.Handle = strings.TrimSpace(body.Handle)
 	body.Email = strings.ToLower(strings.TrimSpace(body.Email))
 	if body.Role == "" {
-		body.Role = "audience"
+		body.Role = "user"
 	}
 
 	fields := []fieldErr{}
@@ -77,19 +77,17 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if !validEmail(body.Email) {
 		fields = append(fields, fieldErr{Field: "email", Code: "invalid", Message: "邮箱格式不正确"})
 	}
-	if body.Role != "admin" && body.Role != "user" && body.Role != "audience" {
-		fields = append(fields, fieldErr{Field: "role", Code: "invalid", Message: "只能是 admin、user 或 audience"})
+	if body.Role != "admin" && body.Role != "user" {
+		fields = append(fields, fieldErr{Field: "role", Code: "invalid", Message: "只能是 admin 或 user"})
 	}
 	if len(fields) > 0 {
 		writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "请检查字段", fields)
 		return
 	}
 
-	// 配额：听众恒为 0；其余取显式值，缺省用站点默认。
+	// 配额：取显式值，缺省用站点默认；配额为 0 即只能收听、不能上传。
 	limit := int64(-1)
-	if body.Role == "audience" {
-		limit = 0
-	} else if body.UploadLimitBytes != nil {
+	if body.UploadLimitBytes != nil {
 		limit = *body.UploadLimitBytes
 	} else if settings, err := s.store.GetSettings(r.Context()); err == nil {
 		if v, ok := settings["default_upload_limit_bytes"].(float64); ok {
@@ -182,9 +180,9 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		patch.Email = &email
 	}
 	if body.Role != nil {
-		if *body.Role != "admin" && *body.Role != "user" && *body.Role != "audience" {
+		if *body.Role != "admin" && *body.Role != "user" {
 			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "角色不合法",
-				[]fieldErr{{Field: "role", Code: "invalid", Message: "只能是 admin、user 或 audience"}})
+				[]fieldErr{{Field: "role", Code: "invalid", Message: "只能是 admin 或 user"}})
 			return
 		}
 		if current.Role == "admin" && *body.Role != "admin" {
@@ -194,10 +192,6 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		patch.Role = body.Role
-		if *body.Role == "audience" {
-			zero := int64(0)
-			patch.UploadLimitBytes = &zero
-		}
 	}
 	if body.Status != nil {
 		if *body.Status != "active" && *body.Status != "suspended" && *body.Status != "pending" {

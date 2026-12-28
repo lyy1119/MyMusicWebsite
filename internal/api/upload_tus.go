@@ -83,10 +83,6 @@ func (s *Server) tusPreCreate(hook handler.HookEvent) (handler.HTTPResponse, han
 		return handler.HTTPResponse{}, handler.FileInfoChanges{},
 			handler.NewError("ERR_UNAUTHORIZED", "未登录", http.StatusUnauthorized)
 	}
-	if u.Role == "audience" {
-		return handler.HTTPResponse{}, handler.FileInfoChanges{},
-			handler.NewError("ERR_FORBIDDEN", "听众角色不支持上传", http.StatusForbidden)
-	}
 	if hook.Upload.Size > 0 {
 		if err := s.checkQuota(u, hook.Upload.Size); err != nil {
 			return handler.HTTPResponse{}, handler.FileInfoChanges{},

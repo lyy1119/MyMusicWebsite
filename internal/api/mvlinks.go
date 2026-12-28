@@ -14,7 +14,7 @@ import (
 //	POST   /api/media/entries/{id}/mvs          挂载一个 MV（body: {mv_id}）
 //	DELETE /api/media/entries/{id}/mvs/{mvId}   解除挂载（只删这条关系）
 //
-// 仅条目的所有者或管理员可改；audience 不允许操作。
+// 仅条目的所有者或管理员可改。
 
 // handleListEntryMVs 返回某歌曲挂载的 MV 列表（沿用条目可见性规则）。
 func (s *Server) handleListEntryMVs(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +128,7 @@ func (s *Server) handleUnlinkEntryMV(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.entryView(updated))
 }
 
-// managedSongForMVs 校验：条目存在、是歌曲、当前用户可管理（所有者/管理员、非听众）。
+// managedSongForMVs 校验：条目存在、是歌曲、当前用户可管理（所有者/管理员）。
 func (s *Server) managedSongForMVs(w http.ResponseWriter, r *http.Request) (store.Entry, bool) {
 	user := userFrom(r)
 	song, err := s.store.GetEntry(r.Context(), r.PathValue("id"))
@@ -142,10 +142,6 @@ func (s *Server) managedSongForMVs(w http.ResponseWriter, r *http.Request) (stor
 	}
 	if song.Kind != "song" {
 		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "只有歌曲可以挂载 MV")
-		return store.Entry{}, false
-	}
-	if user.Role == "audience" {
-		writeProblem(w, http.StatusForbidden, "无权限", "听众角色不能修改作品")
 		return store.Entry{}, false
 	}
 	if user.ID != song.OwnerID && user.Role != "admin" {

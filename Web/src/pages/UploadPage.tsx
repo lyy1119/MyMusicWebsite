@@ -270,7 +270,7 @@ export function UploadPage() {
       <section className="page">
         <EmptyState
           title="当前账号没有上传权限"
-          description="听众账号只能收听。如需上传，请联系管理员调整角色。"
+          description="上传配额为 0 或已用尽时只能收听；如需上传，请联系管理员调整上传配额。"
           action={
             <Link to="/songs" className="btn btn--primary">
               去媒体库

@@ -112,7 +112,7 @@ function tusErrorStatus(error: unknown): number | undefined {
   return detailed?.originalResponse?.getStatus?.();
 }
 
-export function useUploadJob(canUpload: boolean, page: number, setPage: (page: number) => void, fetchFiles: () => Promise<void>) {
+export function useUploadJob(page: number, setPage: (page: number) => void, fetchFiles: () => Promise<void>) {
   const { message } = App.useApp();
   const [job, setJob] = useState<UploadJob | null>(null);
   // 上传成功后是否自动创建媒资条目（管理端调试用，默认开启）
@@ -419,11 +419,6 @@ export function useUploadJob(canUpload: boolean, page: number, setPage: (page: n
   };
 
   const handleFileSelected = (file: File) => {
-    if (!canUpload) {
-      message.error('听众角色不支持上传');
-      return;
-    }
-
     if (job && isActiveStatus(job.status)) {
       message.warning('已有上传任务在进行，请先暂停并取消当前上传');
       return;
@@ -500,7 +495,7 @@ export function useUploadJob(canUpload: boolean, page: number, setPage: (page: n
     message.info('已取消上传');
   };
 
-  const uploadDisabled = !canUpload || (job !== null && isActiveStatus(job.status));
+  const uploadDisabled = job !== null && isActiveStatus(job.status);
   const percent = job
     ? Math.min(
         100,

@@ -65,6 +65,9 @@ func (s *Store) CreateUser(ctx context.Context, in User, passwordHash string) (U
 	if passwordHash != "" {
 		hash = passwordHash
 	}
+	if in.Role == "" {
+		in.Role = "user"
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO users
 		(id, handle, email, display_name, role, status, password_hash, upload_limit_bytes)
 		VALUES (?,?,?,?,?,?,?,?)`,
@@ -184,11 +187,6 @@ func (s *Store) UpdateUser(ctx context.Context, id string, p UserPatch) (User, e
 	if p.Role != nil {
 		sets = append(sets, "role = ?")
 		args = append(args, *p.Role)
-		// 听众不允许上传，CHECK 要求配额必须为 0；这里兜底，避免调用方漏传。
-		if *p.Role == "audience" && (p.UploadLimitBytes == nil || *p.UploadLimitBytes != 0) {
-			zero := int64(0)
-			p.UploadLimitBytes = &zero
-		}
 	}
 	if p.Status != nil {
 		sets = append(sets, "status = ?")

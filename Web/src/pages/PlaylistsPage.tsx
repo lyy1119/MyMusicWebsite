@@ -14,9 +14,9 @@ import { getErrorMessage } from '../utils/problem';
 
 const PAGE_SIZE = 20;
 
-/** 歌单列表：卡片 + 新建 / 重命名 / 删除。audience 不能自建歌单（后端 403）。 */
+/** 歌单列表：卡片 + 新建 / 重命名 / 删除。 */
 export function PlaylistsPage() {
-  const { canUpload, me } = useAuth();
+  const { me } = useAuth();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Playlist | null>(null);
   const [deleting, setDeleting] = useState<Playlist | null>(null);
@@ -64,18 +64,12 @@ export function PlaylistsPage() {
             {loading ? '正在加载…' : total > 0 ? `共 ${total} 个歌单` : '还没有歌单'}
           </p>
         </div>
-        {canUpload && (
+        {me && (
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setCreating(true)}>
             <Icon name="plus" size={16} /> 新建
           </button>
         )}
       </header>
-
-      {!canUpload && (
-        <p className="notice">
-          听众账号不能自建歌单，只能播放已分享的内容；被分享的歌单会出现在这里。
-        </p>
-      )}
 
       {error && <ErrorBanner message={error} />}
 
@@ -84,13 +78,9 @@ export function PlaylistsPage() {
       ) : items.length === 0 ? (
         <EmptyState
           title="还没有歌单"
-          description={
-            canUpload
-              ? '新建一个歌单，把喜欢的歌曲和 MV 混在一起，按顺序播放。'
-              : '等别人把歌单分享给你后，这里就会出现可播放的内容。'
-          }
+          description="新建一个歌单，把喜欢的歌曲和 MV 混在一起，按顺序播放。"
           action={
-            canUpload ? (
+            me ? (
               <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
                 新建歌单
               </button>
@@ -130,7 +120,7 @@ export function PlaylistsPage() {
                     </span>
                   </span>
                 </Link>
-                {canUpload && (
+                {me && (
                   <div className="playlist-card__actions">
                     <button
                       type="button"

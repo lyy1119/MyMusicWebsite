@@ -18,7 +18,6 @@ import {
 import { InboxOutlined, ReloadOutlined } from '@ant-design/icons';
 import { SMALL_UPLOAD_LIMIT, listFiles } from '../api/files';
 import type { FileRef, StorageKind } from '../api/types';
-import { useAuth } from '../auth/useAuth';
 import { EntryCreateModal } from '../components/EntryCreateModal';
 import { formatBytes, formatDateTime, formatDuration } from '../utils/format';
 import { useUploadJob, isActiveStatus } from '../hooks/useUploadJob';
@@ -27,10 +26,6 @@ import { KindTag, UploadResultCard } from '../components/UploadResultCard';
 const { Dragger } = Upload;
 
 export function UploadPage() {
-  const { user } = useAuth();
-
-  const canUpload = user?.role === 'admin' || user?.role === 'user';
-
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   // 上传完成后点「创建条目」时带入的文件 ID；与上传任务状态互不影响。
@@ -38,8 +33,8 @@ export function UploadPage() {
   const [createEntryFileId, setCreateEntryFileId] = useState<string | null>(null);
   const readPage = useCallback(() => listFiles(page, pageSize), [page, pageSize]);
   const { items: files, total, loading, refresh: fetchFiles } =
-    useTablePage(readPage, '文件列表加载失败', canUpload);
-  const { job, autoCreate, setAutoCreate, handlePause, handleResume, handleCancel, handleReset, handleFileSelected, uploadDisabled, displayPercent } = useUploadJob(canUpload, page, setPage, fetchFiles);
+    useTablePage(readPage, '文件列表加载失败');
+  const { job, autoCreate, setAutoCreate, handlePause, handleResume, handleCancel, handleReset, handleFileSelected, uploadDisabled, displayPercent } = useUploadJob(page, setPage, fetchFiles);
   const columns: TableProps<FileRef>['columns'] = [
     {
       title: '文件名',
@@ -104,21 +99,12 @@ export function UploadPage() {
 
   return (
     <div className="page-stack">
-      {!canUpload && (
-        <Alert
-          type="warning"
-          showIcon
-          message="听众角色不支持上传"
-          description="当前账号为听众（audience）角色，只能浏览已有内容；如需上传文件，请联系管理员调整角色。"
-        />
-      )}
-
       <Card
         title="上传文件"
         extra={
           <Space size={8}>
             <span style={{ color: '#8c8c8c' }}>上传后自动创建条目</span>
-            <Switch checked={autoCreate} onChange={setAutoCreate} disabled={!canUpload} />
+            <Switch checked={autoCreate} onChange={setAutoCreate} />
           </Space>
         }
       >
@@ -136,7 +122,7 @@ export function UploadPage() {
             <InboxOutlined />
           </p>
           <p className="ant-upload-text">
-            {canUpload ? '点击或拖拽文件到此区域上传' : '当前角色不可上传'}
+            点击或拖拽文件到此区域上传
           </p>
           <p className="ant-upload-hint">
             单文件不超过 {formatBytes(SMALL_UPLOAD_LIMIT)} 时走单次上传，超过时自动切换为 8 MB
@@ -247,7 +233,6 @@ export function UploadPage() {
             <Button
               icon={<ReloadOutlined />}
               loading={loading}
-              disabled={!canUpload}
               onClick={() => void fetchFiles()}
             >
               刷新

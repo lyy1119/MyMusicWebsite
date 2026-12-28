@@ -23,7 +23,7 @@ export function PlaylistDetailPage() {
   const goBack = useGoBack('/playlists');
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { canUpload } = useAuth();
+  const { me } = useAuth();
 
   const [detail, setDetail] = useState<PlaylistDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,6 +52,8 @@ export function PlaylistDetailPage() {
     void load();
   }, [load]);
 
+  // 歌单只有所有者或管理员可重命名 / 删除（与后端权限一致）
+  const canManage = me != null && detail != null && (me.role === 'admin' || me.id === detail.owner_id);
   const entries = useMemo(() => detail?.items.map((item) => item.entry) ?? [], [detail]);
   const queue = useMemo(() => toPlayQueue(entries), [entries]);
   const playState = useMemo(
@@ -160,7 +162,7 @@ export function PlaylistDetailPage() {
         <button type="button" className="icon-btn" aria-label="返回上一页" onClick={goBack}>
           <Icon name="chevron-left" size={20} />
         </button>
-        {canUpload ? (
+        {canManage ? (
           <div className="topbar__actions">
             <button type="button" className="icon-btn" aria-label="重命名歌单" onClick={() => setRenaming(true)}>
               <Icon name="edit" size={16} />
