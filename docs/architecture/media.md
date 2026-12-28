@@ -56,6 +56,16 @@ flowchart TD
 
 回归验证使用 `go test ./internal/store -run 'Test(CoverIndexUpgrade|RepairIndexRollback|ReplaceCoverSetRollbackAndBackfill)'`。已安装 FFmpeg 时，单独运行 `MMW_TEST_FFMPEG=1 go test ./internal/api -run '^TestRegenerateMVCover$' -count=1`，验证连续重生成及重新提取后的图片尺寸、缓存标识与旧文件引用。
 
+### 角色约束升级（移除听众）
+
+最近核实于 2026-12-28
+
+账号角色只保留 `admin` 与 `user`；上传权限由 `users.upload_limit_bytes` 控制（0 表示只能收听、不能上传）。[迁移](../../internal/store/migrate_user_roles.go) 在启动时重建 `users` 表，去掉旧的 `audience` 取值与「audience 的配额必须为 0」约束，并把默认角色改为 `user`。
+
+- 旧的 `audience` 账号自动转为 `user`，上传限额设为 0（只能收听、不能上传），`handle` / `email` / 显示名 / 状态等其它字段保持不变。
+- 重建保留全部用户字段并重建 `ix_users_role_status` 索引；其它表对 `users` 的外键引用不受影响，迁移可重复执行。
+- 回归验证：`go test ./internal/store -run 'TestMigrateUserRoles'`。
+
 ## 上传与处理
 
 最近核实于 2026-12-26

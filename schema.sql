@@ -30,7 +30,7 @@
 --    · 邮箱验证码与会话 token 改由 Redis 承载，从 SQLite 移除 email_codes / sessions 两张表
 --    · TOTP 与个性化主题本阶段暂缓，相关表与字段仅作占位保留（详见 Readme 第三节）
 --  设计目标：严格对齐 Readme.md 的存储相关需求
---    · 1.1 角色权限：admin / user / audience，账号由管理员创建，默认仅邮箱验证码可登录
+--    · 1.1 角色权限：admin / user（上传权限由 upload_limit_bytes 控制，配额为 0 时只能收听）
 --    · 1.2 认证生命周期：邮箱验证码、密码、会话吊销、邮箱二次校验（TOTP 暂缓）
 --        —— 验证码与令牌属短生命周期数据，落 Redis，不落 SQLite
 --    · 1.3 内容与媒体：实体(Songs 逻辑层) 与 介质(Files 物理层) 分离，
@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS settings (
 -- =============================================================================
 --  2. 用户与角色（Readme 1.1）
 --     · 不开放公共注册：账号由管理员创建，status='pending' 表示待首次激活
---     · handle 即“用户ID/昵称”，可登录；audience 不允许修改（应用层限制）
+--     · handle 即“用户ID/昵称”，可登录；用户可自行修改
 --     · password_hash 为空 => 只能走邮箱验证码登录（TOTP 相关字段暂缓启用，仅占位）
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS users (
@@ -87,8 +87,8 @@ CREATE TABLE IF NOT EXISTS users (
     handle              TEXT NOT NULL COLLATE NOCASE UNIQUE,
     email               TEXT NOT NULL COLLATE NOCASE UNIQUE,
     display_name        TEXT,
-    role                TEXT NOT NULL DEFAULT 'audience'
-                        CHECK (role IN ('admin', 'user', 'audience')),
+    role                TEXT NOT NULL DEFAULT 'user'
+                        CHECK (role IN ('admin', 'user')),
 
     -- 认证材料
     password_hash       TEXT,                        -- Argon2id 编码串；NULL = 未设置密码
@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS users (
     totp_secret         TEXT,                        -- 预留：Base32 密钥；NULL = 未绑定 TOTP
     totp_enabled        INTEGER NOT NULL DEFAULT 0 CHECK (totp_enabled IN (0, 1)),  -- 预留：TOTP 暂缓
 
-    -- 上传配额（Readme 1.1：-1 代表无限制；audience 不允上传，恒为 0）
+    -- 上传配额（-1 代表无限制；设为 0 时账号只能收听、不能上传）
     upload_limit_bytes  INTEGER NOT NULL DEFAULT -1 CHECK (upload_limit_bytes >= -1),
     upload_used_bytes   INTEGER NOT NULL DEFAULT 0  CHECK (upload_used_bytes  >= 0),
 
@@ -109,7 +109,6 @@ CREATE TABLE IF NOT EXISTS users (
     created_at          INTEGER NOT NULL DEFAULT (unixepoch()),
     updated_at          INTEGER NOT NULL DEFAULT (unixepoch()),
 
-    CHECK (role <> 'audience' OR upload_limit_bytes = 0),
     CHECK (upload_used_bytes = 0 OR upload_limit_bytes = -1 OR upload_used_bytes <= upload_limit_bytes),
     CHECK (totp_enabled = 0 OR totp_secret IS NOT NULL)
 );
@@ -403,7 +402,7 @@ CREATE TABLE IF NOT EXISTS shares (
 
 CREATE INDEX IF NOT EXISTS ix_shares_creator ON shares(created_by, created_at);
 
--- 接受分享后的授权关系（audience 以此“以歌单形式听取他人内容”）
+-- 接受分享后的授权关系（以此“以歌单形式听取他人内容”）
 CREATE TABLE IF NOT EXISTS share_grants (
     id         TEXT PRIMARY KEY,
     share_id   TEXT NOT NULL REFERENCES shares(id)  ON DELETE CASCADE,
@@ -415,7 +414,7 @@ CREATE TABLE IF NOT EXISTS share_grants (
 CREATE INDEX IF NOT EXISTS ix_grants_grantee ON share_grants(grantee_id);
 
 -- =============================================================================
---  10. 收听历史（Readme 1.1 听众：支持收听历史与断点续播）
+--  10. 收听历史（支持收听历史与断点续播）
 --     · 每人每曲一条，重复收听做 UPSERT，避免历史表无限膨胀
 --     · position_ms 供「继续播放」，total_played_ms 与 play_count 供统计
 --     · completed 标记是否听完（>= 90% 由应用层判定）

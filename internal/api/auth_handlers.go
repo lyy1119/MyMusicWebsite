@@ -329,10 +329,6 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if body.Handle != nil {
-		if me.Role == "audience" {
-			writeProblem(w, http.StatusForbidden, "无权限", "听众角色不允许修改用户 ID")
-			return
-		}
 		h := strings.TrimSpace(*body.Handle)
 		if !handleRe.MatchString(h) {
 			writeProblemFields(w, http.StatusUnprocessableEntity, "参数校验失败", "用户 ID 只允许 2-32 位字母、数字、下划线或短横线",

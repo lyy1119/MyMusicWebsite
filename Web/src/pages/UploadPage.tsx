@@ -193,6 +193,8 @@ export function UploadPage() {
     handleRef.current = handle;
     patch(item.id, { status: 'uploading', percent: 0 });
     const fileRef = await handle.promise;
+    // 文件已计入服务端配额：刷新配额，后续文件与页面剩余配额提示才能及时更新
+    void reloadMe().catch(() => undefined);
     if (canceledRef.current) return;
     handleRef.current = null;
 
@@ -224,7 +226,6 @@ export function UploadPage() {
       isVideoFile(file) ? item.extractAudio : undefined,
     );
     patch(item.id, { status: 'done', percent: 100, entry: created });
-    void reloadMe().catch(() => undefined);
   }
 
   async function startUpload() {
@@ -241,11 +242,24 @@ export function UploadPage() {
       (item) => item.status === 'pending' || item.status === 'error',
     );
 
+    // 上传前按剩余配额预检：可用空间不够就直接拒绝，不再发起上传请求
+    let available = quota && quota.limit_bytes >= 0
+      ? Math.max(0, quota.limit_bytes - quota.used_bytes)
+      : Number.POSITIVE_INFINITY;
+
     try {
       for (const item of queue) {
         if (canceledRef.current) break;
+        if (item.file.size > available) {
+          const message =
+            `可用配额不足：剩余 ${formatBytes(available)}，文件 ${formatBytes(item.file.size)}`;
+          patch(item.id, { status: 'error', error: message });
+          setError(`${item.file.name}：${message}`);
+          continue;
+        }
         try {
           await uploadOne(item);
+          if (Number.isFinite(available)) available = Math.max(0, available - item.file.size);
         } catch (err) {
           if (canceledRef.current) break;
           patch(item.id, { status: 'error', error: getErrorMessage(err, '上传失败') });
@@ -270,7 +284,7 @@ export function UploadPage() {
       <section className="page">
         <EmptyState
           title="当前账号没有上传权限"
-          description="听众账号只能收听。如需上传，请联系管理员调整角色。"
+          description="如需上传，请联系管理员检查账号状态。"
           action={
             <Link to="/songs" className="btn btn--primary">
               去媒体库

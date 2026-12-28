@@ -65,17 +65,16 @@ func TestUserLifecycle(t *testing.T) {
 	}
 
 	limit := int64(1024)
-	role := "audience"
+	role := "user"
 	updated, err := st.UpdateUser(ctx, "u-1", UserPatch{UploadLimitBytes: &limit, Role: &role})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	// 降级为听众时配额被强制归零（schema 的 CHECK 约束要求）
-	if updated.Role != "audience" || updated.UploadLimitBytes != 0 {
+	if updated.Role != "user" || updated.UploadLimitBytes != 1024 {
 		t.Fatalf("更新结果不符: %+v", updated)
 	}
 
-	items, total, err := st.ListUsers(ctx, UserFilter{Query: "ali", Role: "audience", Page: 1, PageSize: 10})
+	items, total, err := st.ListUsers(ctx, UserFilter{Query: "ali", Role: "user", Page: 1, PageSize: 10})
 	if err != nil || total != 1 || len(items) != 1 {
 		t.Fatalf("列表过滤不符: total=%d items=%d err=%v", total, len(items), err)
 	}
@@ -127,7 +126,7 @@ func TestStats(t *testing.T) {
 
 	_, _ = st.CreateUser(ctx, User{ID: "a", Handle: "admin1", Email: "a@x.cn", Role: "admin", Status: "active", UploadLimitBytes: -1}, "h")
 	_, _ = st.CreateUser(ctx, User{ID: "b", Handle: "user1", Email: "b@x.cn", Role: "user", Status: "pending", UploadLimitBytes: 100}, "")
-	_, _ = st.CreateUser(ctx, User{ID: "c", Handle: "aud1", Email: "c@x.cn", Role: "audience", Status: "active", UploadLimitBytes: 0}, "")
+	_, _ = st.CreateUser(ctx, User{ID: "c", Handle: "zeroquota", Email: "c@x.cn", Role: "user", Status: "active", UploadLimitBytes: 0}, "")
 
 	stats, err := st.Stats(ctx)
 	if err != nil {
@@ -136,7 +135,7 @@ func TestStats(t *testing.T) {
 	if stats.Users.Total != 3 || stats.Users.Pending != 1 {
 		t.Fatalf("用户统计不符: %+v", stats.Users)
 	}
-	if stats.Users.ByRole["admin"] != 1 || stats.Users.ByRole["audience"] != 1 {
+	if stats.Users.ByRole["admin"] != 1 || stats.Users.ByRole["user"] != 2 {
 		t.Fatalf("角色统计不符: %+v", stats.Users.ByRole)
 	}
 }

@@ -22,7 +22,7 @@ export async function getPlaylist(id: string): Promise<PlaylistDetail> {
   return data;
 }
 
-/** 新建歌单；audience 角色会收到 403。 */
+/** 新建歌单。 */
 export async function createPlaylist(payload: CreatePlaylistPayload): Promise<Playlist> {
   const { data } = await api.post<Playlist>('/playlists', payload);
   return data;

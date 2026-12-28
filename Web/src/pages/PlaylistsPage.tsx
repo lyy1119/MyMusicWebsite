@@ -14,7 +14,7 @@ import { getErrorMessage } from '../utils/problem';
 
 const PAGE_SIZE = 20;
 
-/** 歌单列表：卡片 + 新建 / 重命名 / 删除。audience 不能自建歌单（后端 403）。 */
+/** 歌单列表：卡片 + 新建 / 重命名 / 删除。 */
 export function PlaylistsPage() {
   const { canUpload, me } = useAuth();
   const [creating, setCreating] = useState(false);
@@ -70,12 +70,6 @@ export function PlaylistsPage() {
           </button>
         )}
       </header>
-
-      {!canUpload && (
-        <p className="notice">
-          听众账号不能自建歌单，只能播放已分享的内容；被分享的歌单会出现在这里。
-        </p>
-      )}
 
       {error && <ErrorBanner message={error} />}
 

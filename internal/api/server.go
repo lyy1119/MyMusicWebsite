@@ -79,28 +79,6 @@ func New(cfg config.Config, st *store.Store, kv cache.KV, a *auth.Service, m *ma
 	return s, nil
 }
 
-// canCreatePlaylist 听众不能自建歌单（只能接收他人分享）。
-func (s *Server) canCreatePlaylist(next http.HandlerFunc) http.HandlerFunc {
-	return s.authed(func(w http.ResponseWriter, r *http.Request) {
-		if u := userFrom(r); u.Role == "audience" {
-			writeProblem(w, http.StatusForbidden, "无权限", "听众角色不能创建歌单")
-			return
-		}
-		next(w, r)
-	})
-}
-
-// canUpload 要求登录且不是听众角色。
-func (s *Server) canUpload(next http.HandlerFunc) http.HandlerFunc {
-	return s.authed(func(w http.ResponseWriter, r *http.Request) {
-		if u := userFrom(r); u.Role == "audience" {
-			writeProblem(w, http.StatusForbidden, "无权限", "听众角色不支持上传")
-			return
-		}
-		next(w, r)
-	})
-}
-
 // Handler 组装路由与中间件。
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -115,21 +93,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/refresh", s.handleRefresh)
 	mux.HandleFunc("POST /api/auth/logout", s.authed(s.handleLogout))
 
-	mux.HandleFunc("POST /api/media/upload", s.canUpload(s.handleSmallUpload))
-	mux.HandleFunc("GET /api/media/files", s.canUpload(s.handleListFiles))
+	mux.HandleFunc("POST /api/media/upload", s.authed(s.handleSmallUpload))
+	mux.HandleFunc("GET /api/media/files", s.authed(s.handleListFiles))
 
-	mux.HandleFunc("POST /api/lyrics", s.canUpload(s.handleCreateLyric))
+	mux.HandleFunc("POST /api/lyrics", s.authed(s.handleCreateLyric))
 	mux.HandleFunc("GET /api/lyrics", s.authed(s.handleListLyrics))
 	mux.HandleFunc("GET /api/lyrics/{id}/download", s.optionalAuth(s.handleLyricDownload))
 	mux.HandleFunc("PATCH /api/lyrics/{id}", s.authed(s.handleUpdateLyric))
 	mux.HandleFunc("DELETE /api/lyrics/{id}", s.authed(s.handleDeleteLyric))
 
-	mux.HandleFunc("POST /api/media/entries/preview", s.canUpload(s.handlePreviewEntry))
-	mux.HandleFunc("POST /api/media/entries", s.canUpload(s.handleCreateEntry))
+	mux.HandleFunc("POST /api/media/entries/preview", s.authed(s.handlePreviewEntry))
+	mux.HandleFunc("POST /api/media/entries", s.authed(s.handleCreateEntry))
 	mux.HandleFunc("GET /api/media/entries", s.authed(s.handleListEntries))
 	mux.HandleFunc("GET /api/media/entries/{id}", s.optionalAuth(s.handleGetEntry))
-	mux.HandleFunc("PATCH /api/media/entries/{id}", s.canUpload(s.handleUpdateEntry))
-	mux.HandleFunc("DELETE /api/media/entries/{id}", s.canUpload(s.handleDeleteEntry))
+	mux.HandleFunc("PATCH /api/media/entries/{id}", s.authed(s.handleUpdateEntry))
+	mux.HandleFunc("DELETE /api/media/entries/{id}", s.authed(s.handleDeleteEntry))
 	mux.HandleFunc("POST /api/media/entries/batch-delete", s.authed(s.handleBatchDeleteEntries))
 	mux.HandleFunc("POST /api/media/entries/batch-update", s.authed(s.handleBatchUpdateEntries))
 	mux.HandleFunc("GET /api/media/entries/{id}/cover", s.optionalAuth(s.handleEntryCover))
@@ -147,7 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/media/entries/{id}/hls/{kind}/{quality}/{version}/{asset}", s.optionalAuth(s.handleHLS))
 	mux.HandleFunc("GET /api/media/entries/{id}/stream", s.optionalAuth(s.handleEntryStream))
 	mux.HandleFunc("GET /api/media/entries/{id}/download", s.optionalAuth(s.handleEntryDownload))
-	mux.HandleFunc("POST /api/media/uploads", s.canUpload(s.handleTusPost))
+	mux.HandleFunc("POST /api/media/uploads", s.authed(s.handleTusPost))
 	mux.HandleFunc("HEAD /api/media/uploads/{id}", s.authed(s.handleTusHead))
 	mux.HandleFunc("PATCH /api/media/uploads/{id}", s.authed(s.handleTusPatch))
 	// tus 允许客户端用 POST + X-HTTP-Method-Override: PATCH 代替 PATCH：
@@ -159,7 +137,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/me", s.authed(s.handleGetMe))
 	mux.HandleFunc("POST /api/me/history", s.authed(s.handleRecordHistory))
 	mux.HandleFunc("GET /api/playlists", s.authed(s.handleListPlaylists))
-	mux.HandleFunc("POST /api/playlists", s.canCreatePlaylist(s.handleCreatePlaylist))
+	mux.HandleFunc("POST /api/playlists", s.authed(s.handleCreatePlaylist))
 	mux.HandleFunc("GET /api/playlists/{id}", s.authed(s.handleGetPlaylist))
 	mux.HandleFunc("PATCH /api/playlists/{id}", s.authed(s.handleUpdatePlaylist))
 	mux.HandleFunc("DELETE /api/playlists/{id}", s.authed(s.handleDeletePlaylist))
@@ -371,7 +349,7 @@ func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // optionalAuth 允许游客访问：有令牌就解析出用户，没有/失效则按游客继续。
-// 只用于只读媒体接口，写操作仍然走 authed / canUpload。
+// 只用于只读媒体接口，写操作仍然走 authed。
 func (s *Server) optionalAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, _ := bearerToken(r)

@@ -95,6 +95,18 @@ func TestUserManagementHTTP(t *testing.T) {
 		t.Fatalf("非法 handle 应 422，实际 %d %s", rec.Code, rec.Body.String())
 	}
 
+	// 听众角色已移除：建号与改用户角色都不再接受 audience
+	rec = env.do(http.MethodPost, "/api/users", map[string]any{
+		"handle": "audnew", "email": "audnew@example.com", "role": "audience",
+	}, adminTok)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("audience 角色应 422，实际 %d %s", rec.Code, rec.Body.String())
+	}
+	rec = env.do(http.MethodPatch, "/api/users/"+newID, map[string]any{"role": "audience"}, adminTok)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("改成 audience 应 422，实际 %d %s", rec.Code, rec.Body.String())
+	}
+
 	// 改名与配额
 	limit := int64(1024)
 	rec = env.do(http.MethodPatch, "/api/users/"+newID, map[string]any{

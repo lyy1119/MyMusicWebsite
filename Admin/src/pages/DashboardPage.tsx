@@ -33,7 +33,6 @@ import { getErrorMessage } from '../utils/problem';
 const ROLE_ROWS: { role: Role; label: string; color: string }[] = [
   { role: 'admin', label: '管理员', color: '#faad14' },
   { role: 'user', label: '使用者', color: '#1677ff' },
-  { role: 'audience', label: '听众', color: '#722ed1' },
 ];
 
 const KIND_LABELS: Record<string, string> = {

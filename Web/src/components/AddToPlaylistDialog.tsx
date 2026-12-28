@@ -22,7 +22,7 @@ const QUEUE_TARGET = '__queue__';
 /**
  * 「加入歌单」弹层：选择已有歌单，或顺手新建一个。
  * 最上方还能加进「当前播放列表」（仅本地的临时队列，不入库）。
- * 只看得到自己的歌单（后端只回当前用户拥有的）；audience 不能新建（后端 403）。
+ * 只看得到自己的歌单（后端只回当前用户拥有的）。
  */
 export function AddToPlaylistDialog({ entry, onClose, onAdded }: AddToPlaylistDialogProps) {
   const { canUpload } = useAuth();

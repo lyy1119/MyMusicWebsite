@@ -171,9 +171,6 @@ func (s *Server) checkQuota(u *store.User, size int64) error {
 	if u == nil {
 		return errors.New("未登录")
 	}
-	if u.Role == "audience" {
-		return errors.New("听众角色不支持上传")
-	}
 	if u.UploadLimitBytes == -1 {
 		return nil
 	}

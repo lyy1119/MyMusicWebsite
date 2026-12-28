@@ -2,7 +2,7 @@ import type { Quality, AudioTier } from '../../../Shared/quality';
 // 与后端 openapi.yaml（v2.1.0）保持一致的响应/请求类型。
 // 约定：所有时间字段均为 Unix 秒；容量字段均为字节，-1 表示无限制。
 
-export type Role = 'admin' | 'user' | 'audience';
+export type Role = 'admin' | 'user';
 export type UserStatus = 'pending' | 'active' | 'suspended';
 export type JobType =
   | 'probe'

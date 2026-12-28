@@ -37,7 +37,7 @@ type StatsJobs struct {
 
 func (s *Store) Stats(ctx context.Context) (Stats, error) {
 	st := Stats{
-		Users:   StatsUsers{ByRole: map[string]int64{"admin": 0, "user": 0, "audience": 0}},
+		Users:   StatsUsers{ByRole: map[string]int64{"admin": 0, "user": 0}},
 		Storage: StatsStorage{ByKind: map[string]int64{}},
 	}
 

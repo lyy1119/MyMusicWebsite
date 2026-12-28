@@ -1,7 +1,7 @@
 import type { Quality } from '../../../Shared/quality';
 /** 后端契约类型：与 /api 的请求/响应一一对应。 */
 
-export type Role = 'admin' | 'user' | 'audience';
+export type Role = 'admin' | 'user';
 export type ColorScheme = 'light' | 'dark' | 'auto';
 export type { Quality };
 export type EntryKind = 'song' | 'mv';

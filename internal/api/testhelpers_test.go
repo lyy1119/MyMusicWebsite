@@ -94,13 +94,9 @@ func (e *testEnv) mkUser(id, handle, email, role, password string) store.User {
 		}
 		hash = h
 	}
-	limit := int64(-1)
-	if role == "audience" {
-		limit = 0 // 听众不允许上传（表上有 CHECK 约束）
-	}
 	u, err := e.st.CreateUser(context.Background(), store.User{
 		ID: id, Handle: handle, Email: email, Role: role, Status: "active",
-		UploadLimitBytes: limit,
+		UploadLimitBytes: -1,
 	}, hash)
 	if err != nil {
 		e.t.Fatalf("create user: %v", err)

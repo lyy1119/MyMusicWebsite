@@ -88,21 +88,24 @@ func TestPlaylistLifecycleHTTP(t *testing.T) {
 	}
 }
 
-// TestPlaylistAudienceCannotCreate 验证听众角色不能建歌单。
-func TestPlaylistAudienceCannotCreate(t *testing.T) {
+// TestPlaylistCreateWithZeroQuota 验证上传配额为 0 的用户仍可创建歌单（上传权限与歌单权限独立）。
+func TestPlaylistCreateWithZeroQuota(t *testing.T) {
 	env := newTestEnv(t)
-	env.mkUser("u-aud", "audience1", "aud@example.com", "audience", "pass12345")
-	tok := env.login("audience1", "pass12345")
+	u := env.mkUser("u-zero", "playzero", "playzero@example.com", "user", "pass12345")
+	zero := int64(0)
+	if _, err := env.st.UpdateUser(context.Background(), u.ID, store.UserPatch{UploadLimitBytes: &zero}); err != nil {
+		t.Fatalf("set quota: %v", err)
+	}
+	tok := env.login("playzero", "pass12345")
 
-	rec := env.do(http.MethodPost, "/api/playlists", map[string]any{"name": "不该成功"}, tok)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("听众建歌单应 403，实际 %d %s", rec.Code, rec.Body.String())
+	rec := env.do(http.MethodPost, "/api/playlists", map[string]any{"name": "只能收听也能建歌单"}, tok)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("配额 0 用户建歌单应 201，实际 %d %s", rec.Code, rec.Body.String())
 	}
 
-	// 但可以看自己的歌单列表（空）
 	rec = env.do(http.MethodGet, "/api/playlists", nil, tok)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("听众查看歌单应 200，实际 %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("查看歌单应 200，实际 %d %s", rec.Code, rec.Body.String())
 	}
 }
 

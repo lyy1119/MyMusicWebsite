@@ -549,18 +549,6 @@ try {
     await page.waitForURL('**/login', { timeout: 8000 });
   });
 
-  await step('听众账号：无上传入口且上传页给出提示', async () => {
-    ME.role = 'audience';
-    await page.getByPlaceholder('you@example.com').fill('demo@example.com');
-    await page.getByRole('button', { name: '获取验证码' }).click();
-    await page.getByPlaceholder('6 位验证码').fill('654321');
-    await page.getByRole('button', { name: '登录', exact: true }).click();
-    await page.locator('.tabbar__link').first().waitFor({ timeout: 10000 });
-    assert((await page.locator('.tabbar__link').count()) === 3, '听众应只有 3 个导航项');
-    await page.goto(`${BASE}/upload`, { waitUntil: 'networkidle' });
-    await page.getByText('听众账号暂不支持上传').waitFor({ timeout: 8000 });
-  });
-
   await step('桌面宽度下资料库为 3 列', async () => {
     await page.setViewportSize({ width: 1200, height: 900 });
     await page.goto(`${BASE}/songs`, { waitUntil: 'networkidle' });
