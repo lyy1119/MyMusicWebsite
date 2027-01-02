@@ -2720,7 +2720,11 @@ components:
         extract_audio:
           type: boolean
           default: true
-          description: 视频上传时自动分离音频（仅 kind=mv 有意义）
+          description: 视频上传时自动分离音频，关闭时仅保留 MV
+        audio_only:
+          type: boolean
+          default: false
+          description: 仅从视频创建并返回歌曲。非视频、关闭分离或提取失败时返回 422。
         auto_transcode:
           type: boolean
           default: true

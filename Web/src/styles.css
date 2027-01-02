@@ -5318,8 +5318,11 @@ body::-webkit-scrollbar {
   bottom: calc(var(--dock-h, 0px) + 16px);
 }
 
-/* 上传队列：视频的「分离音频」选项 */
+/* 上传队列：视频保留方式 */
 .upload-queue__option {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   margin-top: 6px;
   font-size: 13px;
   color: var(--text-soft);

@@ -138,6 +138,7 @@ type createEntryRequest struct {
 	CoverFileID  string `json:"cover_file_id"`
 	LyricsFileID string `json:"lyrics_file_id"`
 	ExtractAudio *bool  `json:"extract_audio"`
+	AudioOnly    bool   `json:"audio_only"`
 }
 
 // handleCreateEntry 创建媒资条目：自动识别元数据 + 挂主音轨/MV + 封面 + 歌词。
@@ -204,18 +205,22 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 		rels[0].OriginalQuality = true
 	}
 
-	// 视频：抽出音频后**单独**建一个歌曲条目（两者互不关联），
-	// 抽出来的音频视作独立作品，可以各自归属、各自进歌单。
+	// 仅保留音频时仍用原视频生成封面，主文件在建条目前切换为音轨。
 	var splitAudioFile *store.File
+	if body.AudioOnly && (file.Kind != "video" || (body.ExtractAudio != nil && !*body.ExtractAudio)) {
+		writeProblem(w, http.StatusUnprocessableEntity, "参数校验失败", "仅保留音频需要视频源且不能关闭音频分离")
+		return
+	}
 	if rels[0].Role == "video" && (body.ExtractAudio == nil || *body.ExtractAudio) {
-		if media.FFmpegAvailable() {
-			if audioFile, err := s.extractAudioFromVideo(r, file, user.ID); err == nil {
-				splitAudioFile = &audioFile
-			} else {
-				s.log.Warn("视频抽音轨失败，仅入库 MV", "file", file.ID, "err", err)
-			}
+		audioFile, err := s.extractAudioFromVideo(r, file, user.ID)
+		if err == nil {
+			splitAudioFile = &audioFile
+		} else if body.AudioOnly {
+			s.log.Warn("视频抽音轨失败", "file", file.ID, "err", err)
+			writeProblem(w, http.StatusUnprocessableEntity, "音频分离失败", "请检查视频是否包含音轨及服务器 FFmpeg 配置")
+			return
 		} else {
-			s.log.Warn("未安装 ffmpeg，跳过视频抽音轨", "file", file.ID)
+			s.log.Warn("视频抽音轨失败，仅入库 MV", "file", file.ID, "err", err)
 		}
 	}
 
@@ -241,6 +246,15 @@ func (s *Server) handleCreateEntry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rels = append(rels, store.NewRelation{FileID: lyrics.ID, Role: "lyrics", Source: "upload"})
+	}
+
+	if body.AudioOnly {
+		file = *splitAudioFile
+		splitAudioFile = nil
+		kind, entry.Kind = "song", "song"
+		quality, _ = inferTierOf(file)
+		rels[0] = store.NewRelation{FileID: file.ID, Role: "audio", Quality: "original",
+			IsPrimary: true, Source: "extracted", OriginalQuality: true}
 	}
 
 	created, err := s.store.CreateEntry(r.Context(), entry, rels)
