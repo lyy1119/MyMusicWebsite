@@ -149,7 +149,8 @@ img {
   /* 兜底：个别超长内容也不让整页横向滚动（clip 不会创建滚动容器，不影响 sticky） */
   overflow-x: hidden;
   overflow-x: clip;
-  padding: 16px 16px calc(var(--nav-h) + var(--safe-b) + 26px);
+  /* AppShell 实测整个 bottom-stack，包含 MV 小窗、底部导航和间距。 */
+  padding: 16px 16px calc(var(--dock-h, 0px) + var(--safe-b) + 24px);
 }
 
 /* 全局迷你播放器：贴在底部 Tab 之上（层级更低，不遮挡导航） */
@@ -253,11 +254,6 @@ img {
 
 [data-theme='dark'] .mini-player__btn {
   color: #14121f;
-}
-
-/* 迷你播放器出现时给内容补足底部空间，避免被遮挡 */
-.app--mini .app-main {
-  padding-bottom: calc(var(--nav-h) + var(--safe-b) + var(--mini-h) + 22px);
 }
 
 /* ------------------------------ 页面通用 ------------------------------ */
@@ -1632,14 +1628,6 @@ img {
 }
 
 @media (min-width: 720px) {
-  .app-main {
-    padding-bottom: 60px;
-  }
-
-  .app--mini .app-main {
-    padding-bottom: calc(var(--mini-h) + 64px);
-  }
-
   .page__title {
     font-size: 25px;
   }
@@ -2289,11 +2277,6 @@ img {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* 视频小窗比音频条高，内容区要留够底部空间 */
-.app--mini-video .app-main {
-  padding-bottom: calc(var(--nav-h) + var(--safe-b) + 118px + 22px);
-}
-
 /* ------------------------------ MV 布局的响应式 ------------------------------ */
 
 @media (min-width: 560px) {
@@ -2318,10 +2301,6 @@ img {
 @media (min-width: 720px) {
   .modal {
     align-items: center;
-  }
-
-  .app--mini-video .app-main {
-    padding-bottom: calc(var(--nav-h) + 60px + 128px + 20px);
   }
 }
 
@@ -4437,32 +4416,6 @@ body.player-fullscreen .mini-player {
   }
 }
 
-/* ------------------------------ 内容区底部留白 ------------------------------ */
-
-.nav--dock .app-main {
-  padding-bottom: calc(var(--safe-b) + 78px);
-}
-
-.app--mini .app-main {
-  padding-bottom: calc(var(--mini-h) + var(--safe-b) + 26px);
-}
-
-.player--dock.app--mini .app-main {
-  padding-bottom: calc(var(--mini-h) + var(--safe-b) + 40px);
-}
-
-.app--mini.nav--dock .app-main {
-  padding-bottom: calc(var(--mini-h) + var(--safe-b) + 90px);
-}
-
-.app--mini-video .app-main {
-  padding-bottom: calc(var(--safe-b) + 118px + 22px);
-}
-
-.app--mini-video.nav--dock .app-main {
-  padding-bottom: calc(var(--safe-b) + 118px + 22px + 70px);
-}
-
 /* ------------------------------ 设置页 ------------------------------ */
 
 .settings {
@@ -5301,12 +5254,6 @@ body::-webkit-scrollbar {
 }
 
 /* ------------------------------ 底部 dock 避让（导航 dock / 迷你播放器） ------------------------------ */
-
-/* --dock-h 由 AppShell 按 .bottom-stack 的实际高度实时写入。
-   可滚动内容的最下方留出 dock 高度 + 间隔，避免底部控件被 dock 挡住 */
-.app .app-main {
-  padding-bottom: calc(var(--dock-h, 0px) + var(--safe-b) + 24px);
-}
 
 /* 相对视口底部固定的控件（吸底操作条等）浮到 dock 上方 */
 .bulk-bar {
