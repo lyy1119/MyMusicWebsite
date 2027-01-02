@@ -6,6 +6,7 @@ import {
   shouldUseTus,
   uploadDirect,
   uploadWithTus,
+  type VideoMode,
   type UploadHandle,
   type UploadProgress,
 } from '../api/upload';
@@ -20,11 +21,16 @@ import { getErrorMessage } from '../utils/problem';
 
 type ItemStatus = 'pending' | 'uploading' | 'creating' | 'done' | 'error' | 'canceled';
 
+const VIDEO_OPTIONS: { mode: VideoMode; label: string }[] = [
+  { mode: 'both', label: '默认分离音频并保留音、视频' },
+  { mode: 'video', label: '仅保留视频' },
+  { mode: 'audio', label: '仅保留音频' },
+];
+
 interface QueueItem {
   id: string;
   file: File;
-  /** 视频条目：上传后是否分离出音频另存为歌曲（默认勾选） */
-  extractAudio: boolean;
+  videoMode: VideoMode;
   status: ItemStatus;
   percent: number;
   error?: string;
@@ -121,7 +127,7 @@ export function UploadPage() {
         const key = `${file.name}:${file.size}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        added.push({ id: nextId(), file, extractAudio: true, status: 'pending', percent: 0 });
+        added.push({ id: nextId(), file, videoMode: 'both', status: 'pending', percent: 0 });
       }
       return [...prev, ...added];
     });
@@ -223,7 +229,7 @@ export function UploadPage() {
     const created = await createEntryFromFile(
       fileRef.id,
       undefined,
-      isVideoFile(file) ? item.extractAudio : undefined,
+      isVideoFile(file) ? item.videoMode : undefined,
     );
     patch(item.id, { status: 'done', percent: 100, entry: created });
   }
@@ -357,17 +363,20 @@ export function UploadPage() {
                     </div>
                   )}
                   {isVideoFile(item.file) && item.status !== 'done' && (
-                    <label className="check-row upload-queue__option">
-                      <input
-                        type="checkbox"
-                        checked={item.extractAudio}
-                        disabled={running}
-                        onChange={(event) =>
-                          patch(item.id, { extractAudio: event.target.checked })
-                        }
-                      />
-                      <span>分离音频（另存为独立歌曲条目）</span>
-                    </label>
+                    <div className="upload-queue__option" role="radiogroup" aria-label={item.file.name}>
+                      {VIDEO_OPTIONS.map(({ mode, label }) => (
+                        <label className="check-row" key={mode}>
+                          <input
+                            type="radio"
+                            name={`video-mode-${item.id}`}
+                            checked={item.videoMode === mode}
+                            disabled={running}
+                            onChange={() => patch(item.id, { videoMode: mode })}
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
                   )}
                   {item.error && <p className="form__error">{item.error}</p>}
                   {item.entry && (
